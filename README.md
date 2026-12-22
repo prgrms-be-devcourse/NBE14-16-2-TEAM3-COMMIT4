@@ -122,8 +122,9 @@ pnpm dev                     # http://localhost:3000
 | PR 을 열거나 고치면 Jira 에 PR 링크 댓글 (한 번만) | 위와 같음 | 위와 같음 |
 | develop 에 병합되면(hotfix 는 main) Jira 이슈를 '완료'로 | 위와 같음 | 위와 같음 |
 | PR 을 열면 팀원에게 리뷰 요청 | CODEOWNERS | `.github/CODEOWNERS` |
-| 리뷰 요청을 받은 사람을 슬랙에서 부르기 | GitHub Actions + 슬랙 웹훅 | `.github/workflows/slack-review.yml` |
-| PR, 리뷰, 댓글 알림을 슬랙 채널로 | 슬랙의 GitHub 앱 | 채널에서 `/github subscribe` |
+| 리뷰어로 지정되면 슬랙 DM 으로 알림 | 슬랙의 GitHub 앱 | 팀원마다 `/github signin` |
+| 리뷰, 댓글 알림을 슬랙 채널로 | 슬랙의 GitHub 앱 | 채널에서 `/github subscribe` (해 둠) |
+| (선택) 리뷰 요청을 웹훅으로 채널에 멘션 | GitHub Actions + 슬랙 웹훅 | `.github/workflows/slack-review.yml` |
 
 PR 을 열 때는 Jira 상태를 바꾸지 않습니다. 상태는 할 일 → 진행 중 → 완료 세 가지만 씁니다.
 PR 에서는 브랜치 이름의 이슈 키와 PR 제목의 이슈 키가 같아야 Jira 가 움직입니다 (`pr-rules.yml` 도 이것을 검사합니다).
@@ -138,17 +139,23 @@ PR 에서는 브랜치 이름의 이슈 키와 PR 제목의 이슈 키가 같아
 | Secret | `JIRA_BASE_URL` | `https://<사이트>.atlassian.net` |
 | Secret | `JIRA_USER_EMAIL` | Jira 계정 이메일 |
 | Secret | `JIRA_API_TOKEN` | Jira API 토큰 (Atlassian 계정 설정 → 보안 → API 토큰) |
-| Secret | `SLACK_WEBHOOK_URL` | 슬랙 Incoming Webhook 주소 |
-| Variable | `SLACK_USER_MAP` | 깃헙 아이디 → 슬랙 멤버 ID. 예: `{"Minse5k":"U01AAAA"}` |
 | Variable (선택) | `JIRA_TODO_STATUS`, `JIRA_IN_PROGRESS_STATUS`, `JIRA_DONE_STATUS` | 상태 이름이 '할 일', '진행 중', '완료'와 다를 때만 |
 | Variable (선택) | `JIRA_PR_CARD` | `true` 면 PR 에 Jira 이슈 카드 댓글(이슈 키, 유형, 상태만). 기본은 끔 |
+| Secret (선택) | `SLACK_WEBHOOK_URL` | 웹훅 알림을 쓸 때만. 슬랙 Incoming Webhook 주소 |
+| Variable (선택) | `SLACK_USER_MAP` | 웹훅 알림을 쓸 때만. 깃헙 아이디 → 슬랙 멤버 ID. 예: `{"Minse5k":"U01AAAA"}` |
 
-슬랙 채널에서는 GitHub 앱으로 아래를 한 번 실행합니다.
+### 슬랙 알림 (GitHub 슬랙 앱)
+
+슬랙 관리자 승인이 필요 없는 GitHub 슬랙 앱으로 알림을 받습니다.
+
+- **팀원마다 한 번**: 슬랙에서 `/github signin` 을 입력해 깃헙 계정을 연결합니다. 연결해야 리뷰어로 지정될 때 DM 을 받습니다
+- **채널 구독은 이미 해 두었습니다.** 알림 채널에서 아래 명령을 실행해 리뷰와 댓글 알림이 채널로 옵니다
 
 ```text
-/github subscribe prgrms-be-devcourse/NBE14-16-2-TEAM3-COMMIT4 pulls reviews comments
-/github unsubscribe prgrms-be-devcourse/NBE14-16-2-TEAM3-COMMIT4 issues commits releases deployments
+/github subscribe prgrms-be-devcourse/NBE14-16-2-TEAM3-COMMIT4 reviews comments
 ```
+
+`slack-review.yml`(웹훅으로 채널에서 리뷰어를 멘션)은 선택 사항입니다. `SLACK_WEBHOOK_URL` 이 없으면 경고만 남기고 건너뛰며, 지금은 쓰지 않습니다.
 
 ## 브랜치
 
