@@ -1,0 +1,89 @@
+import type { ErrorResponse, FieldError } from "./types";
+
+// 서버 주소. 빌드할 때 값이 박히므로 배포 환경마다 빌드 전에 넣는다.
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+const API_PREFIX = "/api/v1";
+
+/** 서버가 실패 응답을 주었거나, 응답 모양이 이상하거나, 서버에 닿지 못했을 때 던지는 에러. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly errors: FieldError[] = [],
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/**
+ * 서버를 부르는 공통 함수. 경로는 `/api/v1` 뒤쪽만 넘긴다. 예: `apiFetch("/health")`
+ *
+ * - 성공하면 `data`만 돌려주고, 본문이 없는 성공(204)은 `undefined`를 돌려준다.
+ * - 본문이 JSON 문자열이면 `Content-Type: application/json`을 붙인다. FormData, Blob 등은 fetch에 맡긴다.
+ * - 요청을 취소하면(AbortSignal) 원래의 취소 예외를 그대로 던진다.
+ */
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (typeof init.body === "string" && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+  } catch (error) {
+    if (init.signal?.aborted) {
+      throw error;
+    }
+    throw new ApiError(0, "NETWORK_ERROR", "서버에 연결할 수 없습니다.");
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch (error) {
+    if (init.signal?.aborted) {
+      throw error;
+    }
+  }
+
+  if (!response.ok) {
+    const error = isObject(body) ? (body as Partial<ErrorResponse>) : null;
+    throw new ApiError(
+      response.status,
+      typeof error?.code === "string" ? error.code : "UNKNOWN_ERROR",
+      typeof error?.message === "string" ? error.message : "요청을 처리하지 못했습니다.",
+      toFieldErrors(error?.errors),
+    );
+  }
+
+  if (!isObject(body) || body.success !== true || !("data" in body)) {
+    throw new ApiError(response.status, "INVALID_RESPONSE", "서버 응답을 읽을 수 없습니다.");
+  }
+
+  return body.data as T;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toFieldErrors(value: unknown): FieldError[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(
+    (item): item is FieldError =>
+      isObject(item) && typeof item.field === "string" && typeof item.reason === "string",
+  );
+}
