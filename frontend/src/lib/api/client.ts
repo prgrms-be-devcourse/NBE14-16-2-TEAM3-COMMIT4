@@ -48,7 +48,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     return undefined as T;
   }
 
-  const body: unknown = await response.json().catch(() => null);
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch (error) {
+    if (init.signal?.aborted) {
+      throw error;
+    }
+  }
 
   if (!response.ok) {
     const error = isObject(body) ? (body as Partial<ErrorResponse>) : null;
@@ -56,7 +63,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       response.status,
       typeof error?.code === "string" ? error.code : "UNKNOWN_ERROR",
       typeof error?.message === "string" ? error.message : "요청을 처리하지 못했습니다.",
-      Array.isArray(error?.errors) ? error.errors : [],
+      toFieldErrors(error?.errors),
     );
   }
 
@@ -69,4 +76,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toFieldErrors(value: unknown): FieldError[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(
+    (item): item is FieldError =>
+      isObject(item) && typeof item.field === "string" && typeof item.reason === "string",
+  );
 }
