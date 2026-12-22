@@ -1,0 +1,2 @@
+# 커밋 메시지가 팀 규칙(type: 요약 (CM4-번호))을 따르는지 검사한다
+pnpm exec commitlint --edit "$1"

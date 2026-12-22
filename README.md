@@ -10,7 +10,7 @@
 | --- | --- |
 | `backend/` | Spring Boot 서버 |
 | `frontend/` | Next.js 화면 |
-| `.github/` | PR 템플릿, GitHub Actions (Actions는 만들 예정) |
+| `.github/` | PR 템플릿, GitHub Actions |
 | `docker-compose.yml` | 개발용 MySQL, Redis |
 
 ## 실행 방법
@@ -23,6 +23,12 @@
 | Java | 25 | `java -version` |
 | Node | 26 (`frontend/.nvmrc`) | `node -v` |
 | pnpm | 12 이상 | `pnpm -v` |
+
+### 0. 깃 훅 설치 (처음 한 번)
+
+```bash
+pnpm install              # 저장소 루트에서. 커밋할 때 규칙 검사가 켜집니다
+```
 
 ### 1. 환경변수 파일 만들기 (처음 한 번)
 
@@ -86,6 +92,23 @@ pnpm dev                     # http://localhost:3000
 - 백엔드 8080이 겹침: `SERVER_PORT=8081 ./gradlew bootRun`으로 켜고, `frontend/.env.local`의 `NEXT_PUBLIC_API_BASE_URL`을 `http://localhost:8081`로 바꾼 뒤 프론트를 다시 켭니다
 - `docker compose up`이 "MYSQL_DATABASE 를 넣어 주세요"로 멈춤: `.env`를 만들지 않았거나 값이 비어 있습니다
 - 백엔드 테스트가 Docker 오류로 실패: Docker Desktop을 켭니다
+
+## 규칙 검사
+
+규칙은 노션 「깃 컨벤션」과 같고, 내 컴퓨터와 깃헙에서 두 번 검사합니다.
+
+| 언제 | 무엇을 | 어디서 |
+| --- | --- | --- |
+| 커밋할 때 | 스테이징한 파일 포맷 맞추기 (백엔드 Spotless, 프론트 ESLint·Prettier) | `.husky/pre-commit`, `lint-staged.config.mjs` |
+| 커밋할 때 | 커밋 메시지 `type: 요약 (CM4-번호)` | `.husky/commit-msg`, `commitlint.config.mjs` |
+| push 할 때 | 브랜치 이름 `feat/CM4-번호-be-기능` | `.husky/pre-push` |
+| PR 을 열 때 | 브랜치 이름, PR 제목, PR 안의 커밋 메시지 | `.github/workflows/pr-rules.yml` |
+| PR 을 열 때, develop·main 에 병합될 때 | 바뀐 폴더만 빌드·테스트·포맷 검사 | `.github/workflows/ci.yml` |
+
+- 커밋 종류: `feat`, `fix`, `refactor`, `style`, `docs`, `test`, `chore`, `build`
+- 커밋 예: `feat: 로그인 토큰 발급 (CM4-14)`
+- 커밋이 막히면 터미널에 이유가 나옵니다. 메시지를 고쳐 다시 커밋하면 됩니다
+- VS Code 를 쓰면 `.vscode/settings.json` 덕분에 저장할 때 Prettier 가 돕니다. IntelliJ 는 설정에서 Prettier 를 따로 켜 주세요
 
 ## 브랜치
 

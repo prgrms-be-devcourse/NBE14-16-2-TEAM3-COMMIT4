@@ -1,0 +1,78 @@
+name: PR Rules
+
+# PR 이 팀 규칙(노션 「깃 컨벤션」)을 따르는지 검사한다.
+#   브랜치 이름: feat|fix|hotfix/CM4-{번호}-{be|fe}-{기능}
+#   PR 제목   : type: 요약 (CM4-번호)   ← squash 병합하면 develop 에 남는 커밋 메시지
+#   커밋 메시지: PR 에 들어 있는 커밋 전부를 commitlint 로 검사
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  naming:
+    name: 브랜치 이름과 PR 제목
+    runs-on: ubuntu-latest
+    steps:
+      - name: 브랜치 이름 검사
+        env:
+          HEAD: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          pattern='^(feat|fix|hotfix)/CM4-[0-9]+-(be|fe)-[a-z0-9]+(-[a-z0-9]+)*$'
+          if [[ "$BASE" == "main" && "$HEAD" == "develop" ]]; then
+            echo "develop → main 배포 PR 입니다."
+            exit 0
+          fi
+          if [[ "$BASE" == "main" && ! "$HEAD" =~ ^hotfix/ ]]; then
+            echo "::error::main 으로는 develop 이나 hotfix 브랜치만 PR 을 열 수 있습니다. (지금: $HEAD)"
+            exit 1
+          fi
+          if [[ ! "$HEAD" =~ $pattern ]]; then
+            echo "::error::브랜치 이름 '$HEAD' 이(가) 규칙에 맞지 않습니다. 예) feat/CM4-14-be-login-token"
+            exit 1
+          fi
+          echo "브랜치 이름 OK: $HEAD"
+
+      - name: PR 제목 검사
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|refactor|style|docs|test|chore|build): .+ \(CM4-[0-9]+\)$'
+          if [[ ! "$TITLE" =~ $pattern ]]; then
+            echo "::error::PR 제목 '$TITLE' 이(가) 규칙에 맞지 않습니다. 예) feat: 로그인 토큰 발급 (CM4-14)"
+            exit 1
+          fi
+          echo "PR 제목 OK: $TITLE"
+
+  commits:
+    name: 커밋 메시지
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+
+      - name: 의존성 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: commitlint
+        env:
+          FROM: ${{ github.event.pull_request.base.sha }}
+          TO: ${{ github.event.pull_request.head.sha }}
+        run: pnpm exec commitlint --from "$FROM" --to "$TO" --verbose

@@ -1,0 +1,16 @@
+# 브랜치 이름이 팀 규칙을 따르는지 검사한다
+#   feat|fix|hotfix/CM4-{번호}-{be|fe}-{기능}   예) feat/CM4-14-be-login-token
+# main, develop 에 직접 push 하는 것은 깃헙의 브랜치 보호가 막는다.
+branch=$(git rev-parse --abbrev-ref HEAD)
+
+case "$branch" in
+  main | develop) exit 0 ;;
+esac
+
+if ! printf '%s' "$branch" | grep -Eq '^(feat|fix|hotfix)/CM4-[0-9]+-(be|fe)-[a-z0-9]+(-[a-z0-9]+)*$'; then
+  echo "브랜치 이름 '$branch' 이(가) 규칙에 맞지 않습니다."
+  echo "  규칙: feat|fix|hotfix/CM4-{번호}-{be|fe}-{기능}  (기능은 영어 소문자, 숫자, -)"
+  echo "  예)   feat/CM4-14-be-login-token"
+  echo "  이름 바꾸기: git branch -m <새 이름>"
+  exit 1
+fi

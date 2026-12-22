@@ -1,0 +1,2 @@
+# 스테이징된 파일에 포맷터와 린터를 돌린다 (규칙은 루트 lint-staged.config.mjs)
+pnpm exec lint-staged
