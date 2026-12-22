@@ -90,8 +90,10 @@ jobs:
           bash .github/scripts/jira.sh issue-card "$ISSUE_KEY" > card.md
 
           # 이전에 단 카드 댓글이 있으면 갱신하고, 없으면 새로 단다
-          comment_id=$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --paginate \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- jira-issue-card -->"))) | .id' | head -n 1)
+          # 조회가 실패하면 여기서 멈춘다 (새 댓글을 달아 중복되지 않게)
+          ids=$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- jira-issue-card -->"))) | .id')
+          comment_id="${ids%%$'\n'*}"
           if [[ -n "$comment_id" ]]; then
             gh api --method PATCH "repos/${GH_REPO}/issues/comments/${comment_id}" -F body=@card.md > /dev/null
             echo "이슈 카드 댓글 갱신: ${comment_id}"

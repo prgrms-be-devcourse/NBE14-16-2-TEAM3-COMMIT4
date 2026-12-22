@@ -78,23 +78,29 @@ transition() {
 }
 
 # 이슈에 이미 같은 문구와 링크의 댓글이 있는지 본다 (댓글을 끝까지 조회)
+# 반환값: 0 있음, 1 없음, 2 조회나 해석 실패
 has_comment() {
 	local key="$1" text="$2" url="$3"
-	local start=0 page count total found
+	local start=0 page result found count total
 
 	while :; do
-		page=$(jira_api GET "/issue/${key}/comment?startAt=${start}&maxResults=100")
-		found=$(jq -r --arg text "$text" --arg url "$url" '
-			[.comments[]
+		page=$(jira_api GET "/issue/${key}/comment?startAt=${start}&maxResults=100") || return 2
+		# 한 번에 해석해서 "찾은 수 받은 수 전체 수"를 얻는다. 형식이 틀리면 jq 가 실패한다
+		result=$(jq -er --arg text "$text" --arg url "$url" '
+			(.total // 0) as $total
+			| (.comments | if type == "array" then . else error("comments 없음") end) as $cs
+			| [$cs[]
 				| [.body | .. | objects | select(.type? == "text") | .text] | join("")
 				| select(contains($text) and contains($url))]
-			| length' <<<"$page")
-		if [[ "$found" != "0" ]]; then
+			| "\(length) \($cs | length) \($total)"' <<<"$page" 2>/dev/null) || {
+			echo "::error::${key}: Jira 댓글 목록을 해석하지 못했습니다." >&2
+			return 2
+		}
+		read -r found count total <<<"$result"
+		if ((found > 0)); then
 			return 0
 		fi
 		# Jira 가 요청보다 적게 줄 수 있어 받은 개수만큼 넘긴다
-		count=$(jq -r '.comments | length' <<<"$page")
-		total=$(jq -r '.total // 0' <<<"$page")
 		start=$((start + count))
 		if ((count == 0 || start >= total)); then
 			return 1
@@ -102,15 +108,23 @@ has_comment() {
 	done
 }
 
-# 이슈에 댓글을 남긴다. 문구 뒤에 링크를 붙인다.
+# 이슈에 댓글을 남긴다. 문구 뒤에 링크를 붙인다. 같은 댓글이 이미 있으면 달지 않는다.
 comment() {
 	local key="$1" text="$2" url="$3"
-	local payload
+	local payload status=0
 
-	if has_comment "$key" "$text" "$url"; then
-		echo "${key}: 같은 댓글이 이미 있어 건너뜁니다."
-		return 0
-	fi
+	has_comment "$key" "$text" "$url" || status=$?
+	case "$status" in
+		0)
+			echo "${key}: 같은 댓글이 이미 있어 건너뜁니다."
+			return 0
+			;;
+		1) ;;
+		*)
+			echo "::error::${key}: 기존 댓글을 확인하지 못해 댓글을 달지 않습니다." >&2
+			return 1
+			;;
+	esac
 
 	payload=$(jq -n --arg text "$text" --arg url "$url" '{
 		body: {
