@@ -8,13 +8,84 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `backend/` | Spring Boot 서버 (만들 예정) |
-| `frontend/` | Next.js 화면 (만들 예정) |
+| `backend/` | Spring Boot 서버 |
+| `frontend/` | Next.js 화면 |
 | `.github/` | PR 템플릿, GitHub Actions (Actions는 만들 예정) |
+| `docker-compose.yml` | 개발용 MySQL, Redis |
 
 ## 실행 방법
 
-뼈대를 만든 뒤 채웁니다.
+### 준비물
+
+| 도구 | 버전 | 확인 |
+| --- | --- | --- |
+| Docker Desktop | 최신 | `docker --version` |
+| Java | 25 | `java -version` |
+| Node | 26 (`frontend/.nvmrc`) | `node -v` |
+| pnpm | 12 이상 | `pnpm -v` |
+
+### 1. 환경변수 파일 만들기 (처음 한 번)
+
+```bash
+cp .env.example .env
+```
+
+`.env`를 열어 `MYSQL_` 값 네 개를 채웁니다. 내 컴퓨터에서만 쓰는 값이고 `.env`는 깃에 올라가지 않습니다. 채울 때 지킬 것:
+
+- `MYSQL_USER`에는 `root`가 아닌 이름을 씁니다. 예: `commit4`
+- 비밀번호는 **따옴표와 공백 없이 영어와 숫자로만** 씁니다. 도커와 스프링이 따옴표를 다르게 읽어서 접속이 안 될 수 있습니다
+- 값은 DB를 **처음 켤 때만** 적용됩니다. 나중에 바꾸려면 `docker compose down -v`로 데이터를 지우고 다시 켭니다
+
+### 2. DB 켜기
+
+```bash
+docker compose up -d      # MySQL 8.4, Redis 8.4
+docker compose ps         # 둘 다 healthy 인지 확인
+```
+
+끌 때는 `docker compose down`, 데이터까지 지울 때는 `docker compose down -v`입니다.
+
+### 3. 백엔드 켜기
+
+백엔드와 프론트는 계속 켜 두는 명령이라 **각각 새 터미널을 열고 저장소 루트에서 시작**합니다.
+
+```bash
+cd backend
+./gradlew bootRun         # http://localhost:8080
+```
+
+`local` 프로필이 루트의 `.env`를 읽어 DB에 붙습니다. `curl localhost:8080/api/v1/health`가 `"status":"UP"`이면 성공입니다. API 문서는 `http://localhost:8080/swagger-ui.html`입니다.
+
+IntelliJ에서 실행할 때도 작업 폴더가 `backend/`나 루트이면 `.env`를 읽습니다.
+
+### 4. 프론트 켜기
+
+```bash
+cd frontend
+pnpm install
+cp .env.example .env.local   # 처음 한 번
+pnpm dev                     # http://localhost:3000
+```
+
+첫 화면에 "서버 연결됨"이 보이면 끝입니다.
+
+### 테스트
+
+저장소 루트에서 실행합니다.
+
+```bash
+(cd backend && ./gradlew build)    # 포맷 검사 + 테스트. Docker가 켜져 있어야 합니다
+(cd frontend && pnpm test)         # 단위 테스트
+```
+
+백엔드 테스트는 H2 대신 Testcontainers로 MySQL과 Redis 컨테이너를 띄워서 돕니다. `docker compose`를 켜 두지 않아도 됩니다.
+
+### 자주 막히는 곳
+
+- 포트가 이미 쓰이고 있음: `.env`의 `DB_PORT`, `REDIS_PORT`를 바꿉니다
+- 백엔드 8080이 겹침: `SERVER_PORT=8081 ./gradlew bootRun`으로 켜고, `frontend/.env.local`의 `NEXT_PUBLIC_API_BASE_URL`을 `http://localhost:8081`로 바꾼 뒤 프론트를 다시 켭니다
+- `docker compose up`이 "MYSQL_DATABASE 를 넣어 주세요"로 멈춤: `.env`를 만들지 않았거나 값이 비어 있습니다
+- 백엔드 테스트가 Docker 오류로 실패: Docker Desktop을 켭니다
 
 ## 브랜치
 
