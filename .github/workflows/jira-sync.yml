@@ -77,7 +77,9 @@ jobs:
           ISSUE_KEY: ${{ steps.key.outputs.key }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-        run: bash .github/scripts/jira.sh comment "$ISSUE_KEY" "PR #${PR_NUMBER} 연결:" "$PR_URL"
+        # 한 줄로 쓰면 YAML 이 " #" 뒤를 주석으로 잘라 버려서 블록으로 쓴다
+        run: |
+          bash .github/scripts/jira.sh comment "$ISSUE_KEY" "PR #${PR_NUMBER} 연결:" "$PR_URL"
 
       - name: PR 에 Jira 이슈 카드 댓글
         if: steps.key.outputs.key != '' && vars.JIRA_PR_CARD == 'true'
