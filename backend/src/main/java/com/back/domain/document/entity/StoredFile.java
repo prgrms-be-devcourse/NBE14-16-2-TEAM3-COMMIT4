@@ -21,6 +21,8 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 /**
  * 올린 파일 하나와 거기서 뽑은 글자.
  *
+ * <p>추출 상태와 뽑은 글자가 어긋나지 않도록 extracted(성공)와 extractFailed(실패)로만 만든다.
+ *
  * <p>사용자별 용량(200MB)은 이 테이블의 sizeBytes 합으로 센다. 파일 하나는 30MB 까지이고 DB 의 CHECK 가 막는다.
  */
 @Getter
@@ -63,7 +65,7 @@ public class StoredFile {
     @Column(name = "uploaded_at", nullable = false, updatable = false)
     private LocalDateTime uploadedAt;
 
-    public StoredFile(
+    private StoredFile(
             Long userId,
             String storageKey,
             String originalName,
@@ -78,5 +80,26 @@ public class StoredFile {
         this.mimeType = mimeType;
         this.extractedText = extractedText;
         this.extractStatus = extractStatus;
+    }
+
+    /** 글자를 뽑는 데 성공한 파일. 뽑은 글자가 꼭 있어야 한다. */
+    public static StoredFile extracted(
+            Long userId,
+            String storageKey,
+            String originalName,
+            long sizeBytes,
+            String mimeType,
+            String extractedText) {
+        if (extractedText == null) {
+            throw new IllegalArgumentException("추출에 성공한 파일은 뽑은 글자가 있어야 합니다.");
+        }
+        return new StoredFile(
+                userId, storageKey, originalName, sizeBytes, mimeType, extractedText, ExtractStatus.SUCCESS);
+    }
+
+    /** 글자를 뽑지 못한 파일. 뽑은 글자는 비워 둔다. */
+    public static StoredFile extractFailed(
+            Long userId, String storageKey, String originalName, long sizeBytes, String mimeType) {
+        return new StoredFile(userId, storageKey, originalName, sizeBytes, mimeType, null, ExtractStatus.FAILED);
     }
 }

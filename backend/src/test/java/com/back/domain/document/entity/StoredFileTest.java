@@ -61,13 +61,20 @@ class StoredFileTest {
     @DisplayName("글자를 뽑지 못한 파일은 뽑은 글자 없이 저장된다")
     void saveWithoutExtractedText() {
         StoredFile saved = storedFileRepository.save(
-                new StoredFile(userId, "key-1", "scan.pdf", 1024, "application/pdf", null, ExtractStatus.FAILED));
+                StoredFile.extractFailed(userId, "key-1", "scan.pdf", 1024, "application/pdf"));
         em.flush();
         em.clear();
 
         StoredFile found = storedFileRepository.findById(saved.getId()).orElseThrow();
         assertThat(found.getExtractedText()).isNull();
         assertThat(found.getExtractStatus()).isEqualTo(ExtractStatus.FAILED);
+    }
+
+    @Test
+    @DisplayName("추출에 성공했다면서 뽑은 글자가 없으면 만들 수 없다")
+    void extractedWithoutTextIsRejected() {
+        assertThatThrownBy(() -> StoredFile.extracted(userId, "key-1", "resume.pdf", 1024, "application/pdf", null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -89,7 +96,6 @@ class StoredFileTest {
     }
 
     private StoredFile file(String storageKey, long sizeBytes) {
-        return new StoredFile(
-                userId, storageKey, "resume.pdf", sizeBytes, "application/pdf", "뽑은 글자", ExtractStatus.SUCCESS);
+        return StoredFile.extracted(userId, storageKey, "resume.pdf", sizeBytes, "application/pdf", "뽑은 글자");
     }
 }
