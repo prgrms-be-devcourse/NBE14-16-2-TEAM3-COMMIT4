@@ -5,7 +5,6 @@
 services:
   mysql:
     image: mysql:8.4
-    container_name: commit4-mysql
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:?.env 에 MYSQL_DATABASE 를 넣어 주세요}
@@ -22,14 +21,14 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      # 서버가 살아 있는지만 본다 (비밀번호를 명령에 넣지 않음). 실제 접속은 백엔드가 켜질 때 확인된다.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 5s
       timeout: 5s
       retries: 20
 
   redis:
     image: redis:8.4
-    container_name: commit4-redis
     restart: unless-stopped
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
