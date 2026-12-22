@@ -8,7 +8,7 @@ name: Slack Review Request
 #   Variables: SLACK_USER_MAP      깃헙 아이디 → 슬랙 멤버 ID (JSON)
 #              예) {"Minse5k":"U01AAAA","qswd0821":"U02BBBB"}
 #              슬랙 멤버 ID 는 슬랙 프로필 → ⋮ → '멤버 ID 복사'
-# 시크릿이 없으면 경고만 남기고 건너뛴다. 맵에 없는 사람은 깃헙 아이디로 적는다.
+# 시크릿이 없거나 보내기에 실패해도 경고만 남긴다. 맵에 없는 리뷰어는 깃헙 아이디로 적는다.
 
 on:
   pull_request:
@@ -40,17 +40,30 @@ jobs:
           mention() {
             local id
             id=$(jq -r --arg login "$1" '.[$login] // empty' <<<"$SLACK_USER_MAP" 2>/dev/null || true)
-            if [[ -n "$id" ]]; then echo "<@${id}>"; else echo "$1"; fi
+            if [[ -n "$id" ]]; then echo "<@${id}>"; else escape "$1"; fi
           }
 
-          text="$(mention "$REVIEWER") 님, $(mention "$AUTHOR") 님이 리뷰를 요청했어요 👀
-          <${PR_URL}|#${PR_NUMBER} ${PR_TITLE}>"
+          # 슬랙 메시지에서 특별한 뜻이 있는 &, <, > 를 글자로 바꾼다
+          escape() {
+            local s="$1"
+            s="${s//&/&amp;}"
+            s="${s//</&lt;}"
+            s="${s//>/&gt;}"
+            printf '%s' "$s"
+          }
 
+          # 리뷰어만 멘션하고, 요청한 사람은 이름만 적는다
+          text="$(mention "$REVIEWER") 님, $(escape "$AUTHOR") 님이 리뷰를 요청했어요 👀
+          <${PR_URL}|#${PR_NUMBER} $(escape "$PR_TITLE")>"
+
+          # 필수가 아닌 알림이라 실패해도 경고만 남긴다 (429, 일시 오류는 curl 이 몇 번 다시 시도)
           payload=$(jq -n --arg text "$text" '{text: $text}')
           status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            --header 'Content-Type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL")
+            --max-time 10 --retry 3 --retry-max-time 40 \
+            --header 'Content-Type: application/json' --data "$payload" "$SLACK_WEBHOOK_URL" 2>/dev/null) || true
           if [[ "$status" != 2* ]]; then
-            echo "::error::슬랙 알림 실패 (HTTP ${status})"
-            exit 1
+            [[ -z "$status" || "$status" == 000 ]] && reason="통신 실패" || reason="HTTP ${status}"
+            echo "::warning::슬랙 알림을 보내지 못했습니다 (${reason}). PR 진행에는 영향이 없습니다."
+            exit 0
           fi
           echo "슬랙 알림 보냄: ${REVIEWER}"

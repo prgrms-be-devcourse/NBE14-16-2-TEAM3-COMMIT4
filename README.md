@@ -118,18 +118,20 @@ pnpm dev                     # http://localhost:3000
 
 | 하는 일 | 어떻게 | 파일 |
 | --- | --- | --- |
-| 브랜치를 처음 push 하면 Jira 이슈를 '진행 중'으로 | GitHub Actions + Jira API | `.github/workflows/jira-sync.yml` |
-| PR 을 열면 Jira 에 PR 링크, PR 에 Jira 이슈 카드 | 위와 같음 | 위와 같음 |
+| 브랜치를 처음 push 하면 Jira 이슈를 '진행 중'으로 ('할 일'일 때만) | GitHub Actions + Jira API | `.github/workflows/jira-sync.yml` |
+| PR 을 열거나 고치면 Jira 에 PR 링크 댓글 (한 번만) | 위와 같음 | 위와 같음 |
 | develop 에 병합되면(hotfix 는 main) Jira 이슈를 '완료'로 | 위와 같음 | 위와 같음 |
 | PR 을 열면 팀원에게 리뷰 요청 | CODEOWNERS | `.github/CODEOWNERS` |
 | 리뷰 요청을 받은 사람을 슬랙에서 부르기 | GitHub Actions + 슬랙 웹훅 | `.github/workflows/slack-review.yml` |
 | PR, 리뷰, 댓글 알림을 슬랙 채널로 | 슬랙의 GitHub 앱 | 채널에서 `/github subscribe` |
 
 PR 을 열 때는 Jira 상태를 바꾸지 않습니다. 상태는 할 일 → 진행 중 → 완료 세 가지만 씁니다.
+PR 에서는 브랜치 이름의 이슈 키와 PR 제목의 이슈 키가 같아야 Jira 가 움직입니다 (`pr-rules.yml` 도 이것을 검사합니다).
+저장소가 공개라서 PR 에는 Jira 주소, 이슈 제목, 담당자를 올리지 않습니다.
 
 ### 처음 한 번 해 둘 설정 (저장소 관리자)
 
-깃헙 저장소 → Settings → Secrets and variables → Actions 에 넣습니다. 값이 없으면 해당 단계는 경고만 남기고 건너뜁니다.
+깃헙 저장소 → Settings → Secrets and variables → Actions 에 넣습니다. 값이 없으면 해당 단계는 경고만 남기고 건너뜁니다. Jira 는 시크릿 세 개가 모두 있어야 돕니다.
 
 | 종류 | 이름 | 값 |
 | --- | --- | --- |
@@ -138,7 +140,8 @@ PR 을 열 때는 Jira 상태를 바꾸지 않습니다. 상태는 할 일 → �
 | Secret | `JIRA_API_TOKEN` | Jira API 토큰 (Atlassian 계정 설정 → 보안 → API 토큰) |
 | Secret | `SLACK_WEBHOOK_URL` | 슬랙 Incoming Webhook 주소 |
 | Variable | `SLACK_USER_MAP` | 깃헙 아이디 → 슬랙 멤버 ID. 예: `{"Minse5k":"U01AAAA"}` |
-| Variable (선택) | `JIRA_IN_PROGRESS_STATUS`, `JIRA_DONE_STATUS` | 상태 이름이 '진행 중', '완료'와 다를 때만 |
+| Variable (선택) | `JIRA_TODO_STATUS`, `JIRA_IN_PROGRESS_STATUS`, `JIRA_DONE_STATUS` | 상태 이름이 '할 일', '진행 중', '완료'와 다를 때만 |
+| Variable (선택) | `JIRA_PR_CARD` | `true` 면 PR 에 Jira 이슈 카드 댓글(이슈 키, 유형, 상태만). 기본은 끔 |
 
 슬랙 채널에서는 GitHub 앱으로 아래를 한 번 실행합니다.
 
