@@ -1,2 +1,3 @@
 # 스테이징된 파일에 포맷터와 린터를 돌린다 (규칙은 루트 lint-staged.config.mjs)
-pnpm exec lint-staged
+# --hide-unstaged: 스테이징하지 않은 변경을 잠시 숨겨, 포맷터가 고른 파일 밖의 작업을 커밋에 섞지 않게 한다
+pnpm exec lint-staged --hide-unstaged

@@ -1,5 +1,6 @@
 // 커밋할 때 스테이징된 파일에만 포맷터와 린터를 돌린다.
 // lint-staged 는 저장소 루트에서 명령을 실행하므로 각 파트의 도구는 그 폴더에서 실행한다.
+// 스테이징하지 않은 변경은 .husky/pre-commit 의 --hide-unstaged 가 잠시 숨겨 커밋에 섞이지 않게 한다.
 const lintStagedConfig = {
   // 프론트: ESLint 로 고칠 수 있는 것은 고치고, Prettier 로 모양을 맞춘다
   "frontend/**/*.{js,jsx,mjs,cjs,ts,tsx}": [
@@ -8,8 +9,9 @@ const lintStagedConfig = {
   ],
   "frontend/**/*.{json,css,md,yml,yaml}": "pnpm --dir frontend exec prettier --write",
 
-  // 백엔드: Spotless 는 파일 목록을 받지 않으므로 바뀐 파일이 있으면 한 번만 돌린다
-  "backend/**/*.{java,kts}": () => "./backend/gradlew -p backend spotlessApply --quiet",
+  // 백엔드: Spotless 를 스테이징한 파일 하나씩에만 돌린다 (spotlessIdeHook = 파일 하나만 고치기)
+  "backend/**/*.{java,kts}": (files) =>
+    files.map((file) => `./backend/gradlew -p backend spotlessApply --quiet "-PspotlessIdeHook=${file}"`),
 };
 
 export default lintStagedConfig;

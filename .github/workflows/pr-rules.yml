@@ -45,10 +45,16 @@ jobs:
       - name: PR 제목 검사
         env:
           TITLE: ${{ github.event.pull_request.title }}
+          HEAD: ${{ github.head_ref }}
         run: |
-          pattern='^(feat|fix|refactor|style|docs|test|chore|build): .+ \(CM4-[0-9]+\)$'
+          types='feat|fix|refactor|style|docs|test|chore|build'
+          if [[ "$HEAD" =~ ^hotfix/ ]]; then
+            types='fix'
+          fi
+          # 요약은 공백이 아닌 글자로 시작해야 한다
+          pattern="^(${types}): [^[:space:]].* \(CM4-[0-9]+\)$"
           if [[ ! "$TITLE" =~ $pattern ]]; then
-            echo "::error::PR 제목 '$TITLE' 이(가) 규칙에 맞지 않습니다. 예) feat: 로그인 토큰 발급 (CM4-14)"
+            echo "::error::PR 제목 '$TITLE' 이(가) 규칙에 맞지 않습니다. 예) feat: 로그인 토큰 발급 (CM4-14)  (hotfix 는 fix 만)"
             exit 1
           fi
           echo "PR 제목 OK: $TITLE"
