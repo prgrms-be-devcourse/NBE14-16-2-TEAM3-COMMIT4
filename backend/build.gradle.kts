@@ -1,8 +1,11 @@
+import net.ltgt.gradle.errorprone.errorprone
+
 plugins {
     java
     id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
     id("com.diffplug.spotless") version "8.12.0"
+    id("net.ltgt.errorprone") version "5.2.0"
 }
 
 group = "com.back"
@@ -57,6 +60,18 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-mysql")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    // 정적 검사 (Error Prone): 컴파일할 때 흔한 버그 패턴을 잡는다
+    errorprone("com.google.errorprone:error_prone_core:2.54.0")
+}
+
+// Error Prone 은 기본 규칙만 쓴다: ERROR 등급은 빌드를 막고, WARNING 등급은 경고만 남긴다.
+// QueryDSL 이 만드는 Q 클래스 같은 생성 코드는 검사하지 않는다.
+tasks.withType<JavaCompile>().configureEach {
+    options.errorprone {
+        disableWarningsInGeneratedCode = true
+        excludedPaths = ".*/build/generated/.*"
+    }
 }
 
 tasks.withType<Test> {

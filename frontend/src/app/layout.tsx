@@ -1,7 +1,10 @@
-import type { Metadata } from "next";
-import { SiteHeader } from "@/components/site-header";
-import { Providers } from "./providers";
 import "./globals.css";
+
+import type { Metadata } from "next";
+
+import { SiteHeader } from "@/components/site-header";
+
+import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "서류핏",

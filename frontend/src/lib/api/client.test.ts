@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { ApiError, apiFetch } from "./client";
 
 function mockFetch(response: Response | Error | (() => Response)) {
