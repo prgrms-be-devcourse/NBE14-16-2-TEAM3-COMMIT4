@@ -1,5 +1,6 @@
 package com.back.global.health;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -49,6 +50,14 @@ class HealthControllerTest {
                         .header(HttpHeaders.ORIGIN, "http://evil.example.com")
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("로그인 없이 Swagger 주소를 열면 문서 화면으로 보낸다")
+    void swaggerIsPublic() throws Exception {
+        mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/swagger-ui/index.html")));
     }
 
     @Test

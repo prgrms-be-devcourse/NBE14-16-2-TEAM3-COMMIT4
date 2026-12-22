@@ -2,6 +2,7 @@ package com.back.global.exception;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -10,12 +11,14 @@ import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 class GlobalExceptionHandlerTest {
@@ -50,6 +53,31 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("지원하지 않는 Content-Type 은 415 로 응답한다")
+    void unsupportedMediaType() throws Exception {
+        mockMvc.perform(post("/test/validate").contentType(MediaType.TEXT_PLAIN).content("name"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("COMMON_415"));
+    }
+
+    @Test
+    @DisplayName("필수 헤더가 없으면 400 으로 응답한다")
+    void missingHeader() throws Exception {
+        mockMvc.perform(get("/test/header"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_400"));
+    }
+
+    @Test
+    @DisplayName("지원하지 않는 요청 방식은 405 와 Allow 헤더로 응답한다")
+    void methodNotAllowed() throws Exception {
+        mockMvc.perform(post("/test/not-found"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(HttpHeaders.ALLOW, "GET"))
+                .andExpect(jsonPath("$.code").value("COMMON_405"));
+    }
+
+    @Test
     @DisplayName("예상하지 못한 예외는 500 으로 응답하고 내부 메시지를 숨긴다")
     void unexpected() throws Exception {
         mockMvc.perform(get("/test/boom"))
@@ -68,6 +96,9 @@ class GlobalExceptionHandlerTest {
 
         @PostMapping("/test/validate")
         void validate(@Valid @RequestBody NameRequest request) {}
+
+        @GetMapping("/test/header")
+        void header(@RequestHeader("X-Required") String value) {}
 
         @GetMapping("/test/boom")
         void boom() {
