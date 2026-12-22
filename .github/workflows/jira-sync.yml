@@ -1,0 +1,159 @@
+name: Jira Sync
+
+# GitHub 활동에 맞춰 Jira 이슈 상태를 바꾼다 (공식 GitHub for Jira 앱 대신 Jira REST API 사용)
+#   브랜치 첫 push (feat/CM4-12-...)          → 이슈를 '진행 중'으로
+#   PR 생성                                  → 이슈에 PR 링크 댓글, PR 에 Jira 이슈 카드 댓글
+#   develop 에 병합 (hotfix 는 main 에 병합)   → 이슈를 '완료'로 + 댓글
+# PR 을 열 때는 상태를 바꾸지 않는다 ('리뷰 중' 단계는 쓰지 않음: 할 일 → 진행 중 → 완료)
+# PR 제목 형식 검사는 pr-rules.yml 이 맡는다.
+#
+# 필요한 설정 (Settings → Secrets and variables → Actions)
+#   Secrets  : JIRA_BASE_URL (https://xxx.atlassian.net), JIRA_USER_EMAIL, JIRA_API_TOKEN
+#   Variables: JIRA_IN_PROGRESS_STATUS, JIRA_DONE_STATUS (선택, 기본값 '진행 중', '완료')
+# 시크릿이 없으면 Jira 호출 단계는 경고만 남기고 건너뛴다.
+
+on:
+  push:
+    branches-ignore: [main, develop]
+  pull_request:
+    types: [opened, reopened, edited, closed]
+
+permissions:
+  contents: read
+
+env:
+  ISSUE_KEY_PATTERN: "CM4-[0-9]+"
+  IN_PROGRESS_STATUS: ${{ vars.JIRA_IN_PROGRESS_STATUS || '진행 중' }}
+  DONE_STATUS: ${{ vars.JIRA_DONE_STATUS || '완료' }}
+  JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
+  JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
+  JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+
+jobs:
+  # 새 브랜치가 처음 push 되면 브랜치 이름의 이슈를 '진행 중'으로 옮긴다
+  start-issue:
+    if: github.event_name == 'push' && github.event.created
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 브랜치 이름에서 이슈 키 추출
+        id: key
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [[ "$BRANCH" =~ ^(feat|fix|hotfix)/(${ISSUE_KEY_PATTERN})- ]]; then
+            echo "key=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+            echo "이슈 키: ${BASH_REMATCH[2]}"
+          else
+            echo "::notice::브랜치 '${BRANCH}'에 Jira 이슈 키가 없어 건너뜁니다. 예) feat/CM4-12-be-login-token"
+          fi
+
+      - name: Jira 이슈를 진행 중으로 변경
+        if: steps.key.outputs.key != ''
+        env:
+          ISSUE_KEY: ${{ steps.key.outputs.key }}
+        run: |
+          if [[ -z "$JIRA_API_TOKEN" ]]; then
+            echo "::warning::Jira 시크릿이 설정되지 않아 상태 변경을 건너뜁니다."
+            exit 0
+          fi
+          bash .github/scripts/jira.sh transition "$ISSUE_KEY" "$IN_PROGRESS_STATUS"
+
+  # PR 이 열리면 Jira 에 PR 링크를 남기고, PR 에 Jira 이슈 카드 댓글을 단다 (PR 이 수정되면 카드를 갱신)
+  link-pr:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: PR 제목에서 이슈 키 추출
+        id: key
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ "$PR_TITLE" =~ \((${ISSUE_KEY_PATTERN})\)$ ]]; then
+            echo "key=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            echo "이슈 키: ${BASH_REMATCH[1]}"
+          else
+            echo "::notice::PR 제목에 Jira 이슈 키가 없어 건너뜁니다. 예) feat: 로그인 토큰 발급 (CM4-12)"
+          fi
+
+      - name: Jira 에 PR 링크 댓글
+        if: steps.key.outputs.key != '' && (github.event.action == 'opened' || github.event.action == 'reopened')
+        env:
+          ISSUE_KEY: ${{ steps.key.outputs.key }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          if [[ -z "$JIRA_API_TOKEN" ]]; then
+            echo "::warning::Jira 시크릿이 설정되지 않아 댓글 작성을 건너뜁니다."
+            exit 0
+          fi
+          bash .github/scripts/jira.sh comment "$ISSUE_KEY" "PR #${PR_NUMBER} 생성:" "$PR_URL"
+
+      - name: PR 에 Jira 이슈 카드 댓글
+        if: steps.key.outputs.key != ''
+        env:
+          ISSUE_KEY: ${{ steps.key.outputs.key }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ -z "$JIRA_API_TOKEN" ]]; then
+            echo "::warning::Jira 시크릿이 설정되지 않아 이슈 카드를 건너뜁니다."
+            exit 0
+          fi
+          bash .github/scripts/jira.sh issue-card "$ISSUE_KEY" > card.md
+
+          # 이전에 단 카드 댓글이 있으면 갱신하고, 없으면 새로 단다
+          comment_id=$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- jira-issue-card -->")))][0].id // empty')
+          if [[ -n "$comment_id" ]]; then
+            gh api --method PATCH "repos/${GH_REPO}/issues/comments/${comment_id}" -F body=@card.md > /dev/null
+            echo "이슈 카드 댓글 갱신: ${comment_id}"
+          else
+            gh api --method POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" -F body=@card.md > /dev/null
+            echo "이슈 카드 댓글 작성"
+          fi
+
+  # 작업 PR 이 develop 에 병합되거나 hotfix PR 이 main 에 병합되면 이슈를 '완료'로 옮긴다
+  complete-issue:
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.action == 'closed'
+      && github.event.pull_request.merged
+      && (github.event.pull_request.base.ref == 'develop'
+          || (github.event.pull_request.base.ref == 'main' && startsWith(github.event.pull_request.head.ref, 'hotfix/')))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: PR 제목에서 이슈 키 추출
+        id: key
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ "$PR_TITLE" =~ \((${ISSUE_KEY_PATTERN})\)$ ]]; then
+            echo "key=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::PR 제목에 Jira 이슈 키가 없어 건너뜁니다."
+          fi
+
+      - name: Jira 이슈를 완료로 변경
+        if: steps.key.outputs.key != ''
+        env:
+          ISSUE_KEY: ${{ steps.key.outputs.key }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [[ -z "$JIRA_API_TOKEN" ]]; then
+            echo "::warning::Jira 시크릿이 설정되지 않아 상태 변경을 건너뜁니다."
+            exit 0
+          fi
+          bash .github/scripts/jira.sh transition "$ISSUE_KEY" "$DONE_STATUS"
+          bash .github/scripts/jira.sh comment "$ISSUE_KEY" "PR #${PR_NUMBER} ${BASE}에 병합:" "$PR_URL"

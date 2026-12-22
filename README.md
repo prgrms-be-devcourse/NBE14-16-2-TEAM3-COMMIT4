@@ -114,6 +114,39 @@ pnpm dev                     # http://localhost:3000
   - 프론트: Prettier(모양), ESLint(next, TypeScript, React Hooks, 접근성, TanStack Query 추천 규칙 + import 정렬, 중복 import 금지, `import type`). 팀이 더한 규칙은 모두 `eslint --fix` 로 자동으로 고쳐집니다
 - VS Code 를 쓰면 `.vscode/settings.json` 덕분에 저장할 때 Prettier 가 돕니다. IntelliJ 는 설정에서 Prettier 를 따로 켜 주세요
 
+## 연동 (Jira, 슬랙, 리뷰어)
+
+| 하는 일 | 어떻게 | 파일 |
+| --- | --- | --- |
+| 브랜치를 처음 push 하면 Jira 이슈를 '진행 중'으로 | GitHub Actions + Jira API | `.github/workflows/jira-sync.yml` |
+| PR 을 열면 Jira 에 PR 링크, PR 에 Jira 이슈 카드 | 위와 같음 | 위와 같음 |
+| develop 에 병합되면(hotfix 는 main) Jira 이슈를 '완료'로 | 위와 같음 | 위와 같음 |
+| PR 을 열면 팀원에게 리뷰 요청 | CODEOWNERS | `.github/CODEOWNERS` |
+| 리뷰 요청을 받은 사람을 슬랙에서 부르기 | GitHub Actions + 슬랙 웹훅 | `.github/workflows/slack-review.yml` |
+| PR, 리뷰, 댓글 알림을 슬랙 채널로 | 슬랙의 GitHub 앱 | 채널에서 `/github subscribe` |
+
+PR 을 열 때는 Jira 상태를 바꾸지 않습니다. 상태는 할 일 → 진행 중 → 완료 세 가지만 씁니다.
+
+### 처음 한 번 해 둘 설정 (저장소 관리자)
+
+깃헙 저장소 → Settings → Secrets and variables → Actions 에 넣습니다. 값이 없으면 해당 단계는 경고만 남기고 건너뜁니다.
+
+| 종류 | 이름 | 값 |
+| --- | --- | --- |
+| Secret | `JIRA_BASE_URL` | `https://<사이트>.atlassian.net` |
+| Secret | `JIRA_USER_EMAIL` | Jira 계정 이메일 |
+| Secret | `JIRA_API_TOKEN` | Jira API 토큰 (Atlassian 계정 설정 → 보안 → API 토큰) |
+| Secret | `SLACK_WEBHOOK_URL` | 슬랙 Incoming Webhook 주소 |
+| Variable | `SLACK_USER_MAP` | 깃헙 아이디 → 슬랙 멤버 ID. 예: `{"Minse5k":"U01AAAA"}` |
+| Variable (선택) | `JIRA_IN_PROGRESS_STATUS`, `JIRA_DONE_STATUS` | 상태 이름이 '진행 중', '완료'와 다를 때만 |
+
+슬랙 채널에서는 GitHub 앱으로 아래를 한 번 실행합니다.
+
+```text
+/github subscribe prgrms-be-devcourse/NBE14-16-2-TEAM3-COMMIT4 pulls reviews comments
+/github unsubscribe prgrms-be-devcourse/NBE14-16-2-TEAM3-COMMIT4 issues commits releases deployments
+```
+
 ## 브랜치
 
 | 브랜치 | 용도 |
