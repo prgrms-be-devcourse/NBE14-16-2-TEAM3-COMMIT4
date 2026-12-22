@@ -1,0 +1,26 @@
+# 모든 환경에 공통인 설정. 환경별 값은 application-{local,test,prod}.yml 에 둔다.
+# 주소와 비밀 값은 전부 환경변수로 받는다.
+spring:
+  application:
+    name: backend
+  profiles:
+    default: local
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+app:
+  cors:
+    # 쉼표로 나눠 여러 개를 넣을 수 있다. 예: http://localhost:3000,https://example.com
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
