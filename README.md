@@ -8,9 +8,9 @@
 
 | 폴더 | 내용 |
 | --- | --- |
-| `backend/` | Spring Boot 서버 |
-| `frontend/` | Next.js 화면 |
-| `.github/` | PR 템플릿, GitHub Actions |
+| `backend/` | Spring Boot 서버 (만들 예정) |
+| `frontend/` | Next.js 화면 (만들 예정) |
+| `.github/` | PR 템플릿, GitHub Actions (Actions는 만들 예정) |
 
 ## 실행 방법
 
