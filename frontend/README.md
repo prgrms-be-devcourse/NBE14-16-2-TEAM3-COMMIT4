@@ -19,14 +19,15 @@ pnpm dev                     # http://localhost:3000
 
 ## 명령
 
-| 명령                | 하는 일           |
-| ------------------- | ----------------- |
-| `pnpm dev`          | 개발 서버         |
-| `pnpm build`        | 배포용 빌드       |
-| `pnpm lint`         | ESLint 검사       |
-| `pnpm typecheck`    | 타입 검사         |
-| `pnpm format`       | Prettier로 고치기 |
-| `pnpm format:check` | Prettier 검사만   |
+| 명령                | 하는 일             |
+| ------------------- | ------------------- |
+| `pnpm dev`          | 개발 서버           |
+| `pnpm build`        | 배포용 빌드         |
+| `pnpm lint`         | ESLint 검사         |
+| `pnpm typecheck`    | 타입 검사           |
+| `pnpm test`         | 단위 테스트(Vitest) |
+| `pnpm format`       | Prettier로 고치기   |
+| `pnpm format:check` | Prettier 검사만     |
 
 ## 폴더
 

@@ -9,15 +9,19 @@ type Health = {
 
 /** 백엔드 `/api/v1/health`를 불러 연결 상태를 보여 준다. */
 export function HealthStatus() {
-  const { data, isPending, isError } = useQuery({
+  const { data, isPending, isPaused, isError } = useQuery({
     queryKey: ["health"],
-    queryFn: () => apiFetch<Health>("/health"),
+    queryFn: () => apiFetch<Health | null>("/health"),
   });
 
+  // 인터넷이 끊기면 TanStack Query가 요청을 멈춰 둔다(isPending과 isPaused가 함께 참).
+  if (isPaused) {
+    return <StatusBadge color="bg-red-500" label="연결 안 됨 (오프라인)" />;
+  }
   if (isPending) {
     return <StatusBadge color="bg-zinc-400" label="확인 중" />;
   }
-  if (isError || data.status !== "UP") {
+  if (isError || data?.status !== "UP") {
     return <StatusBadge color="bg-red-500" label="연결 안 됨" />;
   }
   return <StatusBadge color="bg-green-500" label="연결됨" />;
