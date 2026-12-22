@@ -104,10 +104,14 @@ pnpm dev                     # http://localhost:3000
 | push 할 때 | 브랜치 이름 `feat/CM4-번호-be-기능` | `.husky/pre-push` |
 | PR 을 열 때 | 브랜치 이름, PR 제목, PR 안의 커밋 메시지 | `.github/workflows/pr-rules.yml` |
 | PR 을 열 때, develop·main 에 병합될 때 | 바뀐 폴더만 빌드·테스트·포맷 검사 | `.github/workflows/ci.yml` |
+| 백엔드를 컴파일할 때 (`./gradlew build`, CI) | Error Prone 정적 검사: 흔한 버그 패턴 | `backend/build.gradle.kts` |
 
 - 커밋 종류: `feat`, `fix`, `refactor`, `style`, `docs`, `test`, `chore`, `build`
 - 커밋 예: `feat: 로그인 토큰 발급 (CM4-14)`
 - 커밋이 막히면 터미널에 이유가 나옵니다. 메시지를 고쳐 다시 커밋하면 됩니다
+- 코드 검사 도구
+  - 백엔드: Spotless(모양), Error Prone(버그 패턴). Error Prone 은 기본 규칙만 켜 두었습니다. ERROR 는 빌드를 막고 WARNING 은 경고만 남깁니다. 컴파일이 필요해 커밋 때는 돌지 않고, `./gradlew build` 와 CI 에서 돕니다
+  - 프론트: Prettier(모양), ESLint(next, TypeScript, React Hooks, 접근성, TanStack Query 추천 규칙 + import 정렬, 중복 import 금지, `import type`). 팀이 더한 규칙은 모두 `eslint --fix` 로 자동으로 고쳐집니다
 - VS Code 를 쓰면 `.vscode/settings.json` 덕분에 저장할 때 Prettier 가 돕니다. IntelliJ 는 설정에서 Prettier 를 따로 켜 주세요
 
 ## 브랜치

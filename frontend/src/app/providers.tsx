@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 /** 화면 전체에서 함께 쓰는 설정(TanStack Query 등)을 감싼다. */
 export function Providers({ children }: { children: ReactNode }) {
