@@ -2,9 +2,11 @@ package com.back.domain.document.controller;
 
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
+import com.back.domain.document.dto.StorageResponse;
 import com.back.domain.document.dto.VersionUploadRequest;
 import com.back.domain.document.dto.VersionUploadResponse;
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.service.DocumentQueryService;
 import com.back.domain.document.service.DocumentService;
 import com.back.global.response.ApiResponse;
 import com.back.global.security.LoginUser;
@@ -33,6 +35,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final DocumentQueryService documentQueryService;
+
+    @GetMapping("/documents/storage")
+    public ApiResponse<StorageResponse> storage(@AuthenticationPrincipal LoginUser loginUser) {
+        return ApiResponse.ok(documentQueryService.getStorage(loginUser.id()));
+    }
 
     @PostMapping(path = "/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
