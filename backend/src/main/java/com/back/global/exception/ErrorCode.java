@@ -57,6 +57,13 @@ public enum ErrorCode {
     UNKNOWN_SKILL(HttpStatus.BAD_REQUEST, "UNKNOWN_SKILL", "목록에 없는 스킬이 있어요."),
     UNKNOWN_REGION(HttpStatus.BAD_REQUEST, "UNKNOWN_REGION", "목록에 없는 지역이 있어요."),
 
+    // 비밀번호 재설정 (API 명세 1-8, 1-9).
+    // 소셜 계정은 명세 1-8 이 409 라서, 로그인(1-3)의 SOCIAL_ACCOUNT(401)와 code 는 같고 상태만 다른 상수를 따로 둔다.
+    EMAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "EMAIL_NOT_FOUND", "가입하지 않은 이메일이에요."),
+    SOCIAL_ACCOUNT_NO_PASSWORD(
+            HttpStatus.CONFLICT, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이라 비밀번호가 없어요. 가입한 소셜 계정으로 로그인해 주세요."),
+    INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN", "재설정 링크가 맞지 않거나 만료됐어요. 링크를 다시 받아 주세요."),
+
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,

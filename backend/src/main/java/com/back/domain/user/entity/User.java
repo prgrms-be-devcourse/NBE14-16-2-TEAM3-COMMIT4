@@ -89,6 +89,17 @@ public class User extends BaseEntity {
         this.emailVerifiedAt = verifiedAt;
     }
 
+    /** 비밀번호를 바꾼다. 해시한 값을 받는다. 소셜 계정에 비밀번호를 새로 만들 때는 쓰지 않는다. */
+    public void changePassword(String newPasswordHash) {
+        if (!hasPassword()) {
+            throw new IllegalStateException("소셜 가입 회원은 비밀번호를 바꿀 수 없습니다.");
+        }
+        if (newPasswordHash == null || newPasswordHash.isBlank()) {
+            throw new IllegalArgumentException("비밀번호 해시가 있어야 합니다.");
+        }
+        this.passwordHash = newPasswordHash;
+    }
+
     public boolean isEmailVerified() {
         return emailVerifiedAt != null;
     }

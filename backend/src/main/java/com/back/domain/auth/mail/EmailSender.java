@@ -10,4 +10,7 @@ public interface EmailSender {
 
     /** 가입 이메일 인증 코드(6자리)를 보낸다. */
     void sendSignupCode(String email, String code);
+
+    /** 비밀번호 재설정 링크를 보낸다. 링크에 토큰이 들어 있다. */
+    void sendPasswordResetLink(String email, String link);
 }

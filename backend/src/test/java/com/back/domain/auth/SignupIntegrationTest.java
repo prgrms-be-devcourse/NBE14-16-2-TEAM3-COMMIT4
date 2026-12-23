@@ -399,6 +399,11 @@ class SignupIntegrationTest {
             codes.put(email, code);
         }
 
+        @Override
+        public void sendPasswordResetLink(String email, String link) {
+            // 가입 테스트에서는 쓰지 않는다.
+        }
+
         void failFor(String email) {
             failing.add(email);
         }
