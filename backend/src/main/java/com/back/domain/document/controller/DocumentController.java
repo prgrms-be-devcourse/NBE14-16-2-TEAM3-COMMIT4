@@ -1,0 +1,69 @@
+package com.back.domain.document.controller;
+
+import com.back.domain.document.dto.DocumentUploadRequest;
+import com.back.domain.document.dto.DocumentUploadResponse;
+import com.back.domain.document.dto.VersionUploadRequest;
+import com.back.domain.document.dto.VersionUploadResponse;
+import com.back.domain.document.entity.DocType;
+import com.back.domain.document.service.DocumentService;
+import com.back.global.response.ApiResponse;
+import com.back.global.security.LoginUser;
+import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
+import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1")
+@RequiredArgsConstructor
+public class DocumentController {
+
+    private final DocumentService documentService;
+
+    @PostMapping(path = "/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<DocumentUploadResponse> upload(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam DocType docType,
+            @Valid @ModelAttribute DocumentUploadRequest request) {
+        return ApiResponse.ok(documentService.upload(loginUser.id(), docType, request));
+    }
+
+    @PostMapping(path = "/documents/{documentId}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<VersionUploadResponse> uploadVersion(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long documentId,
+            @Valid @ModelAttribute VersionUploadRequest request) {
+        return ApiResponse.ok(documentService.uploadVersion(loginUser.id(), documentId, request));
+    }
+
+    @GetMapping("/document-versions/{versionId}/file")
+    public ResponseEntity<Resource> download(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long versionId) {
+        DocumentService.DownloadFile file = documentService.download(loginUser.id(), versionId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(file.mimeType()))
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(file.fileName(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(file.content());
+    }
+}
