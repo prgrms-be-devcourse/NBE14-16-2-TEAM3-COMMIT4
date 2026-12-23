@@ -1,0 +1,166 @@
+package com.back.domain.document.service;
+
+import com.back.domain.document.dto.DocumentDetailResponse;
+import com.back.domain.document.dto.DocumentListResponse;
+import com.back.domain.document.dto.StorageResponse;
+import com.back.domain.document.entity.DocType;
+import com.back.domain.document.entity.Document;
+import com.back.domain.document.repository.AttachedApplicationInfo;
+import com.back.domain.document.repository.BaseDocumentRepository;
+import com.back.domain.document.repository.DocumentCount;
+import com.back.domain.document.repository.DocumentQueryRepository;
+import com.back.domain.document.repository.DocumentRepository;
+import com.back.domain.document.repository.DocumentRow;
+import com.back.domain.document.repository.DocumentVersionRepository;
+import com.back.domain.document.repository.StoredFileRepository;
+import com.back.domain.document.repository.VersionInfo;
+import com.back.global.exception.BusinessException;
+import com.back.global.exception.ErrorCode;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 문서 목록, 상세, 용량 조회.
+ *
+ * <p>StoredFile 과 DocumentVersion 엔티티를 읽지 않는다. 엔티티를 읽으면 뽑은 글자(extracted_text)까지 따라오므로 필요한 칸만
+ * 뽑는 조회를 쓴다.
+ *
+ * <p>본문 검색이 오래 걸려도 DB 연결을 계속 잡고 있지 않게 DB 조회 하나마다 3초가 넘으면 끊는다. 조회를 여러 번 하는 요청 전체는 3초를
+ * 넘을 수 있다.
+ */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true, timeout = 3)
+public class DocumentQueryService {
+
+    private static final String ALL = "ALL";
+
+    private final DocumentRepository documentRepository;
+    private final DocumentQueryRepository documentQueryRepository;
+    private final DocumentVersionRepository documentVersionRepository;
+    private final StoredFileRepository storedFileRepository;
+    private final BaseDocumentRepository baseDocumentRepository;
+
+    public StorageResponse getStorage(Long userId) {
+        return new StorageResponse(storedFileRepository.sumSizeBytes(userId), DocumentService.MAX_TOTAL_BYTES);
+    }
+
+    public DocumentDetailResponse getDetail(Long userId, Long documentId) {
+        Document document = documentRepository
+                .findByIdAndUserId(documentId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        List<VersionInfo> versions = documentVersionRepository.findVersions(documentId, userId);
+        Long baseVersionId = baseDocumentRepository
+                .findVersionId(userId, document.getDocType())
+                .orElse(null);
+        List<AttachedApplicationInfo> attached = documentRepository.findAttachedApplications(documentId, userId);
+        // 명세 5-9 가 칸과 문서의 종류를 맞춰 주므로 한 지원에 같은 문서가 두 번 붙지 않는다. 그래서 행 수가 곧 지원 수다
+        Map<Long, Long> attachedCounts = attached.stream()
+                .collect(Collectors.groupingBy(AttachedApplicationInfo::getVersionId, Collectors.counting()));
+
+        return new DocumentDetailResponse(
+                document.getId(),
+                document.getDocType(),
+                document.getName(),
+                versions.stream()
+                        .map(version -> toVersion(
+                                version,
+                                version.id().equals(baseVersionId),
+                                attachedCounts.getOrDefault(version.id(), 0L)))
+                        .toList(),
+                attached.stream()
+                        .map(application -> new DocumentDetailResponse.AttachedApplication(
+                                application.getApplicationId(),
+                                application.getPostingId(),
+                                application.getCompanyName(),
+                                application.getPostingTitle(),
+                                application.getVersionNo(),
+                                application.getStatus()))
+                        .toList());
+    }
+
+    /** docType 이 null 이면 전체, query 가 비었으면 검색하지 않는다. */
+    public DocumentListResponse getList(Long userId, DocType docType, String query, Long cursor, int size) {
+        String keyword = query == null || query.isBlank() ? null : query.strip();
+
+        Map<String, Long> countsByType = countByType(userId);
+        long totalCount = keyword == null
+                ? countsByType.get(docType == null ? ALL : docType.name())
+                : documentQueryRepository.count(userId, docType, keyword);
+
+        // 하나 더 읽어서 다음 쪽이 있는지 본다
+        List<DocumentRow> rows = documentQueryRepository.findPage(userId, docType, keyword, cursor, size + 1);
+        boolean hasNext = rows.size() > size;
+        List<DocumentRow> page = hasNext ? rows.subList(0, size) : rows;
+        String nextCursor = hasNext ? page.getLast().latestVersion().id().toString() : null;
+        return new DocumentListResponse(toItems(userId, page), countsByType, nextCursor, hasNext, totalCount);
+    }
+
+    private static DocumentDetailResponse.Version toVersion(VersionInfo version, boolean isBase, long attachedCount) {
+        return new DocumentDetailResponse.Version(
+                version.id(),
+                version.versionNo(),
+                version.fileName(),
+                version.sizeBytes(),
+                version.uploadedAt(),
+                version.memo(),
+                isBase,
+                version.extractFailed(),
+                attachedCount,
+                attachedCount == 0 && !isBase,
+                null);
+    }
+
+    private Map<String, Long> countByType(Long userId) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put(ALL, 0L);
+        for (DocType type : DocType.values()) {
+            counts.put(type.name(), 0L);
+        }
+        for (DocumentRepository.TypeCount row : documentRepository.countByType(userId)) {
+            counts.put(row.getDocType().name(), row.getCount());
+            counts.merge(ALL, row.getCount(), Long::sum);
+        }
+        return counts;
+    }
+
+    private List<DocumentListResponse.Item> toItems(Long userId, List<DocumentRow> page) {
+        if (page.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = page.stream().map(DocumentRow::id).toList();
+        Map<Long, Long> versionCounts = toMap(documentVersionRepository.countByDocument(ids, userId));
+        Map<Long, Long> attachedCounts = toMap(documentRepository.countAttachedApplications(ids, userId));
+        Set<Long> baseIds = baseDocumentRepository.findDocumentIds(userId);
+        return page.stream()
+                .map(row -> new DocumentListResponse.Item(
+                        row.id(),
+                        row.docType(),
+                        row.name(),
+                        baseIds.contains(row.id()),
+                        toLatestVersion(row.latestVersion()),
+                        versionCounts.get(row.id()),
+                        attachedCounts.getOrDefault(row.id(), 0L)))
+                .toList();
+    }
+
+    private static DocumentListResponse.LatestVersion toLatestVersion(VersionInfo version) {
+        return new DocumentListResponse.LatestVersion(
+                version.id(),
+                version.versionNo(),
+                version.fileName(),
+                version.sizeBytes(),
+                version.uploadedAt(),
+                version.extractFailed());
+    }
+
+    private static Map<Long, Long> toMap(List<DocumentCount> counts) {
+        return counts.stream().collect(Collectors.toMap(DocumentCount::getDocumentId, DocumentCount::getCount));
+    }
+}

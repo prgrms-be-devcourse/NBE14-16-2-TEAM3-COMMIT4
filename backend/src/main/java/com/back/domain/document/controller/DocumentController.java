@@ -1,14 +1,21 @@
 package com.back.domain.document.controller;
 
+import com.back.domain.document.dto.DocumentDetailResponse;
+import com.back.domain.document.dto.DocumentListResponse;
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
+import com.back.domain.document.dto.StorageResponse;
 import com.back.domain.document.dto.VersionUploadRequest;
 import com.back.domain.document.dto.VersionUploadResponse;
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.service.DocumentQueryService;
 import com.back.domain.document.service.DocumentService;
 import com.back.global.response.ApiResponse;
 import com.back.global.security.LoginUser;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -33,6 +40,28 @@ import org.springframework.web.bind.annotation.RestController;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final DocumentQueryService documentQueryService;
+
+    @GetMapping("/documents")
+    public ApiResponse<DocumentListResponse> list(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam(required = false) DocType docType,
+            @RequestParam(required = false) @Size(max = 100) String query,
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return ApiResponse.ok(documentQueryService.getList(loginUser.id(), docType, query, cursor, size));
+    }
+
+    @GetMapping("/documents/storage")
+    public ApiResponse<StorageResponse> storage(@AuthenticationPrincipal LoginUser loginUser) {
+        return ApiResponse.ok(documentQueryService.getStorage(loginUser.id()));
+    }
+
+    @GetMapping("/documents/{documentId}")
+    public ApiResponse<DocumentDetailResponse> detail(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long documentId) {
+        return ApiResponse.ok(documentQueryService.getDetail(loginUser.id(), documentId));
+    }
 
     @PostMapping(path = "/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
