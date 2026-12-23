@@ -9,6 +9,9 @@ import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
 import com.back.support.TestcontainersConfiguration;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
@@ -80,6 +83,10 @@ class CrawlRunnerTest {
     }
 
     private CrawlRunner runner(String contact, boolean enabled, PostingCollector... collectors) {
+        return runner(registry, contact, enabled, collectors);
+    }
+
+    private CrawlRunner runner(MeterRegistry meters, String contact, boolean enabled, PostingCollector... collectors) {
         CrawlProperties properties = new CrawlProperties(
                 "",
                 contact,
@@ -96,7 +103,7 @@ class CrawlRunnerTest {
                 site,
                 new RequestThrottle(() -> 0L, duration -> {}),
                 saver,
-                new CrawlMetrics(registry));
+                new CrawlMetrics(meters));
     }
 
     private void crawl() {
@@ -223,6 +230,25 @@ class CrawlRunnerTest {
 
         assertThat(runs("fake-site", "failed")).isEqualTo(1);
         assertThat(registry.find("crawl.last.success.timestamp").gauge()).isNull();
+    }
+
+    @Test
+    @DisplayName("숫자를 남기다 오류가 나도 저장하고 성공으로 끝낸다")
+    void metricFailureDoesNotChangeResult(CapturedOutput output) {
+        MeterRegistry broken = new SimpleMeterRegistry() {
+            @Override
+            protected Counter newCounter(Meter.Id id) {
+                throw new IllegalStateException(BODY);
+            }
+        };
+
+        runner(broken, "team@jobs.example", true, new FakeSiteCollector()).run("all");
+
+        assertThat(collected()).hasSize(2);
+        assertThat(output)
+                .contains("outcome=SUCCESS")
+                .doesNotContain("공고 하나 실패")
+                .doesNotContain(BODY);
     }
 
     @Test

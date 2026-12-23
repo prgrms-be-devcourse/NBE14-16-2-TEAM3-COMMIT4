@@ -10,11 +10,13 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /** 수집 숫자. 이름표는 설정에 적는 수집기 이름과 정해진 결과 값뿐이다. 공고, 주소, 회사 값은 넣지 않는다. */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class CrawlMetrics {
 
     public enum PostingResult {
@@ -36,11 +38,24 @@ public class CrawlMetrics {
     private final Map<String, AtomicLong> lastSuccess = new ConcurrentHashMap<>();
 
     public void posting(String collector, PostingResult result) {
-        registry.counter("crawl.postings", "collector", collector, "result", tag(result))
-                .increment();
+        record(() -> registry.counter("crawl.postings", "collector", collector, "result", tag(result))
+                .increment());
     }
 
     public void run(String collector, RunOutcome outcome, Duration duration) {
+        record(() -> recordRun(collector, outcome, duration));
+    }
+
+    /** 숫자를 남기지 못해도 수집 결과는 바뀌지 않는다. */
+    private static void record(Runnable metric) {
+        try {
+            metric.run();
+        } catch (RuntimeException e) {
+            log.warn("숫자 남기기 실패 error={}", e.getClass().getName());
+        }
+    }
+
+    private void recordRun(String collector, RunOutcome outcome, Duration duration) {
         registry.counter("crawl.runs", "collector", collector, "outcome", tag(outcome))
                 .increment();
         registry.timer("crawl.run.duration", "collector", collector).record(duration);
