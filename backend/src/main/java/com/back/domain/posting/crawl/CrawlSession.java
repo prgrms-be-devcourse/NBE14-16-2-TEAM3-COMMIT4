@@ -46,7 +46,7 @@ public class CrawlSession {
             requireAllowedAddress(current);
             BaseRobotRules rules = rulesFor(current);
             if (!rules.isAllowed(current.toString())) {
-                throw new CrawlException(Reason.ROBOTS, "robots.txt 가 막음: " + describe(current));
+                throw new CrawlException(Reason.ROBOTS, current);
             }
             FetchedPage page = request(current, delayOf(rules));
             if (page.status() == 200) {
@@ -57,7 +57,7 @@ public class CrawlSession {
             }
             current = current.resolve(page.location());
         }
-        throw new CrawlException(Reason.REQUEST, "넘기는 응답이 너무 많음: " + describe(uri));
+        throw new CrawlException(Reason.REQUEST, uri);
     }
 
     private BaseRobotRules rulesFor(URI uri) {
@@ -97,19 +97,18 @@ public class CrawlSession {
 
     private FetchedPage request(URI uri, Duration delay) {
         try {
-            throttle.await(uri.getHost(), delay);
-            return fetcher.fetch(uri, userAgent);
+            return throttle.execute(uri.getHost(), delay, () -> fetcher.fetch(uri, userAgent));
         } catch (IOException e) {
-            throw new CrawlException(Reason.REQUEST, "요청 실패: " + describe(uri));
+            throw new CrawlException(Reason.REQUEST, uri);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new CrawlException(Reason.REQUEST, "요청이 중단됨: " + describe(uri));
+            throw new CrawlException(Reason.REQUEST, uri);
         }
     }
 
     private void requireAllowedAddress(URI uri) {
         if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || !hosts.contains(uri.getHost())) {
-            throw new CrawlException(Reason.REQUEST, "요청할 수 없는 주소: " + describe(uri));
+            throw new CrawlException(Reason.REQUEST, uri);
         }
     }
 
@@ -119,11 +118,6 @@ public class CrawlSession {
 
     private static CrawlException failure(URI uri, int status) {
         Reason reason = status == 403 || status == 429 ? Reason.BLOCKED : Reason.REQUEST;
-        return new CrawlException(reason, "상태 " + status + ": " + describe(uri));
-    }
-
-    /** 로그에 남길 주소. API 키가 붙을 수 있어 물음표 뒤는 뺀다. */
-    private static String describe(URI uri) {
-        return uri.getScheme() + "://" + uri.getHost() + uri.getPath();
+        return new CrawlException(reason, uri, status);
     }
 }

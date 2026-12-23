@@ -166,6 +166,24 @@ class CrawlRunnerTest {
     }
 
     @Test
+    @DisplayName("다시 수집해도 이미 채워진 연차 구간은 지우지 않는다")
+    void keepsCareerYears() {
+        crawl();
+        entityManager
+                .createQuery("update JobPosting p set p.minCareerYears = 3, p.maxCareerYears = 5")
+                .executeUpdate();
+        posting("/1", "가나상사", "재무 담당자", "경력 3년 이상", "2027-01-31");
+
+        crawl();
+
+        assertThat(count("updated")).isEqualTo(1);
+        assertThat(jobPostingRepository.findAll()).allSatisfy(posting -> {
+            assertThat(posting.getMinCareerYears()).isEqualTo(3);
+            assertThat(posting.getMaxCareerYears()).isEqualTo(5);
+        });
+    }
+
+    @Test
     @DisplayName("지역 표가 채워지면 다음 수집에서 지역을 채운다")
     void regionFilledLater() {
         crawl();
@@ -188,7 +206,10 @@ class CrawlRunnerTest {
         assertThat(jobPostingRepository.findAll()).hasSize(2);
         assertThat(count("failed")).isEqualTo(2);
         assertThat(runs("fake-site", "success")).isEqualTo(1);
-        assertThat(output).contains("DateTimeParseException").doesNotContain(BODY);
+        assertThat(output)
+                .contains("DateTimeParseException")
+                .contains("REQUEST https://jobs.example/careers/missing status=404")
+                .doesNotContain(BODY);
     }
 
     @Test

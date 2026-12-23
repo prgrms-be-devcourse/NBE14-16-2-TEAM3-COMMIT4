@@ -146,7 +146,7 @@ public class JobPosting {
     }
 
     /**
-     * 다시 수집한 사실 값으로 고친다. 직무, 본문, 요건 정리 상태는 그대로 둔다.
+     * 다시 수집한 사실 값으로 고친다. 직무, 연차 구간, 본문, 요건 정리 상태는 수집이 채우지 않으므로 그대로 둔다.
      *
      * <p>사용자가 가져온 공고는 수집으로 고치지 않는다.
      */
@@ -156,8 +156,6 @@ public class JobPosting {
         }
         this.title = content.title();
         this.experience = content.experience();
-        this.minCareerYears = content.minCareerYears();
-        this.maxCareerYears = content.maxCareerYears();
         this.deadline = content.deadline();
         this.region = content.region();
         this.contentHash = content.contentHash();

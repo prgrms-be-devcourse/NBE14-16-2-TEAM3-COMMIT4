@@ -9,6 +9,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -112,10 +116,41 @@ class CrawlSessionTest {
     }
 
     @Test
+    @DisplayName("수집기가 달라도 같은 호스트에는 앞 응답을 받은 뒤에 요청한다")
+    void oneRequestPerHostAtATime() throws Exception {
+        AtomicInteger running = new AtomicInteger();
+        AtomicInteger most = new AtomicInteger();
+        RequestThrottle shared = new RequestThrottle();
+        RequestThrottle.Request<Integer> slow = () -> {
+            most.accumulateAndGet(running.incrementAndGet(), Math::max);
+            Thread.sleep(100);
+            return running.decrementAndGet();
+        };
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            List<Future<Integer>> results = executor.invokeAll(List.of(
+                    () -> shared.execute("jobs.example", Duration.ZERO, slow),
+                    () -> shared.execute("jobs.example", Duration.ZERO, slow)));
+            for (Future<Integer> result : results) {
+                result.get();
+            }
+        }
+
+        assertThat(most).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("CrawlException 은 글을 받는 생성자가 없어 페이지 내용이 메시지에 섞일 수 없다")
+    void exceptionTakesNoText() {
+        assertThat(CrawlException.class.getDeclaredConstructors())
+                .allSatisfy(constructor ->
+                        assertThat(constructor.getParameterTypes()).doesNotContain(String.class, Throwable.class));
+    }
+
+    @Test
     @DisplayName("오류 메시지에 물음표 뒤(키가 붙을 수 있다)를 남기지 않는다")
     void hidesQuery() {
         assertThatThrownBy(() -> session().get(URI.create("https://jobs.example/api?access-key=secret")))
-                .hasMessageContaining("https://jobs.example/api")
-                .hasMessageNotContaining("secret");
+                .hasMessage("REQUEST https://jobs.example/api status=404");
     }
 }

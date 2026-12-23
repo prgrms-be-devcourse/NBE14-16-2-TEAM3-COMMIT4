@@ -1,13 +1,19 @@
 package com.back.domain.posting.crawl;
 
+import java.io.IOException;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** 같은 호스트에 너무 자주 요청하지 않게 기다린다. 수집기가 달라도 호스트가 같으면 함께 센다. */
+/**
+ * 같은 호스트에는 한 번에 하나씩, 간격을 두고 요청하게 한다. 수집기가 달라도 호스트가 같으면 함께 센다.
+ *
+ * <p>간격은 앞 요청을 시작한 때부터 잰다. 응답을 다 받기 전에는 다음 요청을 시작하지 않는다.
+ */
 @Component
 public class RequestThrottle {
 
@@ -16,9 +22,21 @@ public class RequestThrottle {
         void sleep(Duration duration) throws InterruptedException;
     }
 
+    /** 차례가 오면 실행할 요청. */
+    @FunctionalInterface
+    public interface Request<T> {
+        T send() throws IOException, InterruptedException;
+    }
+
+    /** 호스트 하나의 상태. lock 을 잡은 동안만 읽고 쓴다. */
+    private static final class Host {
+        private final ReentrantLock lock = new ReentrantLock();
+        private Long lastStart;
+    }
+
     private final LongSupplier nanoTime;
     private final Sleeper sleeper;
-    private final Map<String, Long> lastRequest = new HashMap<>();
+    private final Map<String, Host> hosts = new ConcurrentHashMap<>();
 
     @Autowired
     public RequestThrottle() {
@@ -30,14 +48,20 @@ public class RequestThrottle {
         this.sleeper = sleeper;
     }
 
-    public synchronized void await(String host, Duration interval) throws InterruptedException {
-        Long last = lastRequest.get(host);
-        if (last != null) {
-            Duration wait = interval.minusNanos(nanoTime.getAsLong() - last);
-            if (wait.isPositive()) {
-                sleeper.sleep(wait);
+    public <T> T execute(String name, Duration interval, Request<T> request) throws IOException, InterruptedException {
+        Host host = hosts.computeIfAbsent(name, key -> new Host());
+        host.lock.lockInterruptibly();
+        try {
+            if (host.lastStart != null) {
+                Duration wait = interval.minusNanos(nanoTime.getAsLong() - host.lastStart);
+                if (wait.isPositive()) {
+                    sleeper.sleep(wait);
+                }
             }
+            host.lastStart = nanoTime.getAsLong();
+            return request.send();
+        } finally {
+            host.lock.unlock();
         }
-        lastRequest.put(host, nanoTime.getAsLong());
     }
 }
