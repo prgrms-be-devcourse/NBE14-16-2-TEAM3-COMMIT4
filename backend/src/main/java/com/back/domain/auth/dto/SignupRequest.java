@@ -43,8 +43,12 @@ public record SignupRequest(
      * 닉네임 규칙. 보이는 글자로 시작하고, 그 뒤에는 보이는 글자와 결합 문자(이모지 색 바꾸기 등)만 온다.
      *
      * <p>이모지를 잇는 글자(ZWJ, U+200D)는 서식 문자지만 👨‍👩‍👧 같은 이모지에 쓰이므로 보이는 글자 사이에서만 허락한다.
+     *
+     * <p>반복은 {@code *+}(되돌아가지 않음)로 쓴다. 그냥 {@code *} 이면 자바가 글자마다 고른 갈래를 스택에 쌓아, 아주 긴 값에서
+     * StackOverflowError(500)가 난다. {@code @Size} 를 넘는 값에도 이 검사는 함께 돌기 때문이다. 두 갈래는 첫 글자부터 겹치지 않아서
+     * 되돌아갈 일이 없으므로 결과는 같다.
      */
-    public static final String NICKNAME_RULE = "(?U)^" + VISIBLE + "(?:\\p{M}|\\u200D?" + VISIBLE + ")*$";
+    public static final String NICKNAME_RULE = "(?U)^" + VISIBLE + "(?:\\p{M}|\\u200D?" + VISIBLE + ")*+$";
 
     /** 8자 이상, 대문자·소문자·숫자·특수문자(영문, 숫자, 공백이 아닌 글자)가 모두 들어감. */
     public static final String PASSWORD_RULE = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,}$";

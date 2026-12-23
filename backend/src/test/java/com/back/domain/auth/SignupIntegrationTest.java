@@ -286,6 +286,20 @@ class SignupIntegrationTest {
                 .andExpect(jsonPath("$.data.user.nickname").value(nickname));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {2_500, 500_000})
+    @DisplayName("아주 긴 닉네임도 500 이 아니라 400 닉네임 오류 (정규식이 스택을 넘치지 않는다)")
+    void veryLongNickname(int repeat) throws Exception {
+        String code = sendCode(email);
+        // 글자와 결합 문자를 번갈아 넣어 정규식의 두 갈래를 모두 지나게 한다. 5,000자, 100만 자.
+        String nickname = "a\u0301".repeat(repeat);
+
+        mockMvc.perform(signup(email, code, nickname, PASSWORD, PASSWORD, true, true, false))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("nickname"));
+    }
+
     @Test
     @DisplayName("메일을 보내지 못하면 500 이고, 대기가 걸리지 않아 바로 다시 받을 수 있다")
     void mailFailureClearsCooldown() throws Exception {
