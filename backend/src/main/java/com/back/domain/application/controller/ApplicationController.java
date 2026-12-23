@@ -1,17 +1,29 @@
 package com.back.domain.application.controller;
 
 import com.back.domain.application.dto.ApplicationCreateRequest;
+import com.back.domain.application.dto.ApplicationListResponse;
 import com.back.domain.application.dto.ApplicationSummaryResponse;
+import com.back.domain.application.dto.ApplicationUpdateRequest;
+import com.back.domain.application.entity.ApplicationStatus;
+import com.back.domain.application.service.ApplicationQueryService;
 import com.back.domain.application.service.ApplicationService;
 import com.back.global.response.ApiResponse;
 import com.back.global.security.LoginUser;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -21,6 +33,31 @@ import org.springframework.web.bind.annotation.RestController;
 public class ApplicationController {
 
     private final ApplicationService applicationService;
+    private final ApplicationQueryService applicationQueryService;
+
+    @GetMapping("/applications")
+    public ApiResponse<ApplicationListResponse> list(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam(required = false) ApplicationStatus status,
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return ApiResponse.ok(applicationQueryService.getList(loginUser.id(), status, cursor, size));
+    }
+
+    @GetMapping("/applications/board")
+    public ApiResponse<Map<ApplicationStatus, List<ApplicationSummaryResponse>>> board(
+            @AuthenticationPrincipal LoginUser loginUser) {
+        return ApiResponse.ok(applicationQueryService.getBoard(loginUser.id()));
+    }
+
+    @PatchMapping("/applications/{applicationId}")
+    public ApiResponse<ApplicationSummaryResponse> update(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long applicationId,
+            @Valid @RequestBody ApplicationUpdateRequest request) {
+        return ApiResponse.ok(
+                applicationService.changeDeadlineAlert(loginUser.id(), applicationId, request.deadlineAlertOn()));
+    }
 
     @PostMapping("/applications")
     @ResponseStatus(HttpStatus.CREATED)
