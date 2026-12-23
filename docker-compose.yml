@@ -4,7 +4,7 @@
 #   docker compose down -v   # 끄고 데이터까지 지우기
 # 그라파나 상황판은 따로 켭니다 (평소의 up 에는 뜨지 않습니다).
 #   docker compose --profile monitoring up -d
-#   docker compose --profile monitoring down
+#   docker compose --profile monitoring stop grafana prometheus   # 상황판만 끄기 (down 은 DB 도 끔)
 services:
   mysql:
     image: mysql:8.4
