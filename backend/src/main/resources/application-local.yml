@@ -20,3 +20,6 @@ app:
   jwt:
     # 내 컴퓨터 전용 기본값. 비밀이 아니다. .env 에 JWT_SECRET 을 넣으면 그 값을 쓴다.
     secret: ${JWT_SECRET:local-only-jwt-secret-not-for-production-use}
+  seed:
+    # 서버를 켤 때 시험용 공고를 넣는다 (db/seed/postings.sql)
+    enabled: ${SEED_ENABLED:true}

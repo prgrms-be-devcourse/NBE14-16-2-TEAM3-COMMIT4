@@ -64,6 +64,8 @@ cd backend
 
 IntelliJ에서 실행할 때도 작업 폴더가 `backend/`나 루트이면 `.env`를 읽습니다.
 
+`local`로 켜면 지어낸 시험용 공고 26개가 들어갑니다(`backend/src/main/resources/db/seed/postings.sql`). 켤 때마다 마감일이 오늘 기준으로 새로 맞춰지고 중복은 생기지 않습니다. 넣지 않으려면 `SEED_ENABLED=false ./gradlew bootRun`으로 켭니다.
+
 ### 4. 프론트 켜기
 
 ```bash
