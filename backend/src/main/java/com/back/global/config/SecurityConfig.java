@@ -2,6 +2,8 @@ package com.back.global.config;
 
 import com.back.global.security.JwtAuthenticationFilter;
 import com.back.global.security.JwtProvider;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Arrays;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -13,6 +15,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -46,6 +50,9 @@ public class SecurityConfig {
         "/api/v1/dev/token"
     };
 
+    private static final RequestMatcher POSTING_LIST =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/postings");
+
     private final CorsProperties corsProperties;
     private final SecurityErrorHandler securityErrorHandler;
     private final JwtProvider jwtProvider;
@@ -59,8 +66,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.requestMatchers(PUBLIC_PATHS)
                         .permitAll()
-                        // 공고 목록은 로그인 없이 본다. 같은 주소의 쓰기 요청까지 열리지 않게 GET 만 연다.
-                        .requestMatchers(HttpMethod.GET, "/api/v1/postings")
+                        // 공고 목록은 로그인 없이 본다. 내 것을 보는 view(SAVED, RECOMMENDED)는 열지 않는다.
+                        .requestMatchers(SecurityConfig::isPublicPostingList)
                         .permitAll()
                         .anyRequest()
                         .authenticated())
@@ -68,6 +75,12 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityErrorHandler))
                 .addFilterBefore(new JwtAuthenticationFilter(jwtProvider), UsernamePasswordAuthenticationFilter.class);
         return http.build();
+    }
+
+    private static boolean isPublicPostingList(HttpServletRequest request) {
+        String[] views = request.getParameterValues("view");
+        return POSTING_LIST.matches(request)
+                && (views == null || Arrays.stream(views).allMatch("ALL"::equals));
     }
 
     @Bean

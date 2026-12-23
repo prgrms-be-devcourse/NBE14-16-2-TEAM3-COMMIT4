@@ -2,10 +2,13 @@ package com.back.domain.posting.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.back.domain.application.entity.Application;
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.JobPostingSkill;
@@ -14,6 +17,7 @@ import com.back.domain.reference.entity.CompanySize;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.entity.Skill;
+import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
 import com.jayway.jsonpath.JsonPath;
@@ -29,9 +33,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 다른 데이터가 있어도 통과하도록, 모든 요청을 이 테스트의 회사 이름으로 좁힌다. */
@@ -197,6 +203,82 @@ class PostingListTest {
         em.persist(JobPosting.crawled(company, "removed:list-1", content(null)));
 
         assertListed(filtered("hideClosed", "false"), open);
+    }
+
+    @Test
+    @DisplayName("로그인하면 내가 가져온 공고도 보이고, 담은 공고에만 myApplication 이 있다")
+    void loggedIn() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-me@example.com");
+        Long otherUserId = PostingFixture.insertUser(jdbc, "list-other@example.com");
+        JobPosting saved = crawled(LocalDate.now(ZoneId.systemDefault()));
+        JobPosting mine = imported(userId);
+        Application application = persist(new Application(userId, saved));
+        persist(new Application(otherUserId, mine));
+
+        assertListed(
+                filtered("size", "50")
+                        .andExpect(jsonPath("$.data.items[0].myApplication").value(nullValue())),
+                saved);
+        mockMvc.perform(get(URL).param("query", COMPANY).with(login(userId)))
+                .andExpect(jsonPath("$.data.items[0].myApplication.id").value(application.getId()))
+                .andExpect(jsonPath("$.data.items[0].myApplication.status").value("PREPARING"))
+                .andExpect(jsonPath("$.data.items[0].recommendation").value(nullValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(mine.getId()))
+                .andExpect(jsonPath("$.data.items[1].myApplication").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("SAVED 는 내가 담은 공고만 준다. 내린 공고도 담았으면 남는다")
+    void savedView() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-saved@example.com");
+        JobPosting saved = crawled(null);
+        crawled(null);
+        JobPosting takenDown = persist(JobPosting.crawled(company, "removed:list-2", content(null)));
+        persist(new Application(userId, saved));
+        persist(new Application(userId, takenDown));
+
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("view", "SAVED")
+                        .param("hideClosed", "false")
+                        .with(login(userId))),
+                saved,
+                takenDown);
+    }
+
+    @Test
+    @DisplayName("SAVED 와 RECOMMENDED 는 로그인하지 않으면 401 이다")
+    void viewsNeedLogin() throws Exception {
+        for (String view : List.of("SAVED", "RECOMMENDED", " SAVED")) {
+            mockMvc.perform(get(URL).param("view", view))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
+        }
+        mockMvc.perform(get(URL).param("view", "ALL").param("view", "SAVED")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(URL).param("view", "ALL")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("RECOMMENDED 는 커리어 정보가 없으면 409, 있으면 추천 계산 전이라 빈 목록이다")
+    void recommendedView() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-rec@example.com");
+        crawled(null);
+
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
+
+        jdbc.update("insert into career_profiles (user_id) values (?)", userId);
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.totalCount").value(0))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    private static RequestPostProcessor login(Long userId) {
+        return authentication(
+                UsernamePasswordAuthenticationToken.authenticated(new LoginUser(userId), null, List.of()));
     }
 
     private JobPosting crawled(LocalDate deadline) {

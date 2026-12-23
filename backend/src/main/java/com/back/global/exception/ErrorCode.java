@@ -45,7 +45,9 @@ public enum ErrorCode {
     STORAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "STORAGE_LIMIT_EXCEEDED", "저장 공간 200MB를 넘어서 파일을 올릴 수 없어요."),
 
     // 지원 (API 명세 5-1)
-    ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요.");
+    ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요."),
+    // 공고 (API 명세 2-1)
+    CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요.");
 
     /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
     private static final Set<ErrorCode> COMMON = EnumSet.of(

@@ -9,6 +9,7 @@ import java.util.List;
 /** 공고 목록의 검색 조건 (API 명세 2-1). 비어 있는 조건은 거르지 않는다. */
 public record PostingSearchRequest(
         @Size(max = 100) String query,
+        PostingView view,
         List<CareerRange> careerRanges,
         List<Long> regionIds,
         List<Long> skillIds,
@@ -19,6 +20,7 @@ public record PostingSearchRequest(
 
     public PostingSearchRequest {
         query = query == null || query.isBlank() ? null : query.strip();
+        view = view == null ? PostingView.ALL : view;
         careerRanges = careerRanges == null ? List.of() : List.copyOf(careerRanges);
         regionIds = regionIds == null ? List.of() : List.copyOf(regionIds);
         skillIds = skillIds == null ? List.of() : List.copyOf(skillIds);

@@ -1,5 +1,7 @@
 package com.back.domain.posting.dto;
 
+import com.back.domain.application.entity.Application;
+import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingStatus;
@@ -27,11 +29,13 @@ public record PostingSummaryResponse(
         SourceType sourceType,
         boolean isNew,
         boolean sourceRemoved,
+        MyApplication myApplication,
         Object recommendation) {
 
     private static final int NEW_DAYS = 3;
 
-    public static PostingSummaryResponse of(JobPosting posting, List<ReferenceResponse> skills, LocalDateTime now) {
+    public static PostingSummaryResponse of(
+            JobPosting posting, List<ReferenceResponse> skills, MyApplication myApplication, LocalDateTime now) {
         return new PostingSummaryResponse(
                 posting.getId(),
                 CompanyResponse.from(posting.getCompany()),
@@ -47,7 +51,15 @@ public record PostingSummaryResponse(
                 posting.getSourceType(),
                 posting.getFirstCollectedAt().isAfter(now.minusDays(NEW_DAYS)),
                 posting.getSourceRemovedAt() != null,
+                myApplication,
                 null);
+    }
+
+    public record MyApplication(Long id, ApplicationStatus status) {
+
+        public static MyApplication from(Application application) {
+            return new MyApplication(application.getId(), application.getStatus());
+        }
     }
 
     public record CompanyResponse(Long id, String name, String logoUrl, CompanySize companySize) {

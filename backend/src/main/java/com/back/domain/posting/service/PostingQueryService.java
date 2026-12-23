@@ -4,9 +4,13 @@ import com.back.domain.posting.dto.PostingCursor;
 import com.back.domain.posting.dto.PostingListResponse;
 import com.back.domain.posting.dto.PostingSearchRequest;
 import com.back.domain.posting.dto.PostingSummaryResponse;
+import com.back.domain.posting.dto.PostingSummaryResponse.MyApplication;
+import com.back.domain.posting.dto.PostingView;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.repository.PostingQueryRepository;
 import com.back.domain.reference.dto.ReferenceResponse;
+import com.back.global.exception.BusinessException;
+import com.back.global.exception.ErrorCode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -26,6 +30,10 @@ public class PostingQueryService {
 
     /** userId 는 로그인하지 않았으면 null 이다. */
     public PostingListResponse getList(Long userId, PostingSearchRequest request) {
+        // 로그인하지 않은 SAVED, RECOMMENDED 는 보안 설정이 막는다.
+        if (request.view() == PostingView.RECOMMENDED) {
+            return recommended(userId);
+        }
         PostingCursor cursor = request.cursor() == null ? null : PostingCursor.parse(request.cursor());
         int size = request.size();
         LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
@@ -36,14 +44,35 @@ public class PostingQueryService {
         List<JobPosting> page = hasNext ? found.subList(0, size) : found;
 
         Map<Long, List<ReferenceResponse>> skills = skillsOf(page);
+        Map<Long, MyApplication> applications = applicationsOf(userId, page);
         return new PostingListResponse(
                 page.stream()
                         .map(posting -> PostingSummaryResponse.of(
-                                posting, skills.getOrDefault(posting.getId(), List.of()), now))
+                                posting,
+                                skills.getOrDefault(posting.getId(), List.of()),
+                                applications.get(posting.getId()),
+                                now))
                         .toList(),
                 hasNext ? PostingCursor.after(page.getLast()) : null,
                 hasNext,
                 postingQueryRepository.count(userId, request, today));
+    }
+
+    /** 추천 점수를 아직 계산하지 않아 커리어 정보가 있으면 빈 목록이다. */
+    private PostingListResponse recommended(Long userId) {
+        if (!postingQueryRepository.hasCareerProfile(userId)) {
+            throw new BusinessException(ErrorCode.CAREER_PROFILE_REQUIRED);
+        }
+        return new PostingListResponse(List.of(), null, false, 0);
+    }
+
+    private Map<Long, MyApplication> applicationsOf(Long userId, List<JobPosting> postings) {
+        if (userId == null) {
+            return Map.of();
+        }
+        return postingQueryRepository.findApplications(userId, postings).stream()
+                .collect(
+                        Collectors.toMap(application -> application.getPosting().getId(), MyApplication::from));
     }
 
     private Map<Long, List<ReferenceResponse>> skillsOf(List<JobPosting> postings) {

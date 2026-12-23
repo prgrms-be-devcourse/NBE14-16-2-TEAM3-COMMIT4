@@ -1,14 +1,17 @@
 package com.back.domain.posting.repository;
 
+import static com.back.domain.application.entity.QApplication.application;
 import static com.back.domain.posting.entity.QCompany.company;
 import static com.back.domain.posting.entity.QJobPosting.jobPosting;
 import static com.back.domain.posting.entity.QJobPostingSkill.jobPostingSkill;
 import static com.back.domain.reference.entity.QRegion.region;
 import static com.back.domain.reference.entity.QSkill.skill;
 
+import com.back.domain.application.entity.Application;
 import com.back.domain.posting.dto.CareerRange;
 import com.back.domain.posting.dto.PostingCursor;
 import com.back.domain.posting.dto.PostingSearchRequest;
+import com.back.domain.posting.dto.PostingView;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.JobPostingSkill;
 import com.back.domain.posting.entity.PostingStatus;
@@ -16,6 +19,7 @@ import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +31,7 @@ import org.springframework.stereotype.Repository;
 public class PostingQueryRepository {
 
     private final JPAQueryFactory queryFactory;
+    private final EntityManager entityManager;
 
     public List<JobPosting> findPage(
             Long userId, PostingSearchRequest search, LocalDate today, PostingCursor cursor, int limit) {
@@ -66,14 +71,42 @@ public class PostingQueryRepository {
     private static BooleanBuilder filters(Long userId, PostingSearchRequest search, LocalDate today) {
         return new BooleanBuilder()
                 .and(visibleTo(userId))
-                // 회사 요청으로 내린 공고
-                .and(jobPosting.sourceUrl.startsWith("removed:").not())
+                .and(search.view() == PostingView.SAVED ? savedBy(userId) : notTakenDown())
                 .and(search.hideClosed() ? stillOpen(today) : null)
                 .and(matches(search.query()))
                 .and(overlaps(search.careerRanges()))
                 .and(search.regionIds().isEmpty() ? null : jobPosting.region.id.in(search.regionIds()))
                 .and(search.jobCategories().isEmpty() ? null : jobPosting.jobCategory.in(search.jobCategories()))
                 .and(hasAnySkill(search.skillIds()));
+    }
+
+    /** 회사 요청으로 내린 공고는 담은 사람의 SAVED 에만 남는다. */
+    private static BooleanExpression notTakenDown() {
+        return jobPosting.sourceUrl.startsWith("removed:").not();
+    }
+
+    private static BooleanExpression savedBy(Long userId) {
+        return JPAExpressions.selectOne()
+                .from(application)
+                .where(application.posting.eq(jobPosting), application.userId.eq(userId))
+                .exists();
+    }
+
+    /** 이 사용자가 공고들 가운데 담은 것. */
+    public List<Application> findApplications(Long userId, List<JobPosting> postings) {
+        return queryFactory
+                .selectFrom(application)
+                .where(application.userId.eq(userId), application.posting.in(postings))
+                .fetch();
+    }
+
+    /** career_profiles 는 다른 담당의 표이고 아직 엔티티가 없어 SQL 로 있는지만 본다. */
+    public boolean hasCareerProfile(Long userId) {
+        Number count = (Number) entityManager
+                .createNativeQuery("select count(*) from career_profiles where user_id = :userId")
+                .setParameter("userId", userId)
+                .getSingleResult();
+        return count.intValue() > 0;
     }
 
     private static BooleanExpression stillOpen(LocalDate today) {
