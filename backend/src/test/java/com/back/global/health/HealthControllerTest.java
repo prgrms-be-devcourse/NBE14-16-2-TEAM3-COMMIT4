@@ -59,11 +59,23 @@ class HealthControllerTest {
     }
 
     @Test
+    @DisplayName("API 문서에 Bearer 토큰 인증이 들어 있어 Swagger 에서 토큰을 넣을 수 있다")
+    void swaggerHasBearerAuth() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme")
+                        .value("bearer"))
+                .andExpect(jsonPath("$.security[0].bearerAuth").isArray());
+    }
+
+    @Test
     @DisplayName("로그인이 필요한 주소를 그냥 부르면 401 과 공통 에러 응답을 돌려준다")
     void unauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/anything"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.code").value("COMMON_401"));
+                .andExpect(jsonPath("$.success").doesNotExist())
+                .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
     }
 }

@@ -2,3 +2,5 @@
 app:
   cors:
     allowed-origins: http://localhost:3000
+  jwt:
+    secret: test-only-jwt-secret-for-integration-tests

@@ -2,6 +2,8 @@ package com.back.global.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.back.global.exception.ErrorCode;
+import com.back.global.security.JwtAuthenticationFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -24,7 +26,20 @@ class SecurityErrorHandlerTest {
 
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(response.getContentType()).startsWith("application/json");
-        assertThat(response.getContentAsString()).contains("\"success\":false", "\"code\":\"COMMON_401\"");
+        assertThat(response.getContentAsString()).contains("{\"error\":{\"code\":\"LOGIN_REQUIRED\"");
+    }
+
+    @Test
+    @DisplayName("토큰 검사에 실패한 이유가 요청에 적혀 있으면 그 코드로 401 을 쓴다")
+    void unauthorizedWithTokenError() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setAttribute(JwtAuthenticationFilter.AUTH_ERROR_ATTRIBUTE, ErrorCode.TOKEN_EXPIRED);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        handler.commence(request, response, new InsufficientAuthenticationException("no"));
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(response.getContentAsString()).contains("{\"error\":{\"code\":\"TOKEN_EXPIRED\"");
     }
 
     @Test
@@ -36,6 +51,6 @@ class SecurityErrorHandlerTest {
 
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(response.getContentType()).startsWith("application/json");
-        assertThat(response.getContentAsString()).contains("\"success\":false", "\"code\":\"COMMON_403\"");
+        assertThat(response.getContentAsString()).contains("{\"error\":{\"code\":\"FORBIDDEN\"");
     }
 }
