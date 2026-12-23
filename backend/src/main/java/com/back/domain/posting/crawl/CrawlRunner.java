@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
 public class CrawlRunner implements ApplicationRunner {
 
     private static final String ALL = "all";
+    static final int MAX_POSTINGS_PER_RUN = 100;
 
     private final Map<String, PostingCollector> collectors;
     private final CrawlProperties properties;
@@ -97,14 +98,12 @@ public class CrawlRunner implements ApplicationRunner {
 
     private RunOutcome collect(PostingCollector collector) {
         String key = collector.key();
-        CrawlSession session = new CrawlSession(
-                fetcher, throttle, collector.hosts(), properties.requestInterval(), properties.contact());
+        CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
         List<PostingTask> tasks = collector.list(session);
         int attempted = 0;
         int failed = 0;
         for (PostingTask task : tasks) {
-            if (attempted >= properties.maxPostingsPerRun()
-                    || Thread.currentThread().isInterrupted()) {
+            if (attempted >= MAX_POSTINGS_PER_RUN || Thread.currentThread().isInterrupted()) {
                 break;
             }
             attempted++;

@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
@@ -33,12 +32,6 @@ public final class Page {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    /** JSON API 응답처럼 글 그대로 읽는다. */
-    public String text() {
-        String name = charsetName();
-        return new String(body, name == null ? StandardCharsets.UTF_8 : Charset.forName(name));
     }
 
     private String charsetName() {

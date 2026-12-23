@@ -25,7 +25,7 @@ class CrawlSessionTest {
     private final RequestThrottle throttle = new RequestThrottle(() -> 0L, sleeps::add);
 
     private CrawlSession session() {
-        return new CrawlSession(site, throttle, Set.of("jobs.example"), Duration.ofSeconds(3), "team@jobs.example");
+        return new CrawlSession(site, throttle, Set.of("jobs.example"), "team@jobs.example");
     }
 
     private void assertReason(URI uri, Reason reason) {

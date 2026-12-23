@@ -9,19 +9,15 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.time.Duration;
-import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.util.unit.DataSize;
 
 /** 내 컴퓨터에 띄운 작은 서버로 실제 HttpClient 의 제한을 본다. */
 class JdkPageFetcherTest {
 
-    private final JdkPageFetcher fetcher = new JdkPageFetcher(new CrawlProperties(
-            "", "", Duration.ZERO, Duration.ofSeconds(1), DataSize.ofBytes(10), 1, Map.of(), List.of(), List.of()));
+    private final JdkPageFetcher fetcher = new JdkPageFetcher(Duration.ofSeconds(1), 10);
     private HttpServer server;
 
     @BeforeEach

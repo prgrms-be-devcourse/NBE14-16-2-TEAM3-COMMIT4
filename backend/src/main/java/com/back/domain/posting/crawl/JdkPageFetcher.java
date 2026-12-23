@@ -6,23 +6,32 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** JDK 의 HttpClient 로 읽는다. 제한 시간은 본문을 다 받을 때까지이고, 크기가 넘으면 끊는다. */
 @Component
 public class JdkPageFetcher implements PageFetcher {
 
-    private final CrawlProperties properties;
+    private final Duration timeout;
+    private final int maxBodySize;
     private final HttpClient client;
 
-    public JdkPageFetcher(CrawlProperties properties) {
-        this.properties = properties;
+    @Autowired
+    public JdkPageFetcher() {
+        this(Duration.ofSeconds(10), 2 * 1024 * 1024);
+    }
+
+    JdkPageFetcher(Duration timeout, int maxBodySize) {
+        this.timeout = timeout;
+        this.maxBodySize = maxBodySize;
         this.client = HttpClient.newBuilder()
-                .connectTimeout(properties.timeout())
+                .connectTimeout(timeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
@@ -33,12 +42,10 @@ public class JdkPageFetcher implements PageFetcher {
                 .header("User-Agent", userAgent)
                 .GET()
                 .build();
-        CompletableFuture<HttpResponse<byte[]>> future = client.sendAsync(
-                request,
-                BodyHandlers.limiting(
-                        BodyHandlers.ofByteArray(), properties.maxBodySize().toBytes()));
+        CompletableFuture<HttpResponse<byte[]>> future =
+                client.sendAsync(request, BodyHandlers.limiting(BodyHandlers.ofByteArray(), maxBodySize));
         try {
-            HttpResponse<byte[]> response = future.get(properties.timeout().toMillis(), TimeUnit.MILLISECONDS);
+            HttpResponse<byte[]> response = future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
             return new FetchedPage(
                     response.statusCode(),
                     response.headers().firstValue("Content-Type").orElse(""),

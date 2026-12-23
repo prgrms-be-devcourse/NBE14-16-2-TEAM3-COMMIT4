@@ -11,8 +11,8 @@ import com.back.domain.reference.repository.RegionRepository;
 import com.back.support.TestcontainersConfiguration;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.persistence.EntityManager;
-import java.time.Duration;
 import java.time.LocalDate;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,7 +27,6 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.unit.DataSize;
 
 /** 가짜 사이트를 끝까지 돌려 DB, 숫자, 로그를 본다. */
 @SpringBootTest(
@@ -80,14 +79,10 @@ class CrawlRunnerTest {
                 """.formatted(company, title, experience, deadline, BODY));
     }
 
-    private CrawlRunner runner(String contact, boolean enabled, int max, PostingCollector... collectors) {
+    private CrawlRunner runner(String contact, boolean enabled, PostingCollector... collectors) {
         CrawlProperties properties = new CrawlProperties(
                 "",
                 contact,
-                Duration.ZERO,
-                Duration.ofSeconds(1),
-                DataSize.ofMegabytes(1),
-                max,
                 Map.of(
                         "fake-site",
                         new CrawlProperties.Collector(enabled),
@@ -105,7 +100,7 @@ class CrawlRunnerTest {
     }
 
     private void crawl() {
-        runner("team@jobs.example", true, 100, new FakeSiteCollector()).run("all");
+        runner("team@jobs.example", true, new FakeSiteCollector()).run("all");
         entityManager.flush();
         entityManager.clear();
     }
@@ -231,7 +226,7 @@ class CrawlRunnerTest {
     void blockedStopsOnlyThatCollector() {
         site.status("https://jobs.example/careers/1", 429);
 
-        runner("team@jobs.example", true, 100, new BrokenCollector(), new FakeSiteCollector())
+        runner("team@jobs.example", true, new BrokenCollector(), new FakeSiteCollector())
                 .run("all");
 
         assertThat(runs("broken", "failed")).isEqualTo(1);
@@ -242,8 +237,8 @@ class CrawlRunnerTest {
     @Test
     @DisplayName("꺼진 수집기와 연락처가 빈 설정은 요청하지 않는다")
     void disabledOrNoContact() {
-        runner("team@jobs.example", false, 100, new FakeSiteCollector()).run("fake-site");
-        runner(" ", true, 100, new FakeSiteCollector()).run("all");
+        runner("team@jobs.example", false, new FakeSiteCollector()).run("fake-site");
+        runner(" ", true, new FakeSiteCollector()).run("all");
 
         assertThat(site.requested).isEmpty();
     }
@@ -251,9 +246,11 @@ class CrawlRunnerTest {
     @Test
     @DisplayName("실행당 상한까지만 읽는다")
     void limitPerRun() {
-        runner("team@jobs.example", true, 1, new FakeSiteCollector()).run("all");
+        list(Collections.nCopies(CrawlRunner.MAX_POSTINGS_PER_RUN + 1, "/1").toArray(String[]::new));
 
-        assertThat(jobPostingRepository.findAll()).hasSize(1);
+        crawl();
+
+        assertThat(count("fetched")).isEqualTo(CrawlRunner.MAX_POSTINGS_PER_RUN);
     }
 
     @Test

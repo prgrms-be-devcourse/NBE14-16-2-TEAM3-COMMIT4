@@ -24,19 +24,19 @@ public class CrawlSession {
     static final String ROBOT_NAME = "seoryupitbot";
 
     private static final int MAX_REDIRECTS = 3;
+    // 같은 호스트에 요청하는 최소 간격
+    private static final Duration INTERVAL = Duration.ofSeconds(3);
 
     private final PageFetcher fetcher;
     private final RequestThrottle throttle;
     private final Set<String> hosts;
-    private final Duration interval;
     private final String userAgent;
     private final Map<String, BaseRobotRules> robots = new HashMap<>();
 
-    CrawlSession(PageFetcher fetcher, RequestThrottle throttle, Set<String> hosts, Duration interval, String contact) {
+    CrawlSession(PageFetcher fetcher, RequestThrottle throttle, Set<String> hosts, String contact) {
         this.fetcher = fetcher;
         this.throttle = throttle;
         this.hosts = Set.copyOf(hosts);
-        this.interval = interval;
         this.userAgent = "SeoryupitBot (+" + contact + ")";
     }
 
@@ -72,7 +72,7 @@ public class CrawlSession {
         URI current = uri;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             requireAllowedAddress(current);
-            FetchedPage page = request(current, interval);
+            FetchedPage page = request(current, INTERVAL);
             if (page.status() == 200
                     && !page.contentType().toLowerCase(Locale.ROOT).contains("text/html")) {
                 return new SimpleRobotRulesParser()
@@ -95,7 +95,7 @@ public class CrawlSession {
 
     private Duration delayOf(BaseRobotRules rules) {
         Duration asked = Duration.ofMillis(Math.max(0, rules.getCrawlDelay()));
-        return asked.compareTo(interval) > 0 ? asked : interval;
+        return asked.compareTo(INTERVAL) > 0 ? asked : INTERVAL;
     }
 
     private FetchedPage request(URI uri, Duration delay) {
