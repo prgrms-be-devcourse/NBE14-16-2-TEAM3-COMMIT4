@@ -3,6 +3,9 @@ package com.back.domain.ai.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.back.domain.ai.client.AiCallException;
 import com.back.domain.ai.client.AiFailure;
@@ -18,6 +21,7 @@ import com.back.global.exception.ErrorCode;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
 import com.back.support.ScriptedAiClient;
+import jakarta.validation.ValidationException;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotNull;
 import java.time.Clock;
@@ -140,6 +144,33 @@ class AiCallServiceTest {
 
         assertThat(onlyLog().getInputTokens()).isEqualTo(ScriptedAiClient.INPUT_TOKENS);
         assertThat(onlyLog().getModel()).isEqualTo(ScriptedAiClient.MODEL);
+    }
+
+    @Test
+    @DisplayName("답이 아예 없어도 실패 기록이 남는다")
+    void noReply() {
+        aiClient.then(prompt -> null);
+
+        assertFailure(NOW, AiFailure.INVALID_RESPONSE);
+    }
+
+    @Test
+    @DisplayName("검사 도구가 예외를 던져도 실패 기록이 남고, 예외 메시지는 새지 않는다")
+    void validatorThrows(CapturedOutput output) {
+        Validator broken = mock(Validator.class);
+        when(broken.validate(any())).thenThrow(new ValidationException(SECRET));
+        aiClient.reply("{\"summary\": \"x\"}");
+
+        AiCallException e = catchThrowableOfType(
+                AiCallException.class,
+                () -> service(NOW, null, Duration.ofSeconds(5), broken)
+                        .call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused));
+
+        assertThat(e.getFailure()).isEqualTo(AiFailure.INVALID_RESPONSE);
+        assertThat(e).hasNoCause();
+        assertThat(onlyLog().getErrorCode()).isEqualTo("INVALID_RESPONSE");
+        assertThat(onlyLog().getInputTokens()).isEqualTo(ScriptedAiClient.INPUT_TOKENS);
+        assertThat(output).doesNotContain(SECRET);
     }
 
     @Test
@@ -342,6 +373,10 @@ class AiCallServiceTest {
     }
 
     private AiCallService service(LocalDateTime now, Integer dailyCallCap, Duration timeout) {
+        return service(now, dailyCallCap, timeout, validator);
+    }
+
+    private AiCallService service(LocalDateTime now, Integer dailyCallCap, Duration timeout, Validator validator) {
         Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
         AiProperties properties =
                 new AiProperties(Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, timeout);

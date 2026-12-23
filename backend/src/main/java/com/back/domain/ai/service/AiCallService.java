@@ -22,7 +22,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -103,13 +102,17 @@ public class AiCallService {
         }
     }
 
+    /** 어떤 예외가 나도 실패 기록이 남고 답의 조각이 새지 않게, 여기서 모두 잡아 까닭만 담은 예외로 바꾼다. */
     private <T> T parse(AiReply reply, Class<T> answerType) {
+        if (reply == null) {
+            throw new AiCallException(AiFailure.INVALID_RESPONSE);
+        }
         try {
             T answer = objectMapper.readValue(reply.json(), answerType);
             if (answer != null && validator.validate(answer).isEmpty()) {
                 return answer;
             }
-        } catch (JacksonException | IllegalArgumentException e) {
+        } catch (RuntimeException e) {
             log.warn("AI 의 답을 읽지 못함: {}", e.getClass().getName());
         }
         throw failedAfterReply(AiFailure.INVALID_RESPONSE, reply);

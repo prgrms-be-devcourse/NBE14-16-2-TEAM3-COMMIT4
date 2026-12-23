@@ -15,13 +15,16 @@ import org.springframework.http.HttpStatusCode;
 @Getter
 @RequiredArgsConstructor
 public enum ErrorCode {
-    // 공통 (API 명세 0-4). 명세에 없는 상태(403, 405, 406, 413, 415)는 상태 이름을 코드로 쓴다.
+    // 공통 (API 명세 0-4). 명세에 없는 상태(403, 405, 406, 409, 413, 415)는 상태 이름을 코드로 쓴다.
+    // fromStatus() 는 상태 코드가 같은 첫 값을 고르므로, 도메인 코드는 모두 공통 코드 뒤에 둔다.
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "입력값을 확인해 주세요."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없어요."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "NOT_FOUND", "찾는 대상이 없어요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "NOT_ACCEPTABLE", "지원하지 않는 응답 형식이에요."),
     PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "PAYLOAD_TOO_LARGE", "요청 크기가 너무 커요."),
+    CONFLICT(HttpStatus.CONFLICT, "CONFLICT", "지금 상태와 맞지 않는 요청이에요."),
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "요청이 너무 많아요. 잠시 뒤에 다시 시도해 주세요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "지원하지 않는 요청 형식이에요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "서버에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요."),
 
@@ -62,6 +65,8 @@ public enum ErrorCode {
             METHOD_NOT_ALLOWED,
             NOT_ACCEPTABLE,
             PAYLOAD_TOO_LARGE,
+            CONFLICT,
+            TOO_MANY_REQUESTS,
             UNSUPPORTED_MEDIA_TYPE,
             INTERNAL_ERROR);
 
