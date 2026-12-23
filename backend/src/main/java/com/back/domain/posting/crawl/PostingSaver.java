@@ -1,0 +1,147 @@
+package com.back.domain.posting.crawl;
+
+import com.back.domain.posting.entity.Company;
+import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingContent;
+import com.back.domain.posting.repository.CompanyRepository;
+import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.Region;
+import com.back.domain.reference.repository.RegionRepository;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 수집한 값을 저장한다. 같은 주소는 새로 만들지 않고, 사실 값이 바뀌었을 때만 고친다. */
+@Service
+@RequiredArgsConstructor
+public class PostingSaver {
+
+    public enum Result {
+        CREATED,
+        UPDATED,
+        DUPLICATE,
+        SKIPPED
+    }
+
+    private static final int MAX_COMPANY = 100;
+    private static final int MAX_TITLE = 200;
+    private static final int MAX_EXPERIENCE = 50;
+    private static final int MAX_URL = 700;
+
+    private final JobPostingRepository jobPostingRepository;
+    private final CompanyRepository companyRepository;
+    private final RegionRepository regionRepository;
+    private final CrawlProperties properties;
+
+    @Transactional
+    public Result save(CollectedPosting collected) {
+        String companyName = strip(collected.companyName());
+        String title = strip(collected.title());
+        Optional<String> url = normalize(collected.sourceUrl());
+        if (companyName == null
+                || companyName.length() > MAX_COMPANY
+                || title == null
+                || url.isEmpty()
+                || properties.isBlocked(companyName)) {
+            return Result.SKIPPED;
+        }
+        PostingContent content = content(collected, cut(title, MAX_TITLE));
+        Optional<JobPosting> existing = jobPostingRepository.findByOwnerUserIdIsNullAndSourceUrl(url.get());
+        if (existing.isPresent()) {
+            JobPosting posting = existing.get();
+            if (content.contentHash().equals(posting.getContentHash())) {
+                return Result.DUPLICATE;
+            }
+            posting.recollect(content);
+            return Result.UPDATED;
+        }
+        Company company = companyRepository
+                .findFirstByNameOrderById(companyName)
+                .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
+        jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
+        return Result.CREATED;
+    }
+
+    private PostingContent content(CollectedPosting collected, String title) {
+        String experience = cut(strip(collected.experience()), MAX_EXPERIENCE);
+        String regionName = strip(collected.regionName());
+        Region region = regionName == null
+                ? null
+                : regionRepository.findByName(regionName).orElse(null);
+        String hash = hash(title, experience, collected.deadline(), region == null ? null : region.getId());
+        // 직무와 연차 구간은 정해지기 전이라 비우고, 본문은 저장하지 않는다.
+        return new PostingContent(title, null, experience, null, null, collected.deadline(), region, null, hash);
+    }
+
+    /**
+     * 추적용 값을 뺀 주소. https 주소가 아니거나 너무 길면 비어 있다. 상세 페이지가 없는 수집처가 공고를 구분하려고 붙인 '#' 뒤는
+     * 남긴다.
+     */
+    static Optional<String> normalize(String url) {
+        if (url == null) {
+            return Optional.empty();
+        }
+        try {
+            URI uri = new URI(url.strip());
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
+                return Optional.empty();
+            }
+            StringBuilder result = new StringBuilder("https://")
+                    .append(uri.getRawAuthority().toLowerCase(Locale.ROOT))
+                    .append(uri.getRawPath());
+            String query = uri.getRawQuery() == null
+                    ? ""
+                    : Arrays.stream(uri.getRawQuery().split("&"))
+                            .filter(part -> !isTracking(part))
+                            .collect(Collectors.joining("&"));
+            if (!query.isEmpty()) {
+                result.append('?').append(query);
+            }
+            if (uri.getRawFragment() != null) {
+                result.append('#').append(uri.getRawFragment());
+            }
+            return result.length() > MAX_URL ? Optional.empty() : Optional.of(result.toString());
+        } catch (URISyntaxException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static boolean isTracking(String queryPart) {
+        String name = queryPart.toLowerCase(Locale.ROOT);
+        return name.startsWith("utm_") || name.startsWith("fbclid=") || name.startsWith("gclid=");
+    }
+
+    private static String hash(Object... values) {
+        String joined = Stream.of(values).map(Objects::toString).collect(Collectors.joining("\n"));
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(joined.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String strip(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    private static String cut(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        int end = Character.isHighSurrogate(value.charAt(max - 1)) ? max - 1 : max;
+        return value.substring(0, end);
+    }
+}

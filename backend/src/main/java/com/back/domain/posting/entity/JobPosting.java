@@ -144,4 +144,22 @@ public class JobPosting {
         }
         return new JobPosting(SourceType.USER, ownerUserId, company, sourceUrl, content);
     }
+
+    /**
+     * 다시 수집한 사실 값으로 고친다. 직무, 본문, 요건 정리 상태는 그대로 둔다.
+     *
+     * <p>사용자가 가져온 공고는 수집으로 고치지 않는다.
+     */
+    public void recollect(PostingContent content) {
+        if (sourceType != SourceType.CRAWLED) {
+            throw new IllegalStateException("수집한 공고만 다시 수집할 수 있습니다.");
+        }
+        this.title = content.title();
+        this.experience = content.experience();
+        this.minCareerYears = content.minCareerYears();
+        this.maxCareerYears = content.maxCareerYears();
+        this.deadline = content.deadline();
+        this.region = content.region();
+        this.contentHash = content.contentHash();
+    }
 }

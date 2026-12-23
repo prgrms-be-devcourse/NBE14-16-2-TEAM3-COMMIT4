@@ -1,0 +1,265 @@
+package com.back.domain.posting.crawl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.RequirementStatus;
+import com.back.domain.posting.entity.SourceType;
+import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.Region;
+import com.back.domain.reference.repository.RegionRepository;
+import com.back.support.TestcontainersConfiguration;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.persistence.EntityManager;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.unit.DataSize;
+
+/** 가짜 사이트를 끝까지 돌려 DB, 숫자, 로그를 본다. */
+@SpringBootTest(
+        useMainMethod = SpringBootTest.UseMainMethod.ALWAYS,
+        properties = "app.crawl.blocked-companies=내려 달라고 한 회사")
+@ActiveProfiles("test")
+@Import(TestcontainersConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
+@Transactional
+class CrawlRunnerTest {
+
+    /** 상세 페이지의 본문 자리에 넣는 지어낸 글. 어디에도 남으면 안 된다. */
+    private static final String BODY = "본문표시글";
+
+    @Autowired
+    private PostingSaver saver;
+
+    @Autowired
+    private JobPostingRepository jobPostingRepository;
+
+    @Autowired
+    private RegionRepository regionRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    private final FakeSite site = new FakeSite();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+    @BeforeEach
+    void pages() {
+        list("/1", "/2");
+        posting("/1", "가나상사", "회계 담당자", "경력 3년 이상", "2027-01-31");
+        posting("/2", "다라물산", "영업 관리", "신입", "");
+    }
+
+    private void list(String... paths) {
+        StringBuilder html = new StringBuilder();
+        for (String path : paths) {
+            html.append("<a class='posting' href='/careers").append(path).append("'>보기</a>");
+        }
+        site.html(FakeSiteCollector.LIST, html.toString());
+    }
+
+    private void posting(String path, String company, String title, String experience, String deadline) {
+        site.html(FakeSiteCollector.LIST + path, """
+                <span class='company'>%s</span><h1>%s</h1><span class='region'>시험지역</span>
+                <span class='experience'>%s</span><span class='deadline'>%s</span>
+                <div class='description'>%s</div>
+                """.formatted(company, title, experience, deadline, BODY));
+    }
+
+    private CrawlRunner runner(String contact, boolean enabled, int max, PostingCollector... collectors) {
+        CrawlProperties properties = new CrawlProperties(
+                "",
+                contact,
+                Duration.ZERO,
+                Duration.ofSeconds(1),
+                DataSize.ofMegabytes(1),
+                max,
+                Map.of(
+                        "fake-site",
+                        new CrawlProperties.Collector(enabled),
+                        "broken",
+                        new CrawlProperties.Collector(true)),
+                List.of());
+        return new CrawlRunner(
+                List.of(collectors),
+                properties,
+                site,
+                new RequestThrottle(() -> 0L, duration -> {}),
+                saver,
+                new CrawlMetrics(registry));
+    }
+
+    private void crawl() {
+        runner("team@jobs.example", true, 100, new FakeSiteCollector()).run("all");
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private double count(String result) {
+        return registry.counter("crawl.postings", "collector", "fake-site", "result", result)
+                .count();
+    }
+
+    private double runs(String collector, String outcome) {
+        return registry.counter("crawl.runs", "collector", collector, "outcome", outcome)
+                .count();
+    }
+
+    @Test
+    @DisplayName("사실 값과 링크만 저장한다. 본문, 직무, 연차 구간은 비어 있고 본문은 로그에도 없다")
+    void savesFactsOnly(CapturedOutput output) {
+        regionRepository.save(new Region("시험지역"));
+
+        crawl();
+
+        assertThat(jobPostingRepository.findAll())
+                .extracting(JobPosting::getTitle)
+                .containsExactlyInAnyOrder("회계 담당자", "영업 관리");
+        JobPosting posting = jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl("https://jobs.example/careers/1")
+                .orElseThrow();
+        assertThat(posting.getSourceType()).isEqualTo(SourceType.CRAWLED);
+        assertThat(posting.getCompany().getName()).isEqualTo("가나상사");
+        assertThat(posting.getExperience()).isEqualTo("경력 3년 이상");
+        assertThat(posting.getMinCareerYears()).isNull();
+        assertThat(posting.getMaxCareerYears()).isNull();
+        assertThat(posting.getDeadline()).isEqualTo(LocalDate.of(2027, 1, 31));
+        assertThat(posting.getRegion().getName()).isEqualTo("시험지역");
+        assertThat(posting.getDescription()).isNull();
+        assertThat(posting.getJobCategory()).isNull();
+        assertThat(posting.getRequirementStatus()).isEqualTo(RequirementStatus.PENDING);
+        assertThat(output).doesNotContain(BODY);
+        assertThat(count("fetched")).isEqualTo(2);
+        assertThat(count("created")).isEqualTo(2);
+        assertThat(runs("fake-site", "success")).isEqualTo(1);
+        assertThat(registry.find("crawl.last.success.timestamp").gauge().value())
+                .isPositive();
+    }
+
+    @Test
+    @DisplayName("두 번 돌려도 늘지 않고, 사실 값이 바뀐 공고만 고친다")
+    void secondRun() {
+        crawl();
+        posting("/1", "가나상사", "재무 담당자", "경력 3년 이상", "2027-01-31");
+
+        crawl();
+
+        assertThat(jobPostingRepository.findAll())
+                .extracting(JobPosting::getTitle)
+                .containsExactlyInAnyOrder("재무 담당자", "영업 관리");
+        assertThat(count("updated")).isEqualTo(1);
+        assertThat(count("duplicate")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("지역 표가 채워지면 다음 수집에서 지역을 채운다")
+    void regionFilledLater() {
+        crawl();
+        regionRepository.save(new Region("시험지역"));
+
+        crawl();
+
+        assertThat(jobPostingRepository.findAll())
+                .allSatisfy(posting -> assertThat(posting.getRegion()).isNotNull());
+    }
+
+    @Test
+    @DisplayName("공고 하나가 실패해도 나머지는 모으고, 실패 내용의 예외 메시지는 로그에 남기지 않는다")
+    void oneFailureDoesNotStopOthers(CapturedOutput output) {
+        list("/1", "/missing", "/bad", "/2");
+        posting("/bad", "가나상사", "총무", "신입", BODY);
+
+        crawl();
+
+        assertThat(jobPostingRepository.findAll()).hasSize(2);
+        assertThat(count("failed")).isEqualTo(2);
+        assertThat(runs("fake-site", "success")).isEqualTo(1);
+        assertThat(output).contains("DateTimeParseException").doesNotContain(BODY);
+    }
+
+    @Test
+    @DisplayName("모든 공고가 실패하면 실패한 실행으로 센다")
+    void allFailed() {
+        list("/missing");
+
+        crawl();
+
+        assertThat(runs("fake-site", "failed")).isEqualTo(1);
+        assertThat(registry.find("crawl.last.success.timestamp").gauge()).isNull();
+    }
+
+    @Test
+    @DisplayName("접속을 막으면 그 수집기는 멈추고 다른 수집기는 돈다")
+    void blockedStopsOnlyThatCollector() {
+        site.status("https://jobs.example/careers/1", 429);
+
+        runner("team@jobs.example", true, 100, new BrokenCollector(), new FakeSiteCollector())
+                .run("all");
+
+        assertThat(runs("broken", "failed")).isEqualTo(1);
+        assertThat(runs("fake-site", "blocked")).isEqualTo(1);
+        assertThat(site.requested).doesNotContain("https://jobs.example/careers/2");
+    }
+
+    @Test
+    @DisplayName("꺼진 수집기와 연락처가 빈 설정은 요청하지 않는다")
+    void disabledOrNoContact() {
+        runner("team@jobs.example", false, 100, new FakeSiteCollector()).run("fake-site");
+        runner(" ", true, 100, new FakeSiteCollector()).run("all");
+
+        assertThat(site.requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("실행당 상한까지만 읽는다")
+    void limitPerRun() {
+        runner("team@jobs.example", true, 1, new FakeSiteCollector()).run("all");
+
+        assertThat(jobPostingRepository.findAll()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("내려 달라고 한 회사의 공고는 저장하지 않는다")
+    void blockedCompany() {
+        posting("/1", "내려 달라고 한 회사", "회계 담당자", "신입", "");
+
+        crawl();
+
+        assertThat(jobPostingRepository.findAll())
+                .extracting(JobPosting::getTitle)
+                .containsExactly("영업 관리");
+        assertThat(count("skipped")).isEqualTo(1);
+    }
+
+    private static class BrokenCollector implements PostingCollector {
+
+        @Override
+        public String key() {
+            return "broken";
+        }
+
+        @Override
+        public Set<String> hosts() {
+            return Set.of();
+        }
+
+        @Override
+        public List<PostingTask> list(CrawlSession session) {
+            throw new IllegalStateException(BODY);
+        }
+    }
+}
