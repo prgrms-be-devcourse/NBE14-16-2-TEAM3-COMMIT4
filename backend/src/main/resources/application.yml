@@ -28,6 +28,12 @@ app:
     # 토큰 서명 키. 32바이트(영문 32자) 이상. 배포 환경은 환경변수 JWT_SECRET 으로만 넣는다.
     secret: ${JWT_SECRET}
     access-token-ttl: 30m
+  auth:
+    refresh-token:
+      # Refresh 토큰 유효 시간 (명세 0-1). Redis 에 이 시간만큼 남는다.
+      ttl: 14d
+      # 쿠키에 Secure 를 붙인다. 브라우저는 http://localhost 에서도 받는다.
+      cookie-secure: true
 
 springdoc:
   swagger-ui:

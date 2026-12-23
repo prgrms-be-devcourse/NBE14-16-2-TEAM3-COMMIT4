@@ -32,6 +32,9 @@ public class SecurityConfig {
         "/swagger-ui.html",
         "/swagger-ui/**",
         "/v3/api-docs/**",
+        // 로그인과 토큰 다시 받기 (명세 1-3, 1-4). 로그아웃(1-5)은 로그인이 필요하다.
+        "/api/v1/auth/login",
+        "/api/v1/auth/token/refresh",
         // 개발용 토큰 받기. 컨트롤러가 local 프로필에만 있어서 다른 환경에서는 404 다.
         "/api/v1/dev/token"
     };
