@@ -37,6 +37,10 @@ public class SecurityConfig {
         "/api/v1/auth/login",
         "/api/v1/auth/token/refresh",
         "/api/v1/auth/logout",
+        // 화면에서 고를 보기 (기준 데이터)
+        "/api/v1/skills",
+        "/api/v1/regions",
+        "/api/v1/talent-tags",
         // 개발용 토큰 받기. 컨트롤러가 local 프로필에만 있어서 다른 환경에서는 404 다.
         "/api/v1/dev/token"
     };
