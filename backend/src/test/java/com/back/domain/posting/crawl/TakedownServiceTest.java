@@ -100,6 +100,10 @@ class TakedownServiceTest {
             assertThat(posting.getRegion()).isNull();
         });
         assertThat(recommendations(kept)).isZero();
+        assertThat(jobPostingRepository.findVisibleWithCompany(kept.getId(), userId))
+                .isPresent();
+        assertThat(jobPostingRepository.findVisibleWithCompany(kept.getId(), userId + 1))
+                .isEmpty();
         assertThat(takedownService.takeDown("시험상사", false)).isEqualTo(new TakedownService.Result(0, 1));
     }
 
