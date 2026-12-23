@@ -125,7 +125,9 @@ class AiCallServiceTest {
         service(NOW).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(1));
         AiCallLog success = onlyLog();
 
-        assertThat(timer("success", success.getModel(), "none").count()).isEqualTo(1);
+        assertThat(timer("success", "none").count()).isEqualTo(1);
+        // 모델 이름은 값의 범위가 정해지지 않아 이름표에 넣지 않는다. 호출 기록에는 남는다.
+        assertThat(timer("success", "none").getId().getTag("model")).isNull();
         assertThat(tokens("input", "success"))
                 .isEqualTo(success.getInputTokens().doubleValue());
         assertThat(tokens("output", "success"))
@@ -134,7 +136,7 @@ class AiCallServiceTest {
         assertThatThrownBy(() -> service(NOW).call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
                 .isInstanceOf(AiCallException.class);
 
-        assertThat(timer("failure", "none", "PROVIDER_ERROR").count()).isEqualTo(1);
+        assertThat(timer("failure", "PROVIDER_ERROR").count()).isEqualTo(1);
         assertThat(meterRegistry
                         .find("ai.call.tokens.input")
                         .tag("result", "failure")
@@ -175,10 +177,10 @@ class AiCallServiceTest {
         });
     }
 
-    private Timer timer(String result, String model, String reason) {
+    private Timer timer(String result, String reason) {
         return meterRegistry
                 .get("ai.call.duration")
-                .tags("type", "ANALYSIS", "result", result, "model", model, "reason", reason)
+                .tags("type", "ANALYSIS", "result", result, "reason", reason)
                 .timer();
     }
 
