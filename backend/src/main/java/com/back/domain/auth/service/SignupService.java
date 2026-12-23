@@ -109,7 +109,11 @@ public class SignupService {
             user = userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
             // 같은 이메일로 거의 동시에 두 번 가입한 경우. 위의 existsByEmail 을 지나쳐 UNIQUE 에 걸린다.
-            throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+            // 다른 제약(닉네임 등)에 걸린 것까지 이메일 중복으로 알리지 않도록 이메일 UNIQUE 일 때만 바꾼다.
+            if (isDuplicateEmail(e)) {
+                throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
+            }
+            throw e;
         }
 
         long userId = user.getId();
@@ -119,24 +123,25 @@ public class SignupService {
                 new TermsAgreement(userId, TermsType.RECOMMEND_NOTI, agreements.recommendNotification(), now)));
         notificationSettingRepository.save(NotificationSetting.initial(userId, agreements.recommendNotification()));
         notificationTimingRepository.saveAll(NotificationTiming.initial(userId));
+        notificationTimingRepository.flush();
 
+        // 저장이 모두 끝난 뒤에 코드를 지운다. 저장에 실패하면 같은 코드로 다시 가입할 수 있다.
+        emailCodeRepository.delete(email);
         IssuedTokens tokens = authService.issueTokens(userId);
         return new LoginResult(tokens, user);
     }
 
-    /** 코드를 맞히면 지워서 다시 쓸 수 없게 한다. 틀리면 횟수를 올리고, 너무 많이 틀리면 코드를 무효로 한다. */
+    /** 코드가 맞는지 본다. 틀리면 횟수를 올리고, 너무 많이 틀리면 코드를 무효로 한다. 맞힌 코드는 가입이 끝난 뒤 지운다. */
     private void verifyCode(String email, String code) {
-        String saved = emailCodeRepository
-                .findCode(email)
-                .orElseThrow(() -> new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED));
-        if (saved.equals(code)) {
-            emailCodeRepository.delete(email);
-            return;
+        switch (emailCodeRepository.verify(email, code, MAX_ATTEMPTS)) {
+            case MATCH -> {}
+            case MISMATCH -> throw new BusinessException(ErrorCode.INVALID_VERIFICATION_CODE);
+            case EXPIRED -> throw new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED);
         }
-        if (emailCodeRepository.increaseAttempts(email) >= MAX_ATTEMPTS) {
-            emailCodeRepository.delete(email);
-            throw new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED);
-        }
-        throw new BusinessException(ErrorCode.INVALID_VERIFICATION_CODE);
+    }
+
+    private static boolean isDuplicateEmail(DataIntegrityViolationException e) {
+        String message = e.getMostSpecificCause().getMessage();
+        return message != null && message.contains("uk_users_email");
     }
 }

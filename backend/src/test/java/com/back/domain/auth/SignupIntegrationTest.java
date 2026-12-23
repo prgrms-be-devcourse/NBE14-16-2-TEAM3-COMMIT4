@@ -1,12 +1,16 @@
 package com.back.domain.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.back.domain.auth.controller.RefreshTokenCookie;
+import com.back.domain.auth.dto.SignupRequest;
 import com.back.domain.auth.mail.EmailSender;
+import com.back.domain.auth.repository.EmailCodeRepository;
+import com.back.domain.auth.service.SignupService;
 import com.back.domain.notification.entity.NotificationSetting;
 import com.back.domain.notification.entity.NotificationTiming;
 import com.back.domain.notification.entity.TimingKind;
@@ -28,12 +32,15 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -71,6 +78,12 @@ class SignupIntegrationTest {
 
     @Autowired
     private JwtProvider jwtProvider;
+
+    @Autowired
+    private SignupService signupService;
+
+    @Autowired
+    private EmailCodeRepository emailCodeRepository;
 
     private String email;
 
@@ -231,6 +244,34 @@ class SignupIntegrationTest {
         mockMvc.perform(signup(email, "123456", "열세글자닉네임입니다요요요", PASSWORD, PASSWORD, true, true, false))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.fieldErrors[0].field").value("nickname"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"지\u3000원", "지\u00A0원", "지\u2003원"})
+    @DisplayName("전각 공백 같은 유니코드 공백이 든 닉네임도 400 닉네임 오류 (이메일 중복 409 가 아니다)")
+    void nicknameWithUnicodeSpace(String nickname) throws Exception {
+        String code = sendCode(email);
+
+        mockMvc.perform(signup(email, code, nickname, PASSWORD, PASSWORD, true, true, false))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("nickname"));
+
+        // 코드는 그대로 남아 닉네임만 고쳐 다시 가입할 수 있다.
+        mockMvc.perform(signup(email, code, "지원", PASSWORD, PASSWORD, true, true, false))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("이메일이 아닌 DB 제약에 걸리면 이메일 중복으로 바꾸지 않고, 인증 코드도 지우지 않는다")
+    void otherConstraintIsNotDuplicateEmail() throws Exception {
+        String code = sendCode(email);
+        // 요청 검사를 거치지 않고 서비스를 바로 불러 DB 의 닉네임 제약(ck_users_nickname)에 걸리게 한다.
+        SignupRequest request = new SignupRequest(
+                email, code, "지 원", PASSWORD, PASSWORD, new SignupRequest.Agreements(true, true, false));
+
+        assertThatThrownBy(() -> signupService.signup(request)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(emailCodeRepository.verify(email, code, 5)).isEqualTo(EmailCodeRepository.VerifyResult.MATCH);
     }
 
     @Test

@@ -1,10 +1,11 @@
 package com.back.domain.auth.repository;
 
 import java.time.Duration;
-import java.util.Map;
-import java.util.Optional;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -22,10 +23,42 @@ public class EmailCodeRepository {
 
     private static final String CODE_KEY_PREFIX = "auth:email-code:";
     private static final String COOLDOWN_KEY_PREFIX = "auth:email-code-cooldown:";
-    private static final String CODE_FIELD = "code";
-    private static final String ATTEMPTS_FIELD = "attempts";
+
+    /** KEYS[1] 을 새 코드(ARGV[1])와 틀린 횟수 0 으로 바꾸고 ARGV[2] 밀리초 뒤에 사라지게 한다. */
+    private static final RedisScript<Long> SAVE = new DefaultRedisScript<>("""
+            redis.call('DEL', KEYS[1])
+            redis.call('HSET', KEYS[1], 'code', ARGV[1], 'attempts', '0')
+            return redis.call('PEXPIRE', KEYS[1], ARGV[2])
+            """, Long.class);
+
+    /** 코드(ARGV[1])를 비교한다. 틀리면 횟수를 올리고, ARGV[2] 번째로 틀리면 지운다. */
+    private static final RedisScript<String> VERIFY = new DefaultRedisScript<>("""
+            local saved = redis.call('HGET', KEYS[1], 'code')
+            if not saved then
+                return 'EXPIRED'
+            end
+            if saved == ARGV[1] then
+                return 'MATCH'
+            end
+            local attempts = redis.call('HINCRBY', KEYS[1], 'attempts', 1)
+            if attempts >= tonumber(ARGV[2]) then
+                redis.call('DEL', KEYS[1])
+                return 'EXPIRED'
+            end
+            return 'MISMATCH'
+            """, String.class);
 
     private final StringRedisTemplate redis;
+
+    /** 코드 확인 결과. */
+    public enum VerifyResult {
+        /** 맞음. */
+        MATCH,
+        /** 틀림. 아직 다시 해 볼 수 있다. */
+        MISMATCH,
+        /** 코드가 없거나, 만료됐거나, 너무 많이 틀려 지워짐. */
+        EXPIRED
+    }
 
     /**
      * 다시 보내기 대기 표시를 건다. 이미 걸려 있으면 false.
@@ -37,33 +70,23 @@ public class EmailCodeRepository {
         return Boolean.TRUE.equals(started);
     }
 
-    /** 새 코드를 저장한다. 이전 코드와 틀린 횟수는 지워진다. */
+    /** 새 코드를 저장한다. 이전 코드와 틀린 횟수는 지워진다. 지우기, 저장, 유효 시간을 스크립트 하나로 한 번에 한다. */
     public void save(String email, String code, Duration ttl) {
-        String key = CODE_KEY_PREFIX + email;
-        redis.delete(key);
-        redis.opsForHash().putAll(key, Map.of(CODE_FIELD, code, ATTEMPTS_FIELD, "0"));
-        redis.expire(key, ttl);
+        redis.execute(SAVE, List.of(CODE_KEY_PREFIX + email), code, Long.toString(ttl.toMillis()));
     }
 
-    /** 저장된 코드. 없거나 만료됐으면 빈 값. */
-    public Optional<String> findCode(String email) {
-        Object code = redis.opsForHash().get(CODE_KEY_PREFIX + email, CODE_FIELD);
-        return Optional.ofNullable(code).map(Object::toString);
+    /**
+     * 코드가 맞는지 본다. 틀리면 틀린 횟수를 올리고, {@code maxAttempts} 번째로 틀리면 코드를 지운다. 맞혀도 지우지 않는다(가입이 끝난 뒤 {@link
+     * #delete}).
+     *
+     * <p>비교와 횟수 올리기를 스크립트 하나로 해서, 틀린 코드를 동시에 많이 보내도 {@code maxAttempts} 번까지만 비교된다.
+     */
+    public VerifyResult verify(String email, String code, int maxAttempts) {
+        String result = redis.execute(VERIFY, List.of(CODE_KEY_PREFIX + email), code, Integer.toString(maxAttempts));
+        return VerifyResult.valueOf(result);
     }
 
-    /** 틀린 횟수를 하나 올리고 올린 뒤의 값을 돌려준다. */
-    public long increaseAttempts(String email) {
-        String key = CODE_KEY_PREFIX + email;
-        long attempts = redis.opsForHash().increment(key, ATTEMPTS_FIELD, 1);
-        // 코드를 읽은 뒤 만료됐다면 increment 가 유효 시간 없는 키를 새로 만든다. 그런 키는 남기지 않는다.
-        Long ttl = redis.getExpire(key);
-        if (ttl != null && ttl < 0) {
-            redis.delete(key);
-        }
-        return attempts;
-    }
-
-    /** 코드를 지운다. 맞혀서 썼거나, 너무 많이 틀려 무효로 할 때. */
+    /** 코드를 지운다. 가입이 끝났거나, 너무 많이 틀려 무효로 할 때. */
     public void delete(String email) {
         redis.delete(CODE_KEY_PREFIX + email);
     }

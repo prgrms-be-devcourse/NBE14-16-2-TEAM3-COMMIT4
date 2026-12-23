@@ -21,7 +21,8 @@ public record SignupRequest(
 
         @NotBlank(message = "닉네임을 입력해 주세요.")
         @Size(max = User.NICKNAME_MAX_LENGTH, message = "닉네임은 12자까지 쓸 수 있어요.")
-        @Pattern(regexp = "^\\S+$", message = "닉네임에 공백을 쓸 수 없어요.")
+        // (?U): 전각 공백(U+3000), 줄 바꿈 없는 공백(U+00A0) 같은 유니코드 공백도 막는다.
+        @Pattern(regexp = "(?U)^\\S+$", message = "닉네임에 공백을 쓸 수 없어요.")
         String nickname,
 
         @NotBlank(message = "비밀번호를 입력해 주세요.")
