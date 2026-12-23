@@ -36,6 +36,12 @@ public enum ErrorCode {
     SOCIAL_ACCOUNT(HttpStatus.UNAUTHORIZED, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이에요. 가입한 소셜 계정으로 로그인해 주세요."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", "로그인이 만료됐어요. 다시 로그인해 주세요."),
 
+    // AI (API 명세 0-4, 4-5)
+    AI_CONSENT_REQUIRED(HttpStatus.CONFLICT, "AI_CONSENT_REQUIRED", "외부 AI 처리에 먼저 동의해 주세요."),
+    DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요."),
+    DAILY_AI_CALL_LIMIT_EXCEEDED(
+            HttpStatus.TOO_MANY_REQUESTS, "DAILY_AI_CALL_LIMIT_EXCEEDED", "오늘 AI를 부를 수 있는 횟수를 다 썼어요."),
+
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,

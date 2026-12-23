@@ -1,0 +1,167 @@
+package com.back.domain.ai.service;
+
+import com.back.domain.ai.client.AiCallException;
+import com.back.domain.ai.client.AiClient;
+import com.back.domain.ai.client.AiFailure;
+import com.back.domain.ai.client.AiPrompt;
+import com.back.domain.ai.client.AiReply;
+import com.back.domain.ai.config.AiProperties;
+import com.back.domain.ai.entity.AiCall;
+import com.back.domain.ai.entity.AiCallLog;
+import com.back.domain.ai.repository.AiCallLogRepository;
+import jakarta.validation.Validator;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * AI 를 부르는 하나뿐인 길. 불러도 되는지 확인하고, 부르고, 답을 검사하고, 결과와 기록을 함께 저장한다.
+ *
+ * <pre>{@code
+ * Long resultId = aiCallService.call(request, answer -> {
+ *     Result saved = resultRepository.save(Result.from(answer));
+ *     return AiSaved.counted(saved.getId());
+ * });
+ * }</pre>
+ *
+ * <p>보낸 글, 받은 답, 원래 예외의 메시지는 로그에 남기지 않는다.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class AiCallService {
+
+    private final AiClient aiClient;
+    private final AiUsageService aiUsageService;
+    private final AiCallLogRepository aiCallLogRepository;
+    private final TransactionOperations transaction;
+    private final ObjectMapper objectMapper;
+    private final Validator validator;
+    private final AiProperties properties;
+    private final Clock clock;
+
+    /**
+     * AI 를 한 번 부른다. 트랜잭션 밖에서 불러야 한다. AI 를 기다리는 동안 DB 연결을 붙잡지 않기 위해서다.
+     *
+     * @param save 답을 저장하는 일. 호출 기록과 한 트랜잭션에서 실행된다
+     * @return save 가 돌려준 값
+     * @throws com.back.global.exception.BusinessException 동의가 없거나 횟수를 다 썼을 때. AI 를 부르지 않고 기록도 없다
+     * @throws AiCallException 불렀지만 실패했을 때. 실패 기록이 남고 횟수는 쓰지 않는다
+     */
+    public <T, R> R call(AiCallRequest<T> request, Function<? super T, AiSaved<R>> save) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("AI 는 트랜잭션 밖에서 불러야 합니다.");
+        }
+        aiUsageService.checkAvailable(request.callType(), request.userId());
+
+        LocalDateTime startedAt = LocalDateTime.now(clock);
+        try {
+            AiReply reply = ask(request);
+            T answer = parse(reply, request.answerType());
+            return save(request, startedAt, reply, answer, save);
+        } catch (AiCallException e) {
+            log.warn("AI 호출 실패: 종류={}, 까닭={}", request.callType(), e.getFailure());
+            recordFailure(request, startedAt, e);
+            if (e.getFailure() == AiFailure.INTERRUPTED) {
+                // 표시를 먼저 되돌리면 실패 기록을 저장하지 못한다.
+                Thread.currentThread().interrupt();
+            }
+            throw e;
+        }
+    }
+
+    private AiReply ask(AiCallRequest<?> request) {
+        AiPrompt prompt =
+                new AiPrompt(request.callType(), request.instructions(), request.content(), request.answerType());
+        FutureTask<AiReply> task = new FutureTask<>(() -> aiClient.ask(prompt));
+        Thread.ofVirtual().name("ai-call").start(task);
+        try {
+            return task.get(properties.timeout().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            throw new AiCallException(AiFailure.TIMEOUT);
+        } catch (InterruptedException e) {
+            task.cancel(true);
+            throw new AiCallException(AiFailure.INTERRUPTED);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof AiCallException failure) {
+                throw failure;
+            }
+            log.warn("AI 서비스에서 예상하지 못한 예외: {}", e.getCause().getClass().getName());
+            throw new AiCallException(AiFailure.PROVIDER_ERROR);
+        }
+    }
+
+    private <T> T parse(AiReply reply, Class<T> answerType) {
+        try {
+            T answer = objectMapper.readValue(reply.json(), answerType);
+            if (answer != null && validator.validate(answer).isEmpty()) {
+                return answer;
+            }
+        } catch (JacksonException | IllegalArgumentException e) {
+            log.warn("AI 의 답을 읽지 못함: {}", e.getClass().getName());
+        }
+        throw failedAfterReply(AiFailure.INVALID_RESPONSE, reply);
+    }
+
+    private <T, R> R save(
+            AiCallRequest<T> request,
+            LocalDateTime startedAt,
+            AiReply reply,
+            T answer,
+            Function<? super T, AiSaved<R>> save) {
+        try {
+            return transaction.execute(status -> {
+                AiSaved<R> saved = save.apply(answer);
+                aiCallLogRepository.save(AiCallLog.success(
+                        finished(request, reply.model(), startedAt),
+                        saved.counted(),
+                        reply.inputTokens(),
+                        reply.outputTokens()));
+                return saved.value();
+            });
+        } catch (RuntimeException e) {
+            log.warn("AI 결과를 저장하지 못함: {}", e.getClass().getName());
+            throw failedAfterReply(AiFailure.SAVE_FAILED, reply);
+        }
+    }
+
+    /** 실패 기록까지 실패해도 원래 실패를 가리지 않는다. */
+    private void recordFailure(AiCallRequest<?> request, LocalDateTime startedAt, AiCallException failure) {
+        try {
+            transaction.executeWithoutResult(status -> aiCallLogRepository.save(AiCallLog.failed(
+                    finished(request, failure.getModel(), startedAt),
+                    failure.getFailure().name(),
+                    failure.getInputTokens(),
+                    failure.getOutputTokens())));
+        } catch (RuntimeException e) {
+            log.error("AI 실패 기록을 남기지 못함: {}", e.getClass().getName());
+        }
+    }
+
+    private AiCall finished(AiCallRequest<?> request, String model, LocalDateTime startedAt) {
+        return new AiCall(
+                request.userId(),
+                request.callType(),
+                request.documentVersionId(),
+                request.postingId(),
+                model,
+                startedAt,
+                LocalDateTime.now(clock));
+    }
+
+    private static AiCallException failedAfterReply(AiFailure failure, AiReply reply) {
+        return new AiCallException(failure, reply.model(), reply.inputTokens(), reply.outputTokens());
+    }
+}

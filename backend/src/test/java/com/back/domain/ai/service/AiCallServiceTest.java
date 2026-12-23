@@ -1,0 +1,359 @@
+package com.back.domain.ai.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import com.back.domain.ai.client.AiCallException;
+import com.back.domain.ai.client.AiFailure;
+import com.back.domain.ai.client.AiReply;
+import com.back.domain.ai.config.AiProperties;
+import com.back.domain.ai.entity.AiCallLog;
+import com.back.domain.ai.entity.AiCallResult;
+import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.ai.repository.AiCallLogRepository;
+import com.back.domain.user.repository.UserRepository;
+import com.back.global.exception.BusinessException;
+import com.back.global.exception.ErrorCode;
+import com.back.support.IntegrationTest;
+import com.back.support.PostingFixture;
+import com.back.support.ScriptedAiClient;
+import jakarta.validation.Validator;
+import jakarta.validation.constraints.NotNull;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
+
+/** AI 를 트랜잭션 밖에서 부르는지도 봐야 해서 테스트에 @Transactional 을 붙이지 않고, 넣은 것을 직접 지운다. */
+@IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
+class AiCallServiceTest {
+
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 23, 23, 50);
+    private static final String SECRET = "비밀문서조각";
+
+    @Autowired
+    private AiCallLogRepository aiCallLogRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private Validator validator;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    private final ScriptedAiClient aiClient = new ScriptedAiClient();
+    private Long userId;
+
+    record Answer(@NotNull String summary) {}
+
+    @BeforeEach
+    void setUp() {
+        userId = transactionTemplate.execute(status -> PostingFixture.insertUser(jdbcTemplate, "ai-call@example.com"));
+        jdbcTemplate.update("update users set ai_consent_at = now() where id = ?", userId);
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbcTemplate.update("delete from ai_call_logs");
+        jdbcTemplate.update("delete from users where id = ?", userId);
+    }
+
+    @Test
+    @DisplayName("성공하면 저장한 값을 돌려주고 기록 한 줄을 남긴다")
+    void success() {
+        aiClient.reply("{\"summary\": \"좋아요\"}");
+
+        String value = service(NOW)
+                .call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(answer.summary() + "!"));
+
+        assertThat(value).isEqualTo("좋아요!");
+        AiCallLog log = onlyLog();
+        assertThat(log.getResult()).isEqualTo(AiCallResult.SUCCESS);
+        assertThat(log.isCounted()).isTrue();
+        assertThat(log.getUserId()).isEqualTo(userId);
+        assertThat(log.getCallType()).isEqualTo(AiCallType.ANALYSIS);
+        assertThat(log.getModel()).isEqualTo(ScriptedAiClient.MODEL);
+        assertThat(log.getInputTokens()).isEqualTo(ScriptedAiClient.INPUT_TOKENS);
+        assertThat(log.getOutputTokens()).isEqualTo(ScriptedAiClient.OUTPUT_TOKENS);
+        assertThat(log.getStartedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("분석 불가 판정처럼 횟수를 쓰지 않는 성공도 기록한다")
+    void successNotCounted() {
+        aiClient.reply("{\"summary\": \"x\"}");
+
+        service(NOW).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.notCounted(null));
+
+        assertThat(onlyLog().getResult()).isEqualTo(AiCallResult.SUCCESS);
+        assertThat(onlyLog().isCounted()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = AiFailure.class,
+            names = {"RATE_LIMITED", "PROVIDER_ERROR", "REFUSED", "TRUNCATED", "NOT_CONFIGURED"})
+    @DisplayName("AI 가 실패하면 까닭만 기록하고 저장도 횟수 세기도 하지 않는다")
+    void clientFailure(AiFailure failure) {
+        aiClient.fail(failure);
+
+        assertFailure(NOW, failure);
+
+        assertThat(onlyLog().getInputTokens()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"JSON 아님", "", "null", "{}", "{\"summary\": null}", "[1]"})
+    @DisplayName("답이 정한 모양이 아니면 실패로 기록하고, 쓴 토큰은 남긴다")
+    void invalidResponse(String json) {
+        aiClient.reply(json);
+
+        assertFailure(NOW, AiFailure.INVALID_RESPONSE);
+
+        assertThat(onlyLog().getInputTokens()).isEqualTo(ScriptedAiClient.INPUT_TOKENS);
+        assertThat(onlyLog().getModel()).isEqualTo(ScriptedAiClient.MODEL);
+    }
+
+    @Test
+    @DisplayName("제한 시간을 넘기면 기다리지 않고 실패로 기록한다")
+    void timeout() {
+        aiClient.then(prompt -> {
+            try {
+                Thread.sleep(Duration.ofSeconds(30));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new AiReply("{}", null, null, null);
+        });
+
+        assertFailure(service(NOW, null, Duration.ofMillis(200)), AiFailure.TIMEOUT);
+    }
+
+    @Test
+    @DisplayName("기다리는 중에 멈추라는 신호가 오면 기록을 남기고 신호를 되돌려 놓는다")
+    void interrupted() {
+        aiClient.reply("{}");
+        Thread.currentThread().interrupt();
+        try {
+            // 확인하는 DB 조회보다 뒤에 신호가 온 것처럼 만들기 위해 확인은 건너뛰는 요청을 쓴다.
+            AiCallException e = catchThrowableOfType(
+                    AiCallException.class,
+                    () -> service(NOW).call(request(AiCallType.REQUIREMENT, null), AiCallServiceTest::unused));
+            assertThat(e.getFailure()).isEqualTo(AiFailure.INTERRUPTED);
+        } finally {
+            assertThat(Thread.interrupted()).isTrue();
+        }
+        assertThat(onlyLog().getErrorCode()).isEqualTo("INTERRUPTED");
+    }
+
+    @Test
+    @DisplayName("결과를 저장하다 실패하면 결과는 되돌리고 실패 기록만 남긴다")
+    void saveFailure() {
+        aiClient.reply("{\"summary\": \"x\"}");
+
+        assertThatThrownBy(() -> service(NOW).call(request(AiCallType.ANALYSIS, userId), answer -> {
+                    jdbcTemplate.update("update users set nickname = '바뀐이름' where id = ?", userId);
+                    throw new IllegalStateException(SECRET);
+                }))
+                .isInstanceOfSatisfying(
+                        AiCallException.class, e -> assertThat(e.getFailure()).isEqualTo(AiFailure.SAVE_FAILED));
+
+        assertThat(jdbcTemplate.queryForObject("select nickname from users where id = ?", String.class, userId))
+                .isEqualTo("공고테스트");
+        assertThat(onlyLog().getResult()).isEqualTo(AiCallResult.FAILED);
+        assertThat(onlyLog().isCounted()).isFalse();
+        assertThat(onlyLog().getErrorCode()).isEqualTo("SAVE_FAILED");
+        assertThat(onlyLog().getInputTokens()).isEqualTo(ScriptedAiClient.INPUT_TOKENS);
+    }
+
+    @Test
+    @DisplayName("보낸 글, 받은 답, 예외 메시지는 로그와 예외에 남지 않는다")
+    void doesNotLeakContent(CapturedOutput output) {
+        aiClient.then(prompt -> {
+                    throw new IllegalStateException(prompt.content());
+                })
+                .reply(SECRET)
+                .reply("{\"summary\": \"" + SECRET + "\"}");
+        AiCallRequest<Answer> request = request(AiCallType.ANALYSIS, userId);
+
+        for (AiFailure expected :
+                List.of(AiFailure.PROVIDER_ERROR, AiFailure.INVALID_RESPONSE, AiFailure.SAVE_FAILED)) {
+            AiCallException e = catchThrowableOfType(
+                    AiCallException.class,
+                    () -> service(NOW).call(request, answer -> {
+                        throw new IllegalStateException(answer.summary());
+                    }));
+            assertThat(e.getFailure()).isEqualTo(expected);
+            assertThat(e).hasNoCause();
+            assertThat(e.getMessage()).doesNotContain(SECRET);
+        }
+
+        assertThat(aiClient.prompts().getFirst().content()).contains(SECRET);
+        assertThat(aiClient.prompts().getFirst().toString()).doesNotContain(SECRET);
+        assertThat(request.toString()).doesNotContain(SECRET);
+        assertThat(new AiReply(SECRET, "m", 1, 1).toString()).doesNotContain(SECRET);
+        assertThat(output).contains("AI 호출 실패").doesNotContain(SECRET);
+    }
+
+    @Test
+    @DisplayName("하루 횟수를 다 쓰면 AI 를 부르지 않고 막고, 자정이 지나면 다시 부를 수 있다")
+    void dailyLimit() {
+        for (int i = 0; i < 5; i++) {
+            aiClient.reply("{\"summary\": \"x\"}");
+            service(NOW).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(null));
+        }
+
+        BusinessException e = catchThrowableOfType(
+                BusinessException.class,
+                () -> service(NOW).call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused));
+        assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DAILY_LIMIT_EXCEEDED);
+        assertThat(e.getDetails())
+                .isEqualTo(Map.of(
+                        "usageType",
+                        AiCallType.ANALYSIS,
+                        "resetAt",
+                        OffsetDateTime.parse("2026-12-24T00:00:00+09:00")));
+        assertThat(aiClient.prompts()).hasSize(5);
+        assertThat(aiCallLogRepository.count()).isEqualTo(5);
+
+        aiClient.reply("{\"summary\": \"x\"}").reply("{\"summary\": \"x\"}");
+        service(NOW).call(request(AiCallType.BASE_REVIEW, userId), answer -> AiSaved.counted(null));
+        service(NOW.plusMinutes(10)).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(null));
+        assertThat(aiCallLogRepository.count()).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("하루 전체 상한은 실패와 요건 정리도 센다")
+    void dailyCallCap() {
+        AiCallService service = service(NOW, 2, Duration.ofSeconds(5));
+        aiClient.fail(AiFailure.REFUSED).reply("{\"summary\": \"x\"}");
+        assertThatThrownBy(() -> service.call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
+                .isInstanceOf(AiCallException.class);
+        service.call(request(AiCallType.REQUIREMENT, userId), answer -> AiSaved.notCounted(null));
+
+        for (AiCallType callType : AiCallType.values()) {
+            BusinessException e = catchThrowableOfType(
+                    BusinessException.class, () -> service.call(request(callType, userId), AiCallServiceTest::unused));
+            assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DAILY_AI_CALL_LIMIT_EXCEEDED);
+            assertThat(e.getDetails()).isEqualTo(Map.of("resetAt", OffsetDateTime.parse("2026-12-24T00:00:00+09:00")));
+        }
+        assertThat(aiClient.prompts()).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = AiCallType.class,
+            names = {"BASE_REVIEW", "ANALYSIS"})
+    @DisplayName("동의하지 않은 사용자의 문서는 AI 로 보내지 않는다")
+    void consentRequired(AiCallType callType) {
+        jdbcTemplate.update("update users set ai_consent_at = null where id = ?", userId);
+
+        assertThatThrownBy(() -> service(NOW).call(request(callType, userId), AiCallServiceTest::unused))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_CONSENT_REQUIRED));
+
+        assertThat(aiClient.prompts()).isEmpty();
+        assertThat(aiCallLogRepository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("공고 요건 정리는 동의와 사용자 없이도 부른다")
+    void requirementNeedsNoConsent() {
+        jdbcTemplate.update("update users set ai_consent_at = null where id = ?", userId);
+        aiClient.reply("{\"summary\": \"x\"}").reply("{\"summary\": \"x\"}");
+
+        service(NOW).call(request(AiCallType.REQUIREMENT, userId), answer -> AiSaved.notCounted(null));
+        service(NOW).call(request(AiCallType.REQUIREMENT, null), answer -> AiSaved.notCounted(null));
+
+        assertThat(aiCallLogRepository.findAll())
+                .extracting(AiCallLog::getUserId)
+                .containsExactlyInAnyOrder(userId, null);
+        assertThatThrownBy(() -> request(AiCallType.ANALYSIS, null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("트랜잭션 안에서 부르면 막는다")
+    void rejectsInsideTransaction() {
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(
+                        status -> service(NOW).call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(aiClient.prompts()).isEmpty();
+    }
+
+    private void assertFailure(LocalDateTime now, AiFailure expected) {
+        assertFailure(service(now), expected);
+    }
+
+    private void assertFailure(AiCallService service, AiFailure expected) {
+        assertThatThrownBy(() -> service.call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
+                .isInstanceOfSatisfying(
+                        AiCallException.class, e -> assertThat(e.getFailure()).isEqualTo(expected));
+        AiCallLog log = onlyLog();
+        assertThat(log.getResult()).isEqualTo(AiCallResult.FAILED);
+        assertThat(log.isCounted()).isFalse();
+        assertThat(log.getErrorCode()).isEqualTo(expected.name());
+    }
+
+    private static AiSaved<Void> unused(Answer answer) {
+        throw new AssertionError("저장까지 가면 안 됩니다.");
+    }
+
+    private AiCallLog onlyLog() {
+        List<AiCallLog> logs = aiCallLogRepository.findAll();
+        assertThat(logs).hasSize(1);
+        return logs.getFirst();
+    }
+
+    private AiCallRequest<Answer> request(AiCallType callType, Long userId) {
+        return new AiCallRequest<>(callType, userId, null, null, "요약해 주세요", SECRET, Answer.class);
+    }
+
+    private AiCallService service(LocalDateTime now) {
+        return service(now, null, Duration.ofSeconds(5));
+    }
+
+    private AiCallService service(LocalDateTime now, Integer dailyCallCap, Duration timeout) {
+        Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
+        AiProperties properties =
+                new AiProperties(Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, timeout);
+        AiUsageService usageService = new AiUsageService(aiCallLogRepository, userRepository, properties, clock);
+        return new AiCallService(
+                aiClient,
+                usageService,
+                aiCallLogRepository,
+                transactionTemplate,
+                objectMapper,
+                validator,
+                properties,
+                clock);
+    }
+}
