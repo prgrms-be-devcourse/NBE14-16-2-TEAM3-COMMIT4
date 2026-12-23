@@ -30,6 +30,22 @@ server:
     # 너무 큰 파일은 거절한 뒤에도 이만큼은 마저 받아 준다. 기본값(2MB)이면 413 응답을 보내기 전에 연결이 끊긴다.
     max-swallow-size: 100MB
 
+# 서버 상태와 숫자(Actuator). 서비스 포트(8080)와 다른 관리용 포트에서만, 내 컴퓨터 안에서만 연다.
+# docker compose 의 Prometheus 는 host.docker.internal 로 들어오는데, Docker Desktop(맥, 윈도우)은 이것을 127.0.0.1 로 넘긴다.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:9091}
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    distribution:
+      # 응답 시간의 95번째 값 같은 것을 Grafana 에서 계산할 수 있게 구간별 개수를 남긴다
+      percentiles-histogram:
+        http.server.requests: true
+
 app:
   storage:
     # 올린 파일을 두는 폴더. 이력서가 저장소에 섞이지 않도록 기본값은 저장소 밖(사용자 홈 아래)이다.

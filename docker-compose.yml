@@ -2,6 +2,9 @@
 #   docker compose up -d     # 켜기
 #   docker compose down      # 끄기 (데이터는 볼륨에 남음)
 #   docker compose down -v   # 끄고 데이터까지 지우기
+# 그라파나 상황판은 따로 켭니다 (평소의 up 에는 뜨지 않습니다).
+#   docker compose --profile monitoring up -d
+#   docker compose --profile monitoring stop grafana prometheus   # 상황판만 끄기 (down 은 DB 도 끔)
 services:
   mysql:
     image: mysql:8.4
@@ -40,6 +43,47 @@ services:
       timeout: 5s
       retries: 20
 
+  # 백엔드의 관리용 포트(9091)에서 숫자를 주기적으로 읽어 모은다. 백엔드는 내 컴퓨터에서 직접 켠 것을 본다.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      # 비어 있어도 여기서 멈추게 하면(:?) 상황판을 안 켜는 사람의 docker compose up 까지 막힌다. 대신 아래에서 확인한다.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$GF_SECURITY_ADMIN_PASSWORD" ]; then
+          echo ".env 에 GRAFANA_ADMIN_PASSWORD 를 넣어 주세요" >&2
+          exit 1
+        fi
+        exec /run.sh
+    ports:
+      # 3000 은 프론트 개발 서버가 쓴다
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 volumes:
   mysql-data:
   redis-data:
+  prometheus-data:
+  grafana-data:

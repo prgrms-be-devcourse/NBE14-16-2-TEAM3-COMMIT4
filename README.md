@@ -77,6 +77,28 @@ pnpm dev                     # http://localhost:3000
 
 첫 화면에 "서버 연결됨"이 보이면 끝입니다.
 
+### 5. 상황판 켜기 (필요할 때만)
+
+서버 상태를 그라파나로 봅니다. 백엔드를 켠 상태에서 루트의 `.env`에 `GRAFANA_ADMIN_PASSWORD`를 넣고 실행합니다.
+
+```bash
+docker compose --profile monitoring up -d
+```
+
+`http://localhost:3001`에 `admin`과 넣은 비밀번호로 들어가면 "서류핏" 폴더에 "서버 상태" 상황판이 있습니다. 상황판만 끌 때는 `docker compose --profile monitoring stop grafana prometheus`입니다(`down`은 MySQL과 Redis까지 끕니다).
+
+- 흐름: 백엔드가 관리용 포트 9091(`/actuator/prometheus`)에 숫자를 내놓음 → Prometheus(`http://localhost:9090`)가 15초마다 읽음 → Grafana가 그림
+- 9091은 내 컴퓨터 안에서만 열립니다. 서비스 포트 8080에서는 Actuator 주소가 열리지 않습니다
+- 상황판은 `monitoring/grafana/dashboards/`의 파일입니다. 화면에서 고친 것은 저장되지 않으니, 화면에서 JSON을 복사해 파일에 붙여 넣습니다
+- 맥과 윈도우의 Docker Desktop 기준입니다. 리눅스에서는 Prometheus가 내 컴퓨터의 9091에 닿지 않습니다
+
+#### 숫자 남기는 법
+
+- 스프링의 `MeterRegistry`를 받아 `Counter`(횟수), `Timer`(걸린 시간), `Gauge`(지금 값)를 씁니다
+- 이름은 `도메인.무엇` 모양의 영어 소문자와 점으로 짓습니다. 예: `crawl.postings.saved`, `ai.call.duration`
+- 이름표(tag)에는 가짓수가 적고 정해진 값만 씁니다. 예: `source`, `result`
+- **이름, 이메일, 문서 내용, 회원 번호, 공고 번호, 공고 주소, 사용자 데이터에서 온 회사 이름은 숫자와 이름표에 넣지 않습니다.** 설정에 적어 둔 수집기 이름은 넣어도 됩니다
+
 ### 테스트
 
 저장소 루트에서 실행합니다.
