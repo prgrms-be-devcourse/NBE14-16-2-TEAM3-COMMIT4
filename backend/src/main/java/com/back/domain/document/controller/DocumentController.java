@@ -15,6 +15,7 @@ import com.back.global.security.LoginUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -45,9 +46,10 @@ public class DocumentController {
     public ApiResponse<DocumentListResponse> list(
             @AuthenticationPrincipal LoginUser loginUser,
             @RequestParam(required = false) DocType docType,
+            @RequestParam(required = false) @Size(max = 100) String query,
             @RequestParam(required = false) Long cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
-        return ApiResponse.ok(documentQueryService.getList(loginUser.id(), docType, cursor, size));
+        return ApiResponse.ok(documentQueryService.getList(loginUser.id(), docType, query, cursor, size));
     }
 
     @GetMapping("/documents/storage")

@@ -8,8 +8,8 @@ import java.util.Map;
 /**
  * 문서 목록. 최근에 버전을 올린 순이다.
  *
- * @param countsByType 종류별 내 문서 수와 합계(ALL). 종류 필터의 영향을 받지 않는다.
- * @param totalCount 종류 필터를 적용한 문서 수
+ * @param countsByType 종류별 내 문서 수와 합계(ALL). 종류 필터와 검색의 영향을 받지 않는다.
+ * @param totalCount 종류 필터와 검색을 적용한 문서 수
  */
 public record DocumentListResponse(
         List<Item> items, Map<String, Long> countsByType, String nextCursor, boolean hasNext, long totalCount) {

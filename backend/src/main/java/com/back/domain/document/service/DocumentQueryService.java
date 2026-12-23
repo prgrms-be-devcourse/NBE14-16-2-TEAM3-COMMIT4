@@ -30,10 +30,13 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>StoredFile 과 DocumentVersion 엔티티를 읽지 않는다. 엔티티를 읽으면 뽑은 글자(extracted_text)까지 따라오므로 필요한 칸만
  * 뽑는 조회를 쓴다.
+ *
+ * <p>본문 검색이 오래 걸려도 DB 연결을 계속 잡고 있지 않게 DB 조회 하나마다 3초가 넘으면 끊는다. 조회를 여러 번 하는 요청 전체는 3초를
+ * 넘을 수 있다.
  */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, timeout = 3)
 public class DocumentQueryService {
 
     private static final String ALL = "ALL";
@@ -82,13 +85,17 @@ public class DocumentQueryService {
                         .toList());
     }
 
-    /** docType 이 null 이면 전체. */
-    public DocumentListResponse getList(Long userId, DocType docType, Long cursor, int size) {
+    /** docType 이 null 이면 전체, query 가 비었으면 검색하지 않는다. */
+    public DocumentListResponse getList(Long userId, DocType docType, String query, Long cursor, int size) {
+        String keyword = query == null || query.isBlank() ? null : query.strip();
+
         Map<String, Long> countsByType = countByType(userId);
-        long totalCount = countsByType.get(docType == null ? ALL : docType.name());
+        long totalCount = keyword == null
+                ? countsByType.get(docType == null ? ALL : docType.name())
+                : documentQueryRepository.count(userId, docType, keyword);
 
         // 하나 더 읽어서 다음 쪽이 있는지 본다
-        List<DocumentRow> rows = documentQueryRepository.findPage(userId, docType, cursor, size + 1);
+        List<DocumentRow> rows = documentQueryRepository.findPage(userId, docType, keyword, cursor, size + 1);
         boolean hasNext = rows.size() > size;
         List<DocumentRow> page = hasNext ? rows.subList(0, size) : rows;
         String nextCursor = hasNext ? page.getLast().latestVersion().id().toString() : null;

@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,10 +40,13 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 문서 용량, 상세, 목록 조회. */
+/** 문서 용량, 상세, 목록, 검색 조회. */
 @IntegrationTest
 @AutoConfigureMockMvc
 class DocumentQueryTest {
+
+    /** 본문이 검색 조건(like)이 아닌 곳에 쓰인 것. */
+    private static final Pattern TEXT_NOT_IN_LIKE = Pattern.compile("extracted_text(?!\\s+like)");
 
     /** f.* 처럼 모든 칸을 읽는 것. SQL 글자에 extracted_text 가 안 보여도 본문까지 읽는다. */
     private static final Pattern ALL_COLUMNS = Pattern.compile("(\\.|select\\s+)\\*");
@@ -228,7 +232,7 @@ class DocumentQueryTest {
                 .andExpect(jsonPath("$.data.totalCount").value(2))
                 .andExpect(jsonPath("$.data.countsByType.ALL").value(3))
                 .andExpect(jsonPath("$.data.countsByType.ETC").value(1));
-        call("?docType=&cursor=")
+        call("?docType=&cursor=&query=")
                 .andExpect(names("기타", "이력서2", "이력서1"))
                 .andExpect(jsonPath("$.data.totalCount").value(3));
     }
@@ -279,10 +283,87 @@ class DocumentQueryTest {
         assertThat(body).doesNotContain("java", "com.back");
     }
 
+    // ---------- 검색 ----------
+
+    @ParameterizedTest(name = "[{0}] -> {1}")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "이름말|이름 문서",
+                "메모말|메모 문서",
+                "본문말|본문 문서",
+                "'  본문말  '|본문 문서",
+                "SPRING|본문 문서",
+                "100%|기호 문서",
+                "a_b|기호 문서",
+                "!|기호 문서",
+                "\\|기호 문서",
+            })
+    @DisplayName("이름, 메모, 본문에서 찾는다. 옛 버전도 보고, 대소문자는 구분하지 않고, 기호는 글자 그대로 찾는다")
+    void searchEverywhere(String query, String expected) throws Exception {
+        fixture.addVersion(fixture.addDocument(userId, "RESUME", "이름 문서 (이름말)"), 1, null, null);
+        Long memo = fixture.addDocument(userId, "RESUME", "메모 문서");
+        fixture.addVersion(memo, 1, "옛 메모말", "가나다");
+        fixture.addVersion(memo, 2, null, "가나다 1000 aXb");
+        Long text = fixture.addDocument(userId, "RESUME", "본문 문서");
+        fixture.addVersion(text, 1, null, "첫 줄\n여기 본문말 있음 Spring Boot");
+        fixture.addVersion(text, 2, null, "또 본문말");
+        fixture.addVersion(text, 3, null, null);
+        fixture.addVersion(fixture.addDocument(userId, "RESUME", "기호 문서"), 1, null, "성능 100% 개선 a_b ! \\");
+        Long other = fixture.createUser();
+        fixture.addVersion(fixture.addDocument(other, "RESUME", "이름말 남의"), 1, "메모말", "본문말 spring 100% a_b ! \\");
+
+        String body = search(query, "")
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.totalCount").value(1))
+                .andExpect(jsonPath("$.data.countsByType.ALL").value(4))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(JsonPath.<String>read(body, "$.data.items[0].name")).startsWith(expected);
+    }
+
+    @Test
+    @DisplayName("공백만 넣으면 검색하지 않고, 찾는 말이 없으면 빈 목록이다")
+    void searchBlankAndNothing() throws Exception {
+        addDocument("RESUME", "이력서");
+
+        search("   ", "").andExpect(names("이력서"));
+        search("없는말", "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.totalCount").value(0))
+                .andExpect(jsonPath("$.data.countsByType.ALL").value(1));
+    }
+
+    @Test
+    @DisplayName("검색어는 100자까지 되고 101자는 400")
+    void queryLength() throws Exception {
+        search("가".repeat(100), "").andExpect(status().isOk());
+        search("가".repeat(101), "")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    @DisplayName("검색은 종류 필터, 쪽 넘기기와 함께 된다")
+    void searchWithFilterAndPaging() throws Exception {
+        addDocument("RESUME", "찾기1");
+        addDocument("ETC", "찾기2");
+        addDocument("RESUME", "다른 것");
+        addDocument("RESUME", "찾기3");
+
+        assertThat(allNames("query=찾기&size=1")).containsExactly("찾기3", "찾기2", "찾기1");
+        search("찾기", "RESUME")
+                .andExpect(names("찾기3", "찾기1"))
+                .andExpect(jsonPath("$.data.totalCount").value(2));
+    }
+
     // ---------- 실행된 SQL ----------
 
     @Test
-    @DisplayName("용량, 상세, 목록은 본문(extracted_text)을 읽지 않는다")
+    @DisplayName("용량, 상세, 목록은 본문(extracted_text)을 읽지 않고, 검색은 like 조건으로만 쓴다")
     void neverReadsExtractedText() throws Exception {
         Long documentId = addDocument("RESUME", "이력서");
 
@@ -292,14 +373,19 @@ class DocumentQueryTest {
                     .noneMatch(sql -> sql.contains("extracted_text")
                             || ALL_COLUMNS.matcher(sql).find());
         }
+        assertThat(sqlOf("?query=본문"))
+                .anyMatch(sql -> sql.contains("extracted_text"))
+                .noneMatch(sql -> TEXT_NOT_IN_LIKE.matcher(sql).find()
+                        || ALL_COLUMNS.matcher(sql).find());
     }
 
     @Test
-    @DisplayName("버전이나 문서가 늘어도 쿼리 수는 같다: 상세 4개, 목록 5개")
+    @DisplayName("버전이나 문서가 늘어도 쿼리 수는 같다: 상세 4개, 목록 5개, 검색 6개")
     void queryCount() throws Exception {
         Long documentId = addDocument("RESUME", "이력서");
         assertThat(sqlOf("/" + documentId)).hasSize(4);
         assertThat(sqlOf("")).hasSize(5);
+        assertThat(sqlOf("?query=본문")).hasSize(6);
 
         for (int versionNo = 2; versionNo <= 5; versionNo++) {
             fixture.addVersion(documentId, versionNo, null, "본문");
@@ -309,6 +395,7 @@ class DocumentQueryTest {
         }
         assertThat(sqlOf("/" + documentId)).hasSize(4);
         assertThat(sqlOf("")).hasSize(5);
+        assertThat(sqlOf("?query=본문")).hasSize(6);
     }
 
     // ---------- 도우미 ----------
@@ -332,6 +419,10 @@ class DocumentQueryTest {
     /** /api/v1/documents 뒤에 path 를 붙여 부른다. */
     private ResultActions call(String path) throws Exception {
         return perform(get("/api/v1/documents" + path));
+    }
+
+    private ResultActions search(String query, String docType) throws Exception {
+        return perform(get("/api/v1/documents").param("query", query).param("docType", docType));
     }
 
     /** 토큰 검사를 건너뛰고 로그인한 것으로 한다. */
