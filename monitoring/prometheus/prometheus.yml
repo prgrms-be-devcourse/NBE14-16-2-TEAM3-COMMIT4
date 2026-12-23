@@ -1,0 +1,9 @@
+# 백엔드의 관리용 포트에서 숫자를 읽는다. 백엔드의 MANAGEMENT_PORT 를 바꾸면 여기도 바꾼다.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: backend
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:9091"]
