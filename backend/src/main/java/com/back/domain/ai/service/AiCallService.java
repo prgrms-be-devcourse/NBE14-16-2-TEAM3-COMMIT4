@@ -81,8 +81,7 @@ public class AiCallService {
     }
 
     private AiReply ask(AiCallRequest<?> request) {
-        AiPrompt prompt =
-                new AiPrompt(request.callType(), request.instructions(), request.content(), request.answerType());
+        AiPrompt prompt = new AiPrompt(request.callType(), request.instructions(), request.content());
         FutureTask<AiReply> task = new FutureTask<>(() -> aiClient.ask(prompt));
         Thread.ofVirtual().name("ai-call").start(task);
         try {
