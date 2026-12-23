@@ -1,5 +1,6 @@
 package com.back.domain.reference.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItems;
@@ -18,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @Transactional
 class ReferenceControllerTest {
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private MockMvc mockMvc;
@@ -113,6 +118,74 @@ class ReferenceControllerTest {
         mockMvc.perform(get("/api/v1/talent-tags"))
                 .andExpect(jsonPath("$.data[0:8].name")
                         .value(contains("주도성", "협업", "성장", "문제 해결", "소통", "책임감", "도전", "꼼꼼함")));
+    }
+
+    @Test
+    @DisplayName("다른 이름으로도 찾아 대표 이름을 한 번만 준다")
+    void searchByAlias() throws Exception {
+        saveSkills("Zq Excel", "Zq Word");
+        saveAliases("Zq Excel", "zq엑셀", "zq엑셀 프로그램");
+        saveAliases("Zq Word", "zq워드_");
+
+        mockMvc.perform(get("/api/v1/skills").param("query", "ZQ엑셀"))
+                .andExpect(jsonPath("$.data[*].name").value(contains("Zq Excel")));
+        mockMvc.perform(get("/api/v1/skills").param("query", "zq워드_"))
+                .andExpect(jsonPath("$.data[*].name").value(contains("Zq Word")));
+        mockMvc.perform(get("/api/v1/skills").param("query", "zq엑_"))
+                .andExpect(jsonPath("$.data").value(empty()));
+    }
+
+    @Test
+    @DisplayName("이름이 맞는 스킬과 다른 이름이 맞는 스킬을 합쳐 이름 순으로 준다")
+    void nameAndAliasTogether() throws Exception {
+        saveSkills("Zq회계", "Zq장부");
+        saveAliases("Zq장부", "Zq회계 장부");
+        saveAliases("Zq회계", "Zq회계학");
+
+        mockMvc.perform(get("/api/v1/skills").param("query", "zq회계"))
+                .andExpect(jsonPath("$.data[*].name").value(contains("Zq장부", "Zq회계")));
+    }
+
+    @Test
+    @DisplayName("처음 값의 스킬이 다른 이름, 급, 만점과 함께 들어 있다")
+    void seededSkills() throws Exception {
+        mockMvc.perform(get("/api/v1/skills").param("query", "자바스크립트"))
+                .andExpect(jsonPath("$.data[*].name").value(contains("JavaScript")));
+        assertThat(jdbcTemplate.queryForList(
+                        "select concat(name, ':', grade_group, ':', grade_rank) from skills"
+                                + " where name in ('컴퓨터활용능력 1급', '컴퓨터활용능력 2급') order by grade_rank",
+                        String.class))
+                .containsExactly("컴퓨터활용능력 2급:컴퓨터활용능력:1", "컴퓨터활용능력 1급:컴퓨터활용능력:2");
+        assertThat(jdbcTemplate.queryForObject("select max_score from skills where name = 'TOEIC'", Integer.class))
+                .isEqualTo(990);
+    }
+
+    @Test
+    @DisplayName("급 없이 적힌 다른 이름은 아직 넣지 않는다")
+    void aliasesWithoutGradeAreLeftOut() {
+        assertThat(jdbcTemplate.queryForList(
+                        "select alias from skill_aliases where alias in"
+                                + " ('컴활', '전산회계', '전산세무', '사회복지사', '직업상담사', '생활스포츠지도사', '운전면허',"
+                                + " '컴퓨터활용능력', '사회복지사 자격증', '자동차 운전면허', '운전면허증')",
+                        String.class))
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("다른 이름은 어떤 스킬의 대표 이름과도 같지 않다")
+    void noAliasEqualsName() {
+        assertThat(jdbcTemplate.queryForList(
+                        "select a.alias from skill_aliases a join skills s on s.name = a.alias", String.class))
+                .isEmpty();
+    }
+
+    private void saveAliases(String skill, String... aliases) {
+        for (String alias : aliases) {
+            jdbcTemplate.update(
+                    "insert into skill_aliases (alias, skill_id) select ?, id from skills where name = ?",
+                    alias,
+                    skill);
+        }
     }
 
     private void saveSkills(String... names) {

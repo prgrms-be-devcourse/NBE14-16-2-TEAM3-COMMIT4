@@ -21,7 +21,7 @@ public class ReferenceController {
 
     private final ReferenceService referenceService;
 
-    @Operation(summary = "스킬 목록", description = "query 가 이름에 들어간 스킬을 준다. query 가 없으면 전부 준다.")
+    @Operation(summary = "스킬 목록", description = "query 가 이름이나 다른 이름에 들어간 스킬을 대표 이름으로 준다. query 가 없으면 전부 준다.")
     @GetMapping("/skills")
     public ApiResponse<List<ReferenceResponse>> skills(@RequestParam(required = false) String query) {
         return ApiResponse.ok(referenceService.findSkills(query));
