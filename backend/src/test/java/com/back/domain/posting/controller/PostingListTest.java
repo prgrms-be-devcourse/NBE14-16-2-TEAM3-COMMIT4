@@ -2,6 +2,7 @@ package com.back.domain.posting.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -274,6 +275,20 @@ class PostingListTest {
                 .andExpect(jsonPath("$.data.items").isEmpty())
                 .andExpect(jsonPath("$.data.totalCount").value(0))
                 .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("한 글자 검색어도 결과가 나오고, % 는 글자 그대로 찾는다")
+    void shortAndSpecialQuery() throws Exception {
+        JobPosting posting = crawled(null);
+
+        mockMvc.perform(get(URL).param("query", "록").param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.data.items[*].id", hasItem(posting.getId().intValue())));
+        mockMvc.perform(get(URL).param("query", "목록%상사"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
     }
 
     private static RequestPostProcessor login(Long userId) {
