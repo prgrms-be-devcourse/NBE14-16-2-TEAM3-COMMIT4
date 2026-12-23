@@ -26,6 +26,7 @@ import com.back.support.IntegrationTest;
 import com.jayway.jsonpath.JsonPath;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
@@ -262,6 +263,41 @@ class SignupIntegrationTest {
                 .andExpect(status().isCreated());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"\u3164", "\u3164\u3164", "\u200B", "지\u200B원", "\u2800", "\uFE0F", "\u200D", "지원\u200D"})
+    @DisplayName("한글 채움 문자, 폭 없는 공백처럼 보이지 않는 글자가 든 닉네임은 400 닉네임 오류")
+    void nicknameWithInvisibleCharacter(String nickname) throws Exception {
+        String code = sendCode(email);
+
+        mockMvc.perform(signup(email, code, nickname, PASSWORD, PASSWORD, true, true, false))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("nickname"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"👨\u200D👩\u200D👧", "👍🏽", "하트❤\uFE0F", "Jiwon_1"})
+    @DisplayName("ZWJ 로 이은 이모지, 피부색 이모지, 이모지 모양 바꾸기 문자는 닉네임에 쓸 수 있다")
+    void nicknameWithEmoji(String nickname) throws Exception {
+        String code = sendCode(email);
+
+        mockMvc.perform(signup(email, code, nickname, PASSWORD, PASSWORD, true, true, false))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.user.nickname").value(nickname));
+    }
+
+    @Test
+    @DisplayName("메일을 보내지 못하면 500 이고, 대기가 걸리지 않아 바로 다시 받을 수 있다")
+    void mailFailureClearsCooldown() throws Exception {
+        emailSender.failFor(email);
+        mockMvc.perform(sendCodeRequest(email))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR"));
+
+        emailSender.stopFailing(email);
+        sendCode(email);
+    }
+
     @Test
     @DisplayName("이메일이 아닌 DB 제약에 걸리면 이메일 중복으로 바꾸지 않고, 인증 코드도 지우지 않는다")
     void otherConstraintIsNotDuplicateEmail() throws Exception {
@@ -335,14 +371,26 @@ class SignupIntegrationTest {
                         """.formatted(email, code, nickname, password, passwordConfirm, service, privacy, recommend));
     }
 
-    /** 보낸 코드를 이메일별로 기억한다. 실제 메일 대신 쓴다. */
+    /** 보낸 코드를 이메일별로 기억한다. 실제 메일 대신 쓴다. 고른 이메일로는 발송 실패를 흉내 낸다. */
     static class RecordingEmailSender implements EmailSender {
 
         private final Map<String, String> codes = new ConcurrentHashMap<>();
+        private final Set<String> failing = ConcurrentHashMap.newKeySet();
 
         @Override
         public void sendSignupCode(String email, String code) {
+            if (failing.contains(email)) {
+                throw new IllegalStateException("메일 발송 실패 (테스트)");
+            }
             codes.put(email, code);
+        }
+
+        void failFor(String email) {
+            failing.add(email);
+        }
+
+        void stopFailing(String email) {
+            failing.remove(email);
         }
 
         String lastCode(String email) {

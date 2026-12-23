@@ -70,6 +70,11 @@ public class EmailCodeRepository {
         return Boolean.TRUE.equals(started);
     }
 
+    /** 다시 보내기 대기 표시를 지운다. 메일을 보내지 못했을 때 바로 다시 받을 수 있게 한다. */
+    public void clearCooldown(String email) {
+        redis.delete(COOLDOWN_KEY_PREFIX + email);
+    }
+
     /** 새 코드를 저장한다. 이전 코드와 틀린 횟수는 지워진다. 지우기, 저장, 유효 시간을 스크립트 하나로 한 번에 한다. */
     public void save(String email, String code, Duration ttl) {
         redis.execute(SAVE, List.of(CODE_KEY_PREFIX + email), code, Long.toString(ttl.toMillis()));

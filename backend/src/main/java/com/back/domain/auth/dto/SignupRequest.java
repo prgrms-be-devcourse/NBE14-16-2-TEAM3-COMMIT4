@@ -22,7 +22,9 @@ public record SignupRequest(
         @NotBlank(message = "닉네임을 입력해 주세요.")
         @Size(max = User.NICKNAME_MAX_LENGTH, message = "닉네임은 12자까지 쓸 수 있어요.")
         // (?U): 전각 공백(U+3000), 줄 바꿈 없는 공백(U+00A0) 같은 유니코드 공백도 막는다.
-        @Pattern(regexp = "(?U)^\\S+$", message = "닉네임에 공백을 쓸 수 없어요.")
+        // 공백은 아니지만 눈에 보이지 않는 글자도 막는다: 폭 없는 공백(U+200B) 같은 서식 문자,
+        // 한글 채움 문자(U+115F, U+1160, U+3164, U+FFA0), 점자 빈칸(U+2800). 자세한 것은 NICKNAME_RULE.
+        @Pattern(regexp = NICKNAME_RULE, message = "닉네임에 공백이나 보이지 않는 글자를 쓸 수 없어요.")
         String nickname,
 
         @NotBlank(message = "비밀번호를 입력해 주세요.")
@@ -33,6 +35,16 @@ public record SignupRequest(
 
         @NotBlank(message = "비밀번호 확인을 입력해 주세요.") String passwordConfirm,
         @NotNull(message = "약관 동의 값이 필요해요.") @Valid Agreements agreements) {
+
+    /** 눈에 보이는 글자 하나. 공백, 서식 문자, 결합 문자, 한글 채움 문자, 점자 빈칸이 아니다. */
+    private static final String VISIBLE = "[^\\s\\p{Cf}\\p{M}\\u115F\\u1160\\u3164\\uFFA0\\u2800]";
+
+    /**
+     * 닉네임 규칙. 보이는 글자로 시작하고, 그 뒤에는 보이는 글자와 결합 문자(이모지 색 바꾸기 등)만 온다.
+     *
+     * <p>이모지를 잇는 글자(ZWJ, U+200D)는 서식 문자지만 👨‍👩‍👧 같은 이모지에 쓰이므로 보이는 글자 사이에서만 허락한다.
+     */
+    public static final String NICKNAME_RULE = "(?U)^" + VISIBLE + "(?:\\p{M}|\\u200D?" + VISIBLE + ")*$";
 
     /** 8자 이상, 대문자·소문자·숫자·특수문자(영문, 숫자, 공백이 아닌 글자)가 모두 들어감. */
     public static final String PASSWORD_RULE = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,}$";

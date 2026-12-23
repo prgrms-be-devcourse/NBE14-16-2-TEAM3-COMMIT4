@@ -76,8 +76,14 @@ public class SignupService {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS);
         }
         String code = String.format("%06d", secureRandom.nextInt(CODE_BOUND));
-        emailCodeRepository.save(email, code, CODE_TTL);
-        emailSender.sendSignupCode(email, code);
+        try {
+            emailCodeRepository.save(email, code, CODE_TTL);
+            emailSender.sendSignupCode(email, code);
+        } catch (RuntimeException e) {
+            // 메일을 못 보냈으면 대기 표시를 지워 바로 다시 받을 수 있게 한다. 저장한 코드는 받은 사람이 없으니 그대로 둬도 된다.
+            emailCodeRepository.clearCooldown(email);
+            throw e;
+        }
     }
 
     /**
