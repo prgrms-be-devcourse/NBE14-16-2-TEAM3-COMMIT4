@@ -44,6 +44,8 @@ public class TakedownService {
                 continue;
             }
             jobPostingRepository.deleteRecommendations(posting.getId());
+            jobPostingRepository.deleteRequirements(posting.getId());
+            jobPostingRepository.deleteSkills(posting.getId());
             posting.takeDown();
             if (hideName) {
                 posting.hideCompanyName(anonymousCompany());

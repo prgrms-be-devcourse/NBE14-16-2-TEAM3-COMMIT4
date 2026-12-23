@@ -101,6 +101,63 @@ class TakedownServiceTest {
         assertThat(takedownService.takeDown("시험상사", false)).isEqualTo(new TakedownService.Result(0, 1));
     }
 
+    private int count(String sql) {
+        return jdbc.queryForObject(sql, Integer.class);
+    }
+
+    @Test
+    @DisplayName("남기는 공고의 요건과 기술은 지우고, 사용자의 분석 항목과 담기 기록은 남긴다")
+    void clearsRequirementsButKeepsUserRecords() {
+        JobPosting kept = posting(company("시험상사"), "1", "회계 담당자");
+        Long userId = user();
+        apply(userId, kept);
+        jdbc.update("insert into skills (name) values ('Zq회계')");
+        jdbc.update(
+                "insert into job_posting_skills (posting_id, skill_id) select ?, id from skills where name = 'Zq회계'",
+                kept.getId());
+        jdbc.update(
+                "insert into posting_requirements (posting_id, kind, content) values (?, 'REQUIRED', '지어낸 요건')",
+                kept.getId());
+        jdbc.update(
+                "insert into posting_requirement_skills (requirement_id, skill_id)"
+                        + " select r.id, s.id from posting_requirements r, skills s where r.posting_id = ? and s.name = 'Zq회계'",
+                kept.getId());
+        jdbc.update(
+                "insert into tailored_analyses (user_id, posting_id, bundle_key, status) values (?, ?, ?, 'DONE')",
+                userId,
+                kept.getId(),
+                "b".repeat(64));
+        jdbc.update(
+                "insert into tailored_analysis_items (analysis_id, requirement_id, requirement_kind, result)"
+                        + " select a.id, r.id, 'REQUIRED', 'CONFIRMED' from tailored_analyses a, posting_requirements r"
+                        + " where a.posting_id = ? and r.posting_id = ?",
+                kept.getId(),
+                kept.getId());
+
+        takedownService.takeDown("시험상사", false);
+        jobPostingRepository.flush();
+
+        assertThat(count("select count(*) from posting_requirements")).isZero();
+        assertThat(count("select count(*) from posting_requirement_skills")).isZero();
+        assertThat(count("select count(*) from job_posting_skills")).isZero();
+        assertThat(count("select count(*) from applications")).isEqualTo(1);
+        assertThat(count("select count(*) from tailored_analyses")).isEqualTo(1);
+        assertThat(count("select count(*) from tailored_analysis_items where requirement_id is null"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("이름을 가려 제목이 길어지면 200자에서 자른다")
+    void hiddenTitleFitsColumn() {
+        JobPosting kept = posting(company("토스"), "1", "토스" + "가".repeat(198));
+        apply(user(), kept);
+
+        takedownService.takeDown("토스", true);
+        jobPostingRepository.flush();
+
+        assertThat(kept.getTitle()).hasSize(200).startsWith("비공개가");
+    }
+
     @Test
     @DisplayName("이름까지 지워 달라고 하면 회사와 제목의 이름을 가린다. 이미 비운 공고도 다시 가린다")
     void hidesName() {

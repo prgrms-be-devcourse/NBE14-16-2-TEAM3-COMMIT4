@@ -168,6 +168,17 @@ public class JobPosting {
         this.contentHash = content.contentHash();
     }
 
+    private static final int TITLE_LENGTH = 200;
+
+    // 이름보다 긴 말로 바꾸면 제목 칸을 넘을 수 있다. 이모지 같은 두 칸짜리 글자는 중간에서 자르지 않는다.
+    private static String cutToTitleLength(String value) {
+        if (value.length() <= TITLE_LENGTH) {
+            return value;
+        }
+        int end = Character.isHighSurrogate(value.charAt(TITLE_LENGTH - 1)) ? TITLE_LENGTH - 1 : TITLE_LENGTH;
+        return value.substring(0, end);
+    }
+
     // 내린 공고의 원문 링크 자리에 넣는 값. 칸을 늘리지 않고 마감 공고와 가려내며, 주소 유일 키 때문에 id 를 붙인다.
     private static final String TAKEN_DOWN_PREFIX = "removed:";
 
@@ -204,9 +215,10 @@ public class JobPosting {
             throw new IllegalStateException("내린 공고만 회사 이름을 가릴 수 있습니다.");
         }
         String name = company.getName().strip();
-        this.title = Pattern.compile(Pattern.quote(name), Pattern.CASE_INSENSITIVE)
+        String hidden = Pattern.compile(Pattern.quote(name), Pattern.CASE_INSENSITIVE)
                 .matcher(title)
                 .replaceAll(anonymous.getName());
+        this.title = cutToTitleLength(hidden);
         this.company = anonymous;
     }
 }

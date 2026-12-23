@@ -38,6 +38,15 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
             nativeQuery = true)
     long countKeptByUsers(Long postingId);
 
+    /** 요건을 지운다. 요건의 기술과 추천 일치 기록도 DB 가 함께 지운다. 사용자의 분석 항목은 남고 요건 연결만 끊긴다. */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "delete from posting_requirements where posting_id = :postingId", nativeQuery = true)
+    void deleteRequirements(Long postingId);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = "delete from job_posting_skills where posting_id = :postingId", nativeQuery = true)
+    void deleteSkills(Long postingId);
+
     @Modifying
     @Query(value = "delete from recommendation_scores where posting_id = :postingId", nativeQuery = true)
     void deleteRecommendations(Long postingId);
