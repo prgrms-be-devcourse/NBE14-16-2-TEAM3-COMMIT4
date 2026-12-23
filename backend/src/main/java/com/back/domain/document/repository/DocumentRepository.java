@@ -51,6 +51,26 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
             """, nativeQuery = true)
     List<DocumentCount> countAttachedApplications(List<Long> documentIds, Long userId);
 
+    /** 이 문서의 버전을 붙인 모든 지원. 남의 지원도 DB 가 삭제를 막으므로 회원 조건 없이 찾는다. */
+    @Query(value = """
+            select v.id as versionId, a.id as applicationId, a.user_id as userId
+            from document_versions v
+            join application_documents ad on ad.source_version_id = v.id
+            join applications a on a.id = ad.application_id
+            where v.document_id = :documentId
+            order by a.id
+            """, nativeQuery = true)
+    List<Attachment> findAttachments(Long documentId);
+
+    interface Attachment {
+
+        Long getVersionId();
+
+        Long getApplicationId();
+
+        Long getUserId();
+    }
+
     interface TypeCount {
 
         DocType getDocType();

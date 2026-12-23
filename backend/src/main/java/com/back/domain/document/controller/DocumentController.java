@@ -1,5 +1,6 @@
 package com.back.domain.document.controller;
 
+import com.back.domain.document.dto.DocumentDeleteResponse;
 import com.back.domain.document.dto.DocumentDetailResponse;
 import com.back.domain.document.dto.DocumentListResponse;
 import com.back.domain.document.dto.DocumentRenameRequest;
@@ -9,6 +10,7 @@ import com.back.domain.document.dto.StorageResponse;
 import com.back.domain.document.dto.VersionUploadRequest;
 import com.back.domain.document.dto.VersionUploadResponse;
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.service.DocumentDeleteService;
 import com.back.domain.document.service.DocumentQueryService;
 import com.back.domain.document.service.DocumentService;
 import com.back.global.response.ApiResponse;
@@ -26,6 +28,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -44,6 +47,7 @@ public class DocumentController {
 
     private final DocumentService documentService;
     private final DocumentQueryService documentQueryService;
+    private final DocumentDeleteService documentDeleteService;
 
     @GetMapping("/documents")
     public ApiResponse<DocumentListResponse> list(
@@ -91,6 +95,19 @@ public class DocumentController {
             @Valid @RequestBody DocumentRenameRequest request) {
         documentService.rename(loginUser.id(), documentId, request.name());
         return ApiResponse.ok(documentQueryService.getDetail(loginUser.id(), documentId));
+    }
+
+    @DeleteMapping("/documents/{documentId}")
+    public ApiResponse<DocumentDeleteResponse> delete(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long documentId) {
+        return ApiResponse.ok(documentDeleteService.deleteDocument(loginUser.id(), documentId));
+    }
+
+    @DeleteMapping("/documents/{documentId}/versions/{versionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteVersion(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long documentId, @PathVariable Long versionId) {
+        documentDeleteService.deleteVersion(loginUser.id(), documentId, versionId);
     }
 
     @GetMapping("/document-versions/{versionId}/file")
