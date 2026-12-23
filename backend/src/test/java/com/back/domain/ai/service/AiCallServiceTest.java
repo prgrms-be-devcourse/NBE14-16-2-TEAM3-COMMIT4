@@ -21,7 +21,9 @@ import com.back.global.exception.ErrorCode;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
 import com.back.support.ScriptedAiClient;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.config.MeterFilter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.ValidationException;
 import jakarta.validation.Validator;
@@ -138,6 +140,39 @@ class AiCallServiceTest {
                         .tag("result", "failure")
                         .counter())
                 .isNull();
+    }
+
+    @Test
+    @DisplayName("숫자를 남기다 실패해도 저장한 결과와 성공 기록은 그대로다")
+    void measureFailureKeepsSuccess(CapturedOutput output) {
+        breakMeters();
+        aiClient.reply("{\"summary\": \"x\"}");
+
+        Integer value = service(NOW).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(1));
+
+        assertThat(value).isEqualTo(1);
+        assertThat(onlyLog().getResult()).isEqualTo(AiCallResult.SUCCESS);
+        assertThat(output).doesNotContain("AI 결과를 저장하지 못함");
+    }
+
+    @Test
+    @DisplayName("숫자를 남기다 실패해도 원래 실패 까닭이 그대로고, 기록을 못 남겼다고 알리지 않는다")
+    void measureFailureKeepsReason(CapturedOutput output) {
+        breakMeters();
+        aiClient.fail(AiFailure.PROVIDER_ERROR);
+
+        assertFailure(NOW, AiFailure.PROVIDER_ERROR);
+
+        assertThat(output).doesNotContain("AI 실패 기록을 남기지 못함");
+    }
+
+    private void breakMeters() {
+        meterRegistry.config().meterFilter(new MeterFilter() {
+            @Override
+            public Meter.Id map(Meter.Id id) {
+                throw new IllegalStateException("지표 고장");
+            }
+        });
     }
 
     private Timer timer(String result, String model, String reason) {

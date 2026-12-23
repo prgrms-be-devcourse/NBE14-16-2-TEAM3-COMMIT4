@@ -171,12 +171,17 @@ public class AiCallService {
                 call.model() == null ? "none" : call.model(),
                 "reason",
                 reason);
-        meterRegistry.timer("ai.call.duration", tags).record(Duration.between(call.startedAt(), call.finishedAt()));
-        if (inputTokens != null) {
-            meterRegistry.counter("ai.call.tokens.input", tags).increment(inputTokens);
-        }
-        if (outputTokens != null) {
-            meterRegistry.counter("ai.call.tokens.output", tags).increment(outputTokens);
+        // 숫자는 곁가지다. 남기지 못해도 저장한 결과나 실패 까닭을 바꾸지 않는다.
+        try {
+            meterRegistry.timer("ai.call.duration", tags).record(Duration.between(call.startedAt(), call.finishedAt()));
+            if (inputTokens != null) {
+                meterRegistry.counter("ai.call.tokens.input", tags).increment(inputTokens);
+            }
+            if (outputTokens != null) {
+                meterRegistry.counter("ai.call.tokens.output", tags).increment(outputTokens);
+            }
+        } catch (RuntimeException e) {
+            log.warn("AI 호출 숫자를 남기지 못함: {}", e.getClass().getName());
         }
     }
 
