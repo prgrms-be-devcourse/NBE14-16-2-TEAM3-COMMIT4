@@ -2,6 +2,7 @@ package com.back.domain.document.controller;
 
 import com.back.domain.document.dto.DocumentDetailResponse;
 import com.back.domain.document.dto.DocumentListResponse;
+import com.back.domain.document.dto.DocumentRenameRequest;
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
 import com.back.domain.document.dto.StorageResponse;
@@ -27,8 +28,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -79,6 +82,15 @@ public class DocumentController {
             @PathVariable Long documentId,
             @Valid @ModelAttribute VersionUploadRequest request) {
         return ApiResponse.ok(documentService.uploadVersion(loginUser.id(), documentId, request));
+    }
+
+    @PatchMapping("/documents/{documentId}")
+    public ApiResponse<DocumentDetailResponse> rename(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long documentId,
+            @Valid @RequestBody DocumentRenameRequest request) {
+        documentService.rename(loginUser.id(), documentId, request.name());
+        return ApiResponse.ok(documentQueryService.getDetail(loginUser.id(), documentId));
     }
 
     @GetMapping("/document-versions/{versionId}/file")

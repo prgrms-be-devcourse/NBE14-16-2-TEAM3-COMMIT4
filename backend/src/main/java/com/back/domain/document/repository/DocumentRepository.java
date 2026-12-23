@@ -5,12 +5,18 @@ import com.back.domain.document.entity.Document;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface DocumentRepository extends JpaRepository<Document, Long> {
 
     /** 내 문서만 찾는다. 남의 문서는 없는 것으로 본다. */
     Optional<Document> findByIdAndUserId(Long id, Long userId);
+
+    /** 이름만 바꾸고 바뀐 행 수를 돌려준다. 업로드와 겹치지 않게 회원 행을 먼저 잠그고 부른다(lockUser). */
+    @Modifying
+    @Query("update Document d set d.name = :name where d.id = :id and d.userId = :userId")
+    int rename(Long id, Long userId, String name);
 
     boolean existsByUserIdAndDocType(Long userId, DocType docType);
 
