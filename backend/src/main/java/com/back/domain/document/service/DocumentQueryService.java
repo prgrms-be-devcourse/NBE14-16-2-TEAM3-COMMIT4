@@ -1,25 +1,32 @@
 package com.back.domain.document.service;
 
 import com.back.domain.document.dto.DocumentDetailResponse;
+import com.back.domain.document.dto.DocumentListResponse;
 import com.back.domain.document.dto.StorageResponse;
+import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.Document;
 import com.back.domain.document.repository.AttachedApplicationInfo;
 import com.back.domain.document.repository.BaseDocumentRepository;
+import com.back.domain.document.repository.DocumentCount;
+import com.back.domain.document.repository.DocumentQueryRepository;
 import com.back.domain.document.repository.DocumentRepository;
+import com.back.domain.document.repository.DocumentRow;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.StoredFileRepository;
 import com.back.domain.document.repository.VersionInfo;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 문서 상세, 용량 조회.
+ * 문서 목록, 상세, 용량 조회.
  *
  * <p>StoredFile 과 DocumentVersion 엔티티를 읽지 않는다. 엔티티를 읽으면 뽑은 글자(extracted_text)까지 따라오므로 필요한 칸만
  * 뽑는 조회를 쓴다.
@@ -29,7 +36,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class DocumentQueryService {
 
+    private static final String ALL = "ALL";
+
     private final DocumentRepository documentRepository;
+    private final DocumentQueryRepository documentQueryRepository;
     private final DocumentVersionRepository documentVersionRepository;
     private final StoredFileRepository storedFileRepository;
     private final BaseDocumentRepository baseDocumentRepository;
@@ -72,6 +82,19 @@ public class DocumentQueryService {
                         .toList());
     }
 
+    /** docType 이 null 이면 전체. */
+    public DocumentListResponse getList(Long userId, DocType docType, Long cursor, int size) {
+        Map<String, Long> countsByType = countByType(userId);
+        long totalCount = countsByType.get(docType == null ? ALL : docType.name());
+
+        // 하나 더 읽어서 다음 쪽이 있는지 본다
+        List<DocumentRow> rows = documentQueryRepository.findPage(userId, docType, cursor, size + 1);
+        boolean hasNext = rows.size() > size;
+        List<DocumentRow> page = hasNext ? rows.subList(0, size) : rows;
+        String nextCursor = hasNext ? page.getLast().latestVersion().id().toString() : null;
+        return new DocumentListResponse(toItems(userId, page), countsByType, nextCursor, hasNext, totalCount);
+    }
+
     private static DocumentDetailResponse.Version toVersion(VersionInfo version, boolean isBase, long attachedCount) {
         return new DocumentDetailResponse.Version(
                 version.id(),
@@ -85,5 +108,52 @@ public class DocumentQueryService {
                 attachedCount,
                 attachedCount == 0 && !isBase,
                 null);
+    }
+
+    private Map<String, Long> countByType(Long userId) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put(ALL, 0L);
+        for (DocType type : DocType.values()) {
+            counts.put(type.name(), 0L);
+        }
+        for (DocumentRepository.TypeCount row : documentRepository.countByType(userId)) {
+            counts.put(row.getDocType().name(), row.getCount());
+            counts.merge(ALL, row.getCount(), Long::sum);
+        }
+        return counts;
+    }
+
+    private List<DocumentListResponse.Item> toItems(Long userId, List<DocumentRow> page) {
+        if (page.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = page.stream().map(DocumentRow::id).toList();
+        Map<Long, Long> versionCounts = toMap(documentVersionRepository.countByDocument(ids, userId));
+        Map<Long, Long> attachedCounts = toMap(documentRepository.countAttachedApplications(ids, userId));
+        Set<Long> baseIds = baseDocumentRepository.findDocumentIds(userId);
+        return page.stream()
+                .map(row -> new DocumentListResponse.Item(
+                        row.id(),
+                        row.docType(),
+                        row.name(),
+                        baseIds.contains(row.id()),
+                        toLatestVersion(row.latestVersion()),
+                        versionCounts.get(row.id()),
+                        attachedCounts.getOrDefault(row.id(), 0L)))
+                .toList();
+    }
+
+    private static DocumentListResponse.LatestVersion toLatestVersion(VersionInfo version) {
+        return new DocumentListResponse.LatestVersion(
+                version.id(),
+                version.versionNo(),
+                version.fileName(),
+                version.sizeBytes(),
+                version.uploadedAt(),
+                version.extractFailed());
+    }
+
+    private static Map<Long, Long> toMap(List<DocumentCount> counts) {
+        return counts.stream().collect(Collectors.toMap(DocumentCount::getDocumentId, DocumentCount::getCount));
     }
 }

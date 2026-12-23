@@ -1,6 +1,7 @@
 package com.back.domain.document.controller;
 
 import com.back.domain.document.dto.DocumentDetailResponse;
+import com.back.domain.document.dto.DocumentListResponse;
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
 import com.back.domain.document.dto.StorageResponse;
@@ -12,6 +13,8 @@ import com.back.domain.document.service.DocumentService;
 import com.back.global.response.ApiResponse;
 import com.back.global.security.LoginUser;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -37,6 +40,15 @@ public class DocumentController {
 
     private final DocumentService documentService;
     private final DocumentQueryService documentQueryService;
+
+    @GetMapping("/documents")
+    public ApiResponse<DocumentListResponse> list(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam(required = false) DocType docType,
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return ApiResponse.ok(documentQueryService.getList(loginUser.id(), docType, cursor, size));
+    }
 
     @GetMapping("/documents/storage")
     public ApiResponse<StorageResponse> storage(@AuthenticationPrincipal LoginUser loginUser) {

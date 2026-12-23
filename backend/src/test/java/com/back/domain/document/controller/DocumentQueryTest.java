@@ -2,6 +2,8 @@ package com.back.domain.document.controller;
 
 import static com.back.domain.document.support.DocumentFixture.MB;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -15,6 +17,8 @@ import ch.qos.logback.core.read.ListAppender;
 import com.back.domain.document.support.DocumentFixture;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
+import com.jayway.jsonpath.JsonPath;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -32,9 +36,10 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 문서 용량, 상세 조회. */
+/** 문서 용량, 상세, 목록 조회. */
 @IntegrationTest
 @AutoConfigureMockMvc
 class DocumentQueryTest {
@@ -65,7 +70,7 @@ class DocumentQueryTest {
     // ---------- 공통 ----------
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/v1/documents/storage", "/api/v1/documents/1"})
+    @ValueSource(strings = {"/api/v1/documents", "/api/v1/documents/storage", "/api/v1/documents/1"})
     @DisplayName("토큰이 없으면 401")
     void loginRequired(String path) throws Exception {
         mockMvc.perform(get(path))
@@ -154,7 +159,7 @@ class DocumentQueryTest {
     }
 
     @Test
-    @DisplayName("남의 지원이 내 버전을 가리키고 있어도 그 지원 정보는 상세에 나오지 않는다")
+    @DisplayName("남의 지원이 내 버전을 가리키고 있어도 그 지원 정보는 상세와 목록에 나오지 않는다")
     void othersApplicationIsHidden() throws Exception {
         Long documentId = addDocument("RESUME", "이력서");
         Long others = fixture.addApplication(fixture.createUser(), "남의 회사", "남의 공고", "APPLIED");
@@ -163,16 +168,125 @@ class DocumentQueryTest {
         call("/" + documentId)
                 .andExpect(jsonPath("$.data.attachedApplications").isEmpty())
                 .andExpect(jsonPath("$.data.versions[0].attachedCount").value(0));
+        call("").andExpect(jsonPath("$.data.items[0].attachedApplicationCount").value(0));
+    }
+
+    // ---------- 목록 ----------
+
+    @Test
+    @DisplayName("문서가 없으면 빈 목록과 0 을 준다. 남의 문서는 보이지 않는다")
+    void emptyList() throws Exception {
+        Long other = fixture.createUser();
+        fixture.addVersion(fixture.addDocument(other, "RESUME", "남의 문서"), 1, null, "본문");
+
+        call("").andExpect(status().isOk()).andExpect(content().json("""
+                        {"success": true, "data": {
+                          "items": [],
+                          "countsByType": {"ALL": 0, "RESUME": 0, "PORTFOLIO": 0, "COVER_LETTER": 0, "ETC": 0},
+                          "nextCursor": null, "hasNext": false, "totalCount": 0
+                        }}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("목록은 명세 3-1 의 모든 칸을 준다. 최신 버전이 지워졌으면 남은 버전을 보여 준다")
+    void list() throws Exception {
+        Long documentId = fixture.addDocument(userId, "RESUME", "백엔드 이력서");
+        Long v1 = fixture.addVersion(documentId, 1, null, "본문");
+        Long v2 = fixture.addVersion(documentId, 2, null, null);
+        // v3 까지 올렸다가 v3 을 지운 상태
+        jdbc.update("update documents set last_version_no = 3 where id = ?", documentId);
+        jdbc.update("update document_versions set created_at = '2026-12-20 21:00:00' where id = ?", v2);
+        fixture.setBase(userId, "RESUME", v1);
+        fixture.attach(fixture.addApplication(userId, "토스", "서버", "APPLIED"), "RESUME", v1);
+        fixture.attach(fixture.addApplication(userId, "카카오", "서버", "APPLIED"), "RESUME", v2);
+
+        call("").andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"success": true, "data": {
+                          "items": [
+                            {"id": %d, "docType": "RESUME", "name": "백엔드 이력서", "isBase": true,
+                             "latestVersion": {"id": %d, "versionNo": 2, "fileName": "v2.pdf", "sizeBytes": 100,
+                               "uploadedAt": "2026-12-20T21:00:00+09:00", "extractFailed": true},
+                             "versionCount": 2, "attachedApplicationCount": 2}
+                          ],
+                          "countsByType": {"ALL": 1, "RESUME": 1, "PORTFOLIO": 0, "COVER_LETTER": 0, "ETC": 0},
+                          "nextCursor": null, "hasNext": false, "totalCount": 1
+                        }}
+                        """.formatted(documentId, v2), JsonCompareMode.STRICT));
+    }
+
+    @Test
+    @DisplayName("종류를 고르면 totalCount 만 바뀌고 countsByType 은 그대로다. 빈 값은 전체다")
+    void filterByType() throws Exception {
+        addDocument("RESUME", "이력서1");
+        addDocument("RESUME", "이력서2");
+        addDocument("ETC", "기타");
+
+        call("?docType=RESUME")
+                .andExpect(names("이력서2", "이력서1"))
+                .andExpect(jsonPath("$.data.totalCount").value(2))
+                .andExpect(jsonPath("$.data.countsByType.ALL").value(3))
+                .andExpect(jsonPath("$.data.countsByType.ETC").value(1));
+        call("?docType=&cursor=")
+                .andExpect(names("기타", "이력서2", "이력서1"))
+                .andExpect(jsonPath("$.data.totalCount").value(3));
+    }
+
+    @Test
+    @DisplayName("쪽을 끝까지 넘기면 모든 문서가 최근에 버전을 올린 순으로 한 번씩 나온다")
+    void paging() throws Exception {
+        Long old = addDocument("RESUME", "가");
+        addDocument("RESUME", "나");
+        addDocument("ETC", "다");
+        addDocument("ETC", "라");
+        fixture.addVersion(old, 2, null, "새 본문"); // 가장 옛 문서가 맨 앞으로 온다
+
+        assertThat(allNames("size=1")).containsExactly("가", "라", "다", "나");
+        assertThat(allNames("size=3")).containsExactly("가", "라", "다", "나");
+        // 문서 수가 size 와 딱 같으면 다음 쪽이 없다
+        call("?size=4")
+                .andExpect(names("가", "라", "다", "나"))
+                .andExpect(jsonPath("$.data.hasNext").value(false))
+                .andExpect(jsonPath("$.data.nextCursor").value((Object) null));
+    }
+
+    @Test
+    @DisplayName("size 는 비우면 20 이고 50 까지 된다")
+    void size() throws Exception {
+        for (int i = 0; i < 51; i++) {
+            addDocument("ETC", "문서" + i);
+        }
+
+        call("").andExpect(jsonPath("$.data.items", hasSize(20)));
+        call("?size=50")
+                .andExpect(jsonPath("$.data.items", hasSize(50)))
+                .andExpect(jsonPath("$.data.hasNext").value(true))
+                .andExpect(jsonPath("$.data.totalCount").value(51));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"size=0", "size=51", "size=a", "docType=WRONG", "cursor=abc"})
+    @DisplayName("잘못된 값은 400 이고, 자바 클래스 이름이 새지 않는다")
+    void badParameter(String parameter) throws Exception {
+        String body = call("?" + parameter)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(body).doesNotContain("java", "com.back");
     }
 
     // ---------- 실행된 SQL ----------
 
     @Test
-    @DisplayName("용량, 상세는 본문(extracted_text)을 읽지 않는다")
+    @DisplayName("용량, 상세, 목록은 본문(extracted_text)을 읽지 않는다")
     void neverReadsExtractedText() throws Exception {
         Long documentId = addDocument("RESUME", "이력서");
 
-        for (String path : List.of("/storage", "/" + documentId)) {
+        for (String path : List.of("/storage", "/" + documentId, "", "?docType=RESUME")) {
             assertThat(sqlOf(path))
                     .isNotEmpty()
                     .noneMatch(sql -> sql.contains("extracted_text")
@@ -181,15 +295,20 @@ class DocumentQueryTest {
     }
 
     @Test
-    @DisplayName("버전이 늘어도 상세의 쿼리 수는 4개로 같다")
+    @DisplayName("버전이나 문서가 늘어도 쿼리 수는 같다: 상세 4개, 목록 5개")
     void queryCount() throws Exception {
         Long documentId = addDocument("RESUME", "이력서");
         assertThat(sqlOf("/" + documentId)).hasSize(4);
+        assertThat(sqlOf("")).hasSize(5);
 
         for (int versionNo = 2; versionNo <= 5; versionNo++) {
             fixture.addVersion(documentId, versionNo, null, "본문");
         }
+        for (int i = 0; i < 19; i++) {
+            addDocument("ETC", "문서" + i);
+        }
         assertThat(sqlOf("/" + documentId)).hasSize(4);
+        assertThat(sqlOf("")).hasSize(5);
     }
 
     // ---------- 도우미 ----------
@@ -219,6 +338,28 @@ class DocumentQueryTest {
     private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
         return mockMvc.perform(request.with(
                 authentication(new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()))));
+    }
+
+    private static ResultMatcher names(String... names) {
+        return jsonPath("$.data.items[*].name", contains(names));
+    }
+
+    /** nextCursor 를 따라 마지막 쪽까지 넘기며 문서 이름을 모은다. */
+    private List<String> allNames(String parameters) throws Exception {
+        List<String> names = new ArrayList<>();
+        String cursor = "";
+        while (cursor != null) {
+            String body = call("?" + parameters + "&cursor=" + cursor)
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+            names.addAll(JsonPath.<List<String>>read(body, "$.data.items[*].name"));
+            cursor = JsonPath.read(body, "$.data.nextCursor");
+            assertThat(JsonPath.<Boolean>read(body, "$.data.hasNext")).isEqualTo(cursor != null);
+            assertThat(names).as("쪽 넘기기가 끝나지 않음").hasSizeLessThan(100);
+        }
+        return names;
     }
 
     /** 요청을 처리하는 동안 하이버네이트가 실행한 SQL. */

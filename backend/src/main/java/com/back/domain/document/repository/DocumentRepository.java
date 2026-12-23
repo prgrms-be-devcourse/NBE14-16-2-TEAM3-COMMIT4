@@ -14,6 +14,10 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
 
     boolean existsByUserIdAndDocType(Long userId, DocType docType);
 
+    /** 종류별 내 문서 수. 문서가 없는 종류는 나오지 않는다. */
+    @Query("select d.docType as docType, count(d) as count from Document d where d.userId = :userId group by d.docType")
+    List<TypeCount> countByType(Long userId);
+
     // 지원, 공고, 회사는 다른 담당의 테이블이라 엔티티 없이 SQL 로 읽기만 한다.
 
     /** 이 문서를 붙인 내 지원. 최근에 만든 지원부터. */
@@ -29,4 +33,22 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
             order by a.created_at desc, a.id desc
             """, nativeQuery = true)
     List<AttachedApplicationInfo> findAttachedApplications(Long documentId, Long userId);
+
+    /** 문서마다 붙인 내 지원 수. 붙인 지원이 없는 문서는 나오지 않는다. */
+    @Query(value = """
+            select v.document_id as documentId, count(distinct a.id) as count
+            from document_versions v
+            join application_documents ad on ad.source_version_id = v.id
+            join applications a on a.id = ad.application_id
+            where v.document_id in (:documentIds) and a.user_id = :userId
+            group by v.document_id
+            """, nativeQuery = true)
+    List<DocumentCount> countAttachedApplications(List<Long> documentIds, Long userId);
+
+    interface TypeCount {
+
+        DocType getDocType();
+
+        long getCount();
+    }
 }
