@@ -1,8 +1,10 @@
 package com.back.domain.posting.service;
 
+import com.back.domain.posting.dto.PostingCursor;
 import com.back.domain.posting.dto.PostingListResponse;
 import com.back.domain.posting.dto.PostingSearchRequest;
 import com.back.domain.posting.dto.PostingSummaryResponse;
+import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.repository.PostingQueryRepository;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -23,10 +25,20 @@ public class PostingQueryService {
         String query = request.query() == null || request.query().isBlank()
                 ? null
                 : request.query().strip();
+        PostingCursor cursor = request.cursor() == null ? null : PostingCursor.parse(request.cursor());
+        int size = request.size();
+
+        List<JobPosting> found = postingQueryRepository.findPage(userId, query, cursor, size + 1);
+        boolean hasNext = found.size() > size;
+        List<JobPosting> page = hasNext ? found.subList(0, size) : found;
+
         LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
-        List<PostingSummaryResponse> items = postingQueryRepository.findPage(userId, query).stream()
-                .map(posting -> PostingSummaryResponse.of(posting, now))
-                .toList();
-        return new PostingListResponse(items, null, false, postingQueryRepository.count(userId, query));
+        return new PostingListResponse(
+                page.stream()
+                        .map(posting -> PostingSummaryResponse.of(posting, now))
+                        .toList(),
+                hasNext ? PostingCursor.after(page.getLast()) : null,
+                hasNext,
+                postingQueryRepository.count(userId, query));
     }
 }
