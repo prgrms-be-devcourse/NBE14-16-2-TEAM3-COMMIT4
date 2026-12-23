@@ -119,7 +119,7 @@ class AuthIntegrationTest {
     }
 
     @Test
-    @DisplayName("Refresh 토큰으로 새 Access 토큰을 받고, 쓴 Refresh 토큰은 다시 쓸 수 없다")
+    @DisplayName("Refresh 토큰으로 새 Access 토큰과 새 Refresh 토큰을 받는다")
     void refreshRotates() throws Exception {
         Cookie first = loginAndGetCookie();
 
@@ -132,11 +132,16 @@ class AuthIntegrationTest {
         Cookie second = refreshed.getResponse().getCookie(RefreshTokenCookie.NAME);
         assertThat(second).isNotNull();
         assertThat(second.getValue()).isNotEqualTo(first.getValue());
-
-        mockMvc.perform(post("/api/v1/auth/token/refresh").cookie(first))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("INVALID_REFRESH_TOKEN"));
         mockMvc.perform(post("/api/v1/auth/token/refresh").cookie(second)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("다른 탭이 방금 쓴 Refresh 토큰도 잠깐은 받아 준다")
+    void refreshReuseWithinGrace() throws Exception {
+        Cookie shared = loginAndGetCookie();
+
+        mockMvc.perform(post("/api/v1/auth/token/refresh").cookie(shared)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/auth/token/refresh").cookie(shared)).andExpect(status().isOk());
     }
 
     @Test
@@ -167,11 +172,24 @@ class AuthIntegrationTest {
     }
 
     @Test
-    @DisplayName("로그아웃은 로그인이 필요하다")
-    void logoutRequiresLogin() throws Exception {
-        mockMvc.perform(post("/api/v1/auth/logout"))
+    @DisplayName("Access 토큰이 만료되거나 잘못돼도 쿠키만으로 로그아웃된다")
+    void logoutWithoutValidAccessToken() throws Exception {
+        Cookie cookie = loginAndGetCookie();
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer expired-or-broken")
+                        .cookie(cookie))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(post("/api/v1/auth/token/refresh").cookie(cookie))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_REFRESH_TOKEN"));
+    }
+
+    @Test
+    @DisplayName("쿠키 없이 로그아웃해도 204")
+    void logoutWithoutCookie() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout")).andExpect(status().isNoContent());
     }
 
     @Test

@@ -51,7 +51,12 @@ public class AuthController {
                 .body(ApiResponse.ok(new AccessTokenResponse(tokens.accessToken())));
     }
 
-    /** 1-5. 로그인 필요. Refresh 토큰을 무효로 하고 쿠키를 지운다. */
+    /**
+     * 1-5. 쿠키의 Refresh 토큰을 무효로 하고 쿠키를 지운다.
+     *
+     * <p>명세는 '로그인'이지만 공개로 둔다. Access 토큰이 만료된 뒤에 눌러도 Refresh 토큰이 남지 않게 하려는 것이다. 쿠키는 SameSite=Lax 라 다른
+     * 사이트에서 보낸 요청에는 붙지 않는다.
+     */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {

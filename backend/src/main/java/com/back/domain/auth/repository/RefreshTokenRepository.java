@@ -5,10 +5,13 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -28,6 +31,15 @@ public class RefreshTokenRepository {
     private static final String TOKEN_KEY_PREFIX = "auth:refresh:";
     private static final String USER_KEY_PREFIX = "auth:refresh-user:";
 
+    /** KEYS[1] 의 값을 돌려주고, 남은 시간이 ARGV[1] 밀리초보다 길면 그만큼으로 줄인다. */
+    private static final RedisScript<String> CONSUME_WITH_GRACE = new DefaultRedisScript<>("""
+            local userId = redis.call('GET', KEYS[1])
+            if userId then
+                redis.call('PEXPIRE', KEYS[1], ARGV[1], 'LT')
+            end
+            return userId
+            """, String.class);
+
     private final StringRedisTemplate redis;
 
     public void save(String token, long userId, Duration ttl) {
@@ -39,7 +51,18 @@ public class RefreshTokenRepository {
         redis.expire(userKey, ttl);
     }
 
-    /** 토큰을 꺼내면서 지운다. 같은 토큰은 한 번만 쓸 수 있다. 없거나 만료됐으면 빈 값. */
+    /**
+     * 토큰을 꺼내고, 남은 시간을 {@code grace} 로 줄인다. 그 시간 안에는 같은 토큰을 다시 쓸 수 있다. 없거나 만료됐으면 빈 값.
+     *
+     * <p>탭 여러 개가 같은 쿠키로 동시에 토큰을 다시 받아도 모두 성공하게 하려는 것이다. 남은 시간은 줄이기만 하고 늘리지 않으므로(PEXPIRE LT), 유예 시간
+     * 안에 계속 불러도 토큰을 살려 둘 수 없다. 꺼내기와 시간 줄이기는 스크립트 하나로 한 번에 한다.
+     */
+    public Optional<Long> consumeWithGrace(String token, Duration grace) {
+        String userId = redis.execute(CONSUME_WITH_GRACE, List.of(tokenKey(token)), Long.toString(grace.toMillis()));
+        return Optional.ofNullable(userId).map(Long::parseLong);
+    }
+
+    /** 토큰을 꺼내면서 바로 지운다. 로그아웃처럼 다시 쓰면 안 될 때 쓴다. 없거나 만료됐으면 빈 값. */
     public Optional<Long> consume(String token) {
         String hash = hash(token);
         String userId = redis.opsForValue().getAndDelete(TOKEN_KEY_PREFIX + hash);
@@ -58,6 +81,10 @@ public class RefreshTokenRepository {
             redis.delete(hashes.stream().map(hash -> TOKEN_KEY_PREFIX + hash).toList());
         }
         redis.delete(userKey);
+    }
+
+    static String tokenKey(String token) {
+        return TOKEN_KEY_PREFIX + hash(token);
     }
 
     private static String hash(String token) {
