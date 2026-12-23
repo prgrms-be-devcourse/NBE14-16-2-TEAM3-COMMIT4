@@ -97,6 +97,21 @@ class RecommendationScoreTest {
     }
 
     @Test
+    @DisplayName("이미 있는 점수를 새로 만들어 저장하면 덮어쓰지 않고 막는다")
+    void savingNewScoreDoesNotOverwrite() {
+        scoreRepository.saveAndFlush(score());
+        jdbcTemplate.update("update recommendation_scores set notified_at = '2026-12-23 10:00:00'");
+        em.clear();
+        posting = em.find(JobPosting.class, posting.getId());
+
+        assertThatThrownBy(() -> scoreRepository.saveAndFlush(score()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(jdbcTemplate.queryForObject("select notified_at from recommendation_scores", LocalDateTime.class))
+                .isEqualTo(LocalDateTime.of(2026, 12, 23, 10, 0));
+    }
+
+    @Test
     @DisplayName("기타(ETC) 문서에서 찾았다고 저장할 수 없다")
     void etcIsRejected() {
         RecommendationScore score = scoreRepository.save(score());
