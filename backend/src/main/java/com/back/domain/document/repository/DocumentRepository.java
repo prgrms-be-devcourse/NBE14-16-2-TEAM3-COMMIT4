@@ -2,8 +2,10 @@ package com.back.domain.document.repository;
 
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.Document;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface DocumentRepository extends JpaRepository<Document, Long> {
 
@@ -11,4 +13,20 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
     Optional<Document> findByIdAndUserId(Long id, Long userId);
 
     boolean existsByUserIdAndDocType(Long userId, DocType docType);
+
+    // 지원, 공고, 회사는 다른 담당의 테이블이라 엔티티 없이 SQL 로 읽기만 한다.
+
+    /** 이 문서를 붙인 내 지원. 최근에 만든 지원부터. */
+    @Query(value = """
+            select a.id as applicationId, a.posting_id as postingId, c.name as companyName, p.title as postingTitle,
+                   a.status as status, v.id as versionId, v.version_no as versionNo
+            from document_versions v
+            join application_documents ad on ad.source_version_id = v.id
+            join applications a on a.id = ad.application_id
+            join job_postings p on p.id = a.posting_id
+            join companies c on c.id = p.company_id
+            where v.document_id = :documentId and a.user_id = :userId
+            order by a.created_at desc, a.id desc
+            """, nativeQuery = true)
+    List<AttachedApplicationInfo> findAttachedApplications(Long documentId, Long userId);
 }

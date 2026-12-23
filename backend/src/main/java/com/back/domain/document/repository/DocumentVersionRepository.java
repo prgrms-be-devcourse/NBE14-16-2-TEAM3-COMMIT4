@@ -1,6 +1,7 @@
 package com.back.domain.document.repository;
 
 import com.back.domain.document.entity.DocumentVersion;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -14,4 +15,14 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
             where v.id = :versionId and v.document.userId = :userId
             """)
     Optional<StoredFileInfo> findFileInfo(Long versionId, Long userId);
+
+    /** 내 문서의 버전들. 최신 순. */
+    @Query("""
+            select new com.back.domain.document.repository.VersionInfo(
+                v.id, v.versionNo, f.originalName, f.sizeBytes, v.createdAt, v.memo, f.extractStatus)
+            from DocumentVersion v join v.storedFile f
+            where v.document.id = :documentId and v.document.userId = :userId
+            order by v.versionNo desc
+            """)
+    List<VersionInfo> findVersions(Long documentId, Long userId);
 }

@@ -1,5 +1,6 @@
 package com.back.domain.document.controller;
 
+import com.back.domain.document.dto.DocumentDetailResponse;
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
 import com.back.domain.document.dto.StorageResponse;
@@ -40,6 +41,12 @@ public class DocumentController {
     @GetMapping("/documents/storage")
     public ApiResponse<StorageResponse> storage(@AuthenticationPrincipal LoginUser loginUser) {
         return ApiResponse.ok(documentQueryService.getStorage(loginUser.id()));
+    }
+
+    @GetMapping("/documents/{documentId}")
+    public ApiResponse<DocumentDetailResponse> detail(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long documentId) {
+        return ApiResponse.ok(documentQueryService.getDetail(loginUser.id(), documentId));
     }
 
     @PostMapping(path = "/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
