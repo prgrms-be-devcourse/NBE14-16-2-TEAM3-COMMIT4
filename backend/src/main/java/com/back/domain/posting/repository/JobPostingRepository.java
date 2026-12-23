@@ -46,6 +46,14 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     @Query(value = "delete from job_posting_skills where posting_id = :postingId", nativeQuery = true)
     void deleteSkills(Long postingId);
 
+    /** 분석 항목에 인용한 공고 문장만 비운다. 판정과 보완 제안은 남긴다. */
+    @Modifying(flushAutomatically = true)
+    @Query(
+            value = "update tailored_analysis_items set posting_quote = null where analysis_id in"
+                    + " (select id from tailored_analyses where posting_id = :postingId)",
+            nativeQuery = true)
+    void clearPostingQuotes(Long postingId);
+
     @Modifying
     @Query(value = "delete from recommendation_scores where posting_id = :postingId", nativeQuery = true)
     void deleteRecommendations(Long postingId);

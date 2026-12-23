@@ -176,8 +176,9 @@ class TakedownServiceTest {
                 kept.getId(),
                 "b".repeat(64));
         jdbc.update(
-                "insert into tailored_analysis_items (analysis_id, requirement_id, requirement_kind, result)"
-                        + " select a.id, r.id, 'REQUIRED', 'CONFIRMED' from tailored_analyses a, posting_requirements r"
+                "insert into tailored_analysis_items"
+                        + " (analysis_id, requirement_id, requirement_kind, result, posting_quote, suggestion)"
+                        + " select a.id, r.id, 'REQUIRED', 'CONFIRMED', '지어낸 인용', '지어낸 제안' from tailored_analyses a, posting_requirements r"
                         + " where a.posting_id = ? and r.posting_id = ?",
                 kept.getId(),
                 kept.getId());
@@ -202,6 +203,11 @@ class TakedownServiceTest {
         assertThat(count(
                         "select count(*) from tailored_analysis_items i join tailored_analyses a on a.id = i.analysis_id"
                                 + " where a.posting_id = ? and i.requirement_id is null",
+                        id))
+                .isEqualTo(1);
+        assertThat(count(
+                        "select count(*) from tailored_analysis_items i join tailored_analyses a on a.id = i.analysis_id"
+                                + " where a.posting_id = ? and i.posting_quote is null and i.suggestion = '지어낸 제안'",
                         id))
                 .isEqualTo(1);
     }
