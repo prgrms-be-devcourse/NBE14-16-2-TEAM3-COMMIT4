@@ -1,6 +1,7 @@
 package com.back.global.exception;
 
-import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.Set;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,7 +31,7 @@ public enum ErrorCode {
     TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "TOKEN_EXPIRED", "로그인이 만료됐어요. 다시 로그인해 주세요."),
     INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "로그인 정보가 올바르지 않아요. 다시 로그인해 주세요."),
 
-    // 파일 (API 명세 0-7). fromStatus() 가 상태 코드가 같은 첫 값을 고르므로 공통 코드보다 뒤에 둔다.
+    // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,
             "UNSUPPORTED_FILE_TYPE",
@@ -38,13 +39,25 @@ public enum ErrorCode {
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일 하나는 30MB까지 올릴 수 있어요."),
     STORAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "STORAGE_LIMIT_EXCEEDED", "저장 공간 200MB를 넘어서 파일을 올릴 수 없어요.");
 
+    /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
+    private static final Set<ErrorCode> COMMON = EnumSet.of(
+            INVALID_INPUT,
+            LOGIN_REQUIRED,
+            FORBIDDEN,
+            NOT_FOUND,
+            METHOD_NOT_ALLOWED,
+            NOT_ACCEPTABLE,
+            PAYLOAD_TOO_LARGE,
+            UNSUPPORTED_MEDIA_TYPE,
+            INTERNAL_ERROR);
+
     private final HttpStatus status;
     private final String code;
     private final String message;
 
     /** 상태 코드에 맞는 공통 에러 코드. 맞는 것이 없으면 4xx는 INVALID_INPUT, 그 밖은 INTERNAL_ERROR. */
     public static ErrorCode fromStatus(HttpStatusCode statusCode) {
-        return Arrays.stream(values())
+        return COMMON.stream()
                 .filter(errorCode -> errorCode.status.value() == statusCode.value())
                 .findFirst()
                 .orElse(statusCode.is4xxClientError() ? INVALID_INPUT : INTERNAL_ERROR);

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 class GlobalExceptionHandlerTest {
 
@@ -110,6 +112,23 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.error.message").value(ErrorCode.INTERNAL_ERROR.getMessage()));
     }
 
+    @Test
+    @DisplayName("스프링이 낸 409 는 저장 공간 에러가 아니라 공통 코드로 응답한다")
+    void springConflict() throws Exception {
+        mockMvc.perform(get("/test/spring-conflict"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.message").value(ErrorCode.INVALID_INPUT.getMessage()));
+    }
+
+    @Test
+    @DisplayName("직접 던진 STORAGE_LIMIT_EXCEEDED 는 그대로 나간다")
+    void storageLimit() throws Exception {
+        mockMvc.perform(get("/test/storage-limit"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("STORAGE_LIMIT_EXCEEDED"));
+    }
+
     @RestController
     static class TestController {
 
@@ -137,6 +156,16 @@ class GlobalExceptionHandlerTest {
 
         @GetMapping("/test/header")
         void header(@RequestHeader("X-Required") String value) {}
+
+        @GetMapping("/test/spring-conflict")
+        void springConflict() {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+
+        @GetMapping("/test/storage-limit")
+        void storageLimit() {
+            throw new BusinessException(ErrorCode.STORAGE_LIMIT_EXCEEDED);
+        }
 
         @GetMapping("/test/boom")
         void boom() {
