@@ -36,6 +36,14 @@ public enum ErrorCode {
     SOCIAL_ACCOUNT(HttpStatus.UNAUTHORIZED, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이에요. 가입한 소셜 계정으로 로그인해 주세요."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", "로그인이 만료됐어요. 다시 로그인해 주세요."),
 
+    // 가입 (API 명세 1-1, 1-2). 인증 코드 코드는 휴대폰 인증(0-A, 0-B)도 같이 쓴다.
+    EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입한 이메일이에요."),
+    PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "PASSWORD_MISMATCH", "비밀번호와 비밀번호 확인이 달라요."),
+    REQUIRED_TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "REQUIRED_TERMS_NOT_AGREED", "필수 약관에 동의해 주세요."),
+    INVALID_VERIFICATION_CODE(HttpStatus.BAD_REQUEST, "INVALID_VERIFICATION_CODE", "인증 코드가 맞지 않아요."),
+    VERIFICATION_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "VERIFICATION_CODE_EXPIRED", "인증 코드를 쓸 수 없어요. 새 코드를 받아 주세요."),
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "잠시 뒤에 다시 시도해 주세요."),
+
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,
