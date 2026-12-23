@@ -84,6 +84,10 @@ public class TailoredAnalysisItem {
         if (!requirement.belongsTo(analysis.getPosting())) {
             throw new IllegalArgumentException("같은 공고의 요건만 분석 결과에 이을 수 있습니다.");
         }
+        // 분석에는 ETC 문서를 보내지 않는다. 이 두 칸은 DB 에 CHECK 가 없어 여기서 막는다.
+        if (evidenceDocType == DocType.ETC || suggestDocType == DocType.ETC) {
+            throw new IllegalArgumentException("분석 결과의 문서 종류는 ETC 일 수 없습니다.");
+        }
         this.analysis = analysis;
         this.requirement = requirement;
         this.requirementKind = requirement.getKind();

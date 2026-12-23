@@ -136,6 +136,25 @@ class TailoredAnalysisTest {
         assertThatThrownBy(() -> item(analysis, requirement)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    @DisplayName("근거 문서와 고칠 문서에 ETC 를 넣을 수 없고, 비워 둘 수는 있다")
+    void etcDocTypeIsRejected() {
+        TailoredAnalysis analysis = analysisRepository.save(done());
+        PostingRequirement requirement = PostingFixture.requirement(em, posting);
+
+        assertThatThrownBy(() -> item(analysis, requirement, DocType.ETC, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> item(analysis, requirement, null, DocType.ETC))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(item(analysis, requirement, null, null).getEvidenceDocType()).isNull();
+    }
+
+    private TailoredAnalysisItem item(
+            TailoredAnalysis analysis, PostingRequirement requirement, DocType evidence, DocType suggest) {
+        return new TailoredAnalysisItem(
+                analysis, requirement, AnalysisItemResult.NOT_FOUND, null, null, evidence, null, suggest);
+    }
+
     private TailoredAnalysis done() {
         return TailoredAnalysis.done(
                 userId, posting, null, BUNDLE_KEY, new BigDecimal("66.67"), AnalysisVerdict.ALMOST);
