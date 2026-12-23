@@ -4,16 +4,20 @@ ALTER TABLE skills
     ADD COLUMN grade_rank  INT         NULL COMMENT '묶음 안의 순서. 클수록 높은 급',
     ADD COLUMN max_score   INT         NULL COMMENT '점수를 받는 시험의 만점. 점수가 없으면 NULL',
     ADD CONSTRAINT ck_skills_grade CHECK ((grade_group IS NULL) = (grade_rank IS NULL)),
-    ADD CONSTRAINT ck_skills_grade_or_score CHECK (grade_group IS NULL OR max_score IS NULL);
+    ADD CONSTRAINT ck_skills_grade_or_score CHECK (grade_group IS NULL OR max_score IS NULL),
+    ADD CONSTRAINT ck_skills_max_score CHECK (max_score > 0);
 
 ALTER TABLE career_profile_skills
-    ADD COLUMN score INT NULL COMMENT '내 점수. skills.max_score가 있는 스킬만';
+    ADD COLUMN score INT NULL COMMENT '내 점수. skills.max_score가 있는 스킬만',
+    ADD CONSTRAINT ck_cp_skills_score CHECK (score >= 0);
 
 ALTER TABLE normalized_document_skills
-    ADD COLUMN score INT NULL COMMENT '문서에서 읽은 점수. skills.max_score가 있는 스킬만' AFTER skill_id;
+    ADD COLUMN score INT NULL COMMENT '문서에서 읽은 점수. skills.max_score가 있는 스킬만' AFTER skill_id,
+    ADD CONSTRAINT ck_nd_skills_score CHECK (score >= 0);
 
 ALTER TABLE posting_requirement_skills
-    ADD COLUMN min_score INT NULL COMMENT '요구 점수. NULL이면 점수를 따지지 않는다';
+    ADD COLUMN min_score INT NULL COMMENT '요구 점수. NULL이면 점수를 따지지 않는다',
+    ADD CONSTRAINT ck_pr_skills_min_score CHECK (min_score >= 0);
 
 -- 같은 뜻의 다른 이름. 'Excel' → '엑셀'
 CREATE TABLE skill_aliases (
