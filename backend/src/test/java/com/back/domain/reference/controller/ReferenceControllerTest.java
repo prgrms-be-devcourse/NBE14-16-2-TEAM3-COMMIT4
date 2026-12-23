@@ -102,6 +102,19 @@ class ReferenceControllerTest {
                 .andExpect(jsonPath("$.data[0].id").isNumber());
     }
 
+    @Test
+    @DisplayName("처음 값으로 지역 18개와 인재상 꼬리표 8개가 정해진 순서로 들어 있다")
+    void seedValues() throws Exception {
+        mockMvc.perform(get("/api/v1/regions"))
+                .andExpect(jsonPath("$.data[0:18].name")
+                        .value(contains(
+                                "서울", "부산", "대구", "인천", "전남광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "경북",
+                                "경남", "제주", "원격", "해외")));
+        mockMvc.perform(get("/api/v1/talent-tags"))
+                .andExpect(jsonPath("$.data[0:8].name")
+                        .value(contains("주도성", "협업", "성장", "문제 해결", "소통", "책임감", "도전", "꼼꼼함")));
+    }
+
     private void saveSkills(String... names) {
         for (String name : names) {
             em.persist(new Skill(name));
