@@ -20,14 +20,17 @@ import java.io.UncheckedIOException;
 import java.text.Normalizer;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 /** 문서와 새 버전 올리기, 버전 파일 받기. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DocumentService {
@@ -78,6 +81,9 @@ public class DocumentService {
      *
      * <p>오래 걸리는 글자 추출과 파일 저장은 DB 연결을 붙잡지 않게 트랜잭션 밖에서 한다. 실제 파일을 먼저 저장하고 DB 가 실패하면
      * 지운다. 순서가 반대면 DB 에는 있는데 파일이 없는 문서가 생길 수 있다.
+     *
+     * <p>커밋을 시작한 뒤에 난 오류는 DB 에 저장됐는지 알 수 없어서 파일을 남긴다. 스프링의 afterCompletion 은 쓰지 않는다. 커밋
+     * 응답이 끊겨도 롤백(STATUS_ROLLED_BACK)이라고 알려 주기 때문이다.
      */
     private <T> T storeFile(Long userId, MultipartFile file, Function<StoredFile, T> saveRows) {
         String fileName = checkFileName(file);
@@ -100,6 +106,7 @@ public class DocumentService {
             throw new UncheckedIOException("올린 파일을 읽지 못했습니다.", e);
         }
 
+        AtomicBoolean commitStarted = new AtomicBoolean();
         try {
             return transactionTemplate.execute(status -> {
                 // 잠금이 트랜잭션의 첫 조회여야 한다 (lockUser 설명 참고)
@@ -111,10 +118,21 @@ public class DocumentService {
                                 StoredFile.extracted(userId, storageKey, fileName, file.getSize(), mimeType, extracted))
                         .orElseGet(() ->
                                 StoredFile.extractFailed(userId, storageKey, fileName, file.getSize(), mimeType)));
-                return saveRows.apply(storedFile);
+                T response = saveRows.apply(storedFile);
+                // 남은 SQL 을 여기서 모두 보내야 제약 위반 같은 확실한 실패가 커밋 전에 드러난다
+                storedFileRepository.flush();
+                commitStarted.set(true);
+                return response;
             });
         } catch (RuntimeException | Error e) {
-            fileStorage.delete(storageKey);
+            if (commitStarted.get()) {
+                log.error(
+                        "커밋 결과를 알 수 없어 파일을 남깁니다. storageKey={}, 원인={}",
+                        storageKey,
+                        e.getClass().getName());
+            } else {
+                fileStorage.delete(storageKey);
+            }
             throw e;
         }
     }
