@@ -60,8 +60,8 @@ class TakedownServiceTest {
                 posting.getId());
     }
 
-    private int recommendations() {
-        return jdbc.queryForObject("select count(*) from recommendation_scores", Integer.class);
+    private int recommendations(JobPosting posting) {
+        return count("select count(*) from recommendation_scores where posting_id = ?", posting.getId());
     }
 
     @Test
@@ -84,7 +84,9 @@ class TakedownServiceTest {
         jobPostingRepository.flush();
 
         assertThat(result).isEqualTo(new TakedownService.Result(1, 1));
-        assertThat(jobPostingRepository.findAll())
+        assertThat(jobPostingRepository.findAll().stream()
+                        .filter(posting -> posting.getSourceUrl().startsWith("https://jobs.example/")
+                                || posting.getId().equals(kept.getId())))
                 .extracting(JobPosting::getTitle)
                 .containsExactlyInAnyOrder("회계 담당자", "총무", "내 공고");
         assertThat(kept.isTakenDown()).isTrue();
@@ -97,12 +99,12 @@ class TakedownServiceTest {
             assertThat(posting.getDeadline()).isNull();
             assertThat(posting.getRegion()).isNull();
         });
-        assertThat(recommendations()).isZero();
+        assertThat(recommendations(kept)).isZero();
         assertThat(takedownService.takeDown("시험상사", false)).isEqualTo(new TakedownService.Result(0, 1));
     }
 
-    private int count(String sql) {
-        return jdbc.queryForObject(sql, Integer.class);
+    private int count(String sql, Object... args) {
+        return jdbc.queryForObject(sql, Integer.class, args);
     }
 
     @Test
@@ -134,15 +136,27 @@ class TakedownServiceTest {
                 kept.getId(),
                 kept.getId());
 
+        Long requirementId = jdbc.queryForObject(
+                "select id from posting_requirements where posting_id = ?", Long.class, kept.getId());
+
         takedownService.takeDown("시험상사", false);
         jobPostingRepository.flush();
 
-        assertThat(count("select count(*) from posting_requirements")).isZero();
-        assertThat(count("select count(*) from posting_requirement_skills")).isZero();
-        assertThat(count("select count(*) from job_posting_skills")).isZero();
-        assertThat(count("select count(*) from applications")).isEqualTo(1);
-        assertThat(count("select count(*) from tailored_analyses")).isEqualTo(1);
-        assertThat(count("select count(*) from tailored_analysis_items where requirement_id is null"))
+        assertThat(count("select count(*) from posting_requirement_skills where requirement_id = ?", requirementId))
+                .isZero();
+        Long id = kept.getId();
+        assertThat(count("select count(*) from posting_requirements where posting_id = ?", id))
+                .isZero();
+        assertThat(count("select count(*) from job_posting_skills where posting_id = ?", id))
+                .isZero();
+        assertThat(count("select count(*) from applications where posting_id = ?", id))
+                .isEqualTo(1);
+        assertThat(count("select count(*) from tailored_analyses where posting_id = ?", id))
+                .isEqualTo(1);
+        assertThat(count(
+                        "select count(*) from tailored_analysis_items i join tailored_analyses a on a.id = i.analysis_id"
+                                + " where a.posting_id = ? and i.requirement_id is null",
+                        id))
                 .isEqualTo(1);
     }
 

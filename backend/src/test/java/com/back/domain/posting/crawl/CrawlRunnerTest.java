@@ -105,6 +105,13 @@ class CrawlRunnerTest {
         entityManager.clear();
     }
 
+    /** 가짜 사이트에서 모은 공고만. 다른 데이터가 있어도 확인이 흔들리지 않는다. */
+    private List<JobPosting> collected() {
+        return jobPostingRepository.findAll().stream()
+                .filter(posting -> posting.getSourceUrl().startsWith("https://jobs.example/"))
+                .toList();
+    }
+
     private double count(String result) {
         return registry.counter("crawl.postings", "collector", "fake-site", "result", result)
                 .count();
@@ -122,9 +129,7 @@ class CrawlRunnerTest {
 
         crawl();
 
-        assertThat(jobPostingRepository.findAll())
-                .extracting(JobPosting::getTitle)
-                .containsExactlyInAnyOrder("회계 담당자", "영업 관리");
+        assertThat(collected()).extracting(JobPosting::getTitle).containsExactlyInAnyOrder("회계 담당자", "영업 관리");
         JobPosting posting = jobPostingRepository
                 .findByOwnerUserIdIsNullAndSourceUrl("https://jobs.example/careers/1")
                 .orElseThrow();
@@ -154,9 +159,7 @@ class CrawlRunnerTest {
 
         crawl();
 
-        assertThat(jobPostingRepository.findAll())
-                .extracting(JobPosting::getTitle)
-                .containsExactlyInAnyOrder("재무 담당자", "영업 관리");
+        assertThat(collected()).extracting(JobPosting::getTitle).containsExactlyInAnyOrder("재무 담당자", "영업 관리");
         assertThat(count("updated")).isEqualTo(1);
         assertThat(count("duplicate")).isEqualTo(1);
     }
@@ -168,14 +171,15 @@ class CrawlRunnerTest {
         posting("/2", "다라물산", "영업 관리", "경력 우대", "");
         crawl();
         entityManager
-                .createQuery("update JobPosting p set p.minCareerYears = 3, p.maxCareerYears = 5")
+                .createQuery("update JobPosting p set p.minCareerYears = 3, p.maxCareerYears = 5"
+                        + " where p.sourceUrl like 'https://jobs.example/%'")
                 .executeUpdate();
         posting("/1", "가나상사", "재무 담당자", "경력 우대", "2027-01-31");
 
         crawl();
 
         assertThat(count("updated")).isEqualTo(1);
-        assertThat(jobPostingRepository.findAll()).allSatisfy(posting -> {
+        assertThat(collected()).allSatisfy(posting -> {
             assertThat(posting.getMinCareerYears()).isEqualTo(3);
             assertThat(posting.getMaxCareerYears()).isEqualTo(5);
         });
@@ -189,7 +193,7 @@ class CrawlRunnerTest {
 
         crawl();
 
-        assertThat(jobPostingRepository.findAll())
+        assertThat(collected())
                 .allSatisfy(posting -> assertThat(posting.getRegion()).isNotNull());
     }
 
@@ -201,7 +205,7 @@ class CrawlRunnerTest {
 
         crawl();
 
-        assertThat(jobPostingRepository.findAll()).hasSize(2);
+        assertThat(collected()).hasSize(2);
         assertThat(count("failed")).isEqualTo(2);
         assertThat(runs("fake-site", "success")).isEqualTo(1);
         assertThat(output)
@@ -260,9 +264,7 @@ class CrawlRunnerTest {
 
         crawl();
 
-        assertThat(jobPostingRepository.findAll())
-                .extracting(JobPosting::getTitle)
-                .containsExactly("영업 관리");
+        assertThat(collected()).extracting(JobPosting::getTitle).containsExactly("영업 관리");
         assertThat(count("skipped")).isEqualTo(1);
     }
 
