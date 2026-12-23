@@ -1,6 +1,17 @@
 package com.back.domain.document.repository;
 
 import com.back.domain.document.entity.DocumentVersion;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
-public interface DocumentVersionRepository extends JpaRepository<DocumentVersion, Long> {}
+public interface DocumentVersionRepository extends JpaRepository<DocumentVersion, Long> {
+
+    /** 내 버전의 파일 정보. 뽑은 글자(extracted_text)는 클 수 있어서 필요한 칸만 읽는다. */
+    @Query("""
+            select new com.back.domain.document.repository.StoredFileInfo(f.storageKey, f.originalName, f.mimeType)
+            from DocumentVersion v join v.storedFile f
+            where v.id = :versionId and v.document.userId = :userId
+            """)
+    Optional<StoredFileInfo> findFileInfo(Long versionId, Long userId);
+}
