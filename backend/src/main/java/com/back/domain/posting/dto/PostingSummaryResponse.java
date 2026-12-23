@@ -9,6 +9,7 @@ import com.back.domain.reference.entity.CompanySize;
 import com.back.domain.reference.entity.JobCategory;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /** 공고 요약 (API 명세의 PostingSummary). 추천은 아직 계산하지 않아 recommendation 은 항상 null 이다. */
 public record PostingSummaryResponse(
@@ -20,6 +21,7 @@ public record PostingSummaryResponse(
         Integer minCareerYears,
         Integer maxCareerYears,
         ReferenceResponse region,
+        List<ReferenceResponse> skills,
         LocalDate deadline,
         PostingStatus status,
         SourceType sourceType,
@@ -29,7 +31,7 @@ public record PostingSummaryResponse(
 
     private static final int NEW_DAYS = 3;
 
-    public static PostingSummaryResponse of(JobPosting posting, LocalDateTime now) {
+    public static PostingSummaryResponse of(JobPosting posting, List<ReferenceResponse> skills, LocalDateTime now) {
         return new PostingSummaryResponse(
                 posting.getId(),
                 CompanyResponse.from(posting.getCompany()),
@@ -39,6 +41,7 @@ public record PostingSummaryResponse(
                 posting.getMinCareerYears(),
                 posting.getMaxCareerYears(),
                 posting.getRegion() == null ? null : ReferenceResponse.from(posting.getRegion()),
+                skills,
                 posting.getDeadline(),
                 posting.getStatus(),
                 posting.getSourceType(),

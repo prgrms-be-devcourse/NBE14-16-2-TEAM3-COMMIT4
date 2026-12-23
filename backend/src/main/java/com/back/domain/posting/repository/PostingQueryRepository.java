@@ -2,12 +2,21 @@ package com.back.domain.posting.repository;
 
 import static com.back.domain.posting.entity.QCompany.company;
 import static com.back.domain.posting.entity.QJobPosting.jobPosting;
+import static com.back.domain.posting.entity.QJobPostingSkill.jobPostingSkill;
 import static com.back.domain.reference.entity.QRegion.region;
+import static com.back.domain.reference.entity.QSkill.skill;
 
+import com.back.domain.posting.dto.CareerRange;
 import com.back.domain.posting.dto.PostingCursor;
+import com.back.domain.posting.dto.PostingSearchRequest;
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.JobPostingSkill;
+import com.back.domain.posting.entity.PostingStatus;
+import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -19,26 +28,82 @@ public class PostingQueryRepository {
 
     private final JPAQueryFactory queryFactory;
 
-    public List<JobPosting> findPage(Long userId, String query, PostingCursor cursor, int limit) {
+    public List<JobPosting> findPage(
+            Long userId, PostingSearchRequest search, LocalDate today, PostingCursor cursor, int limit) {
         return queryFactory
                 .selectFrom(jobPosting)
                 .join(jobPosting.company, company)
                 .fetchJoin()
                 .leftJoin(jobPosting.region, region)
                 .fetchJoin()
-                .where(visibleTo(userId), matches(query), after(cursor))
+                .where(filters(userId, search, today), after(cursor))
                 .orderBy(jobPosting.deadline.asc().nullsLast(), jobPosting.id.asc())
                 .limit(limit)
                 .fetch();
     }
 
-    public long count(Long userId, String query) {
+    public long count(Long userId, PostingSearchRequest search, LocalDate today) {
         return queryFactory
                 .select(jobPosting.count())
                 .from(jobPosting)
                 .join(jobPosting.company, company)
-                .where(visibleTo(userId), matches(query))
+                .where(filters(userId, search, today))
                 .fetchOne();
+    }
+
+    /** 공고들에 붙은 기술. 공고 수와 상관없이 한 번에 읽는다. */
+    public List<JobPostingSkill> findSkills(List<JobPosting> postings) {
+        return queryFactory
+                .selectFrom(jobPostingSkill)
+                .join(jobPostingSkill.skill, skill)
+                .fetchJoin()
+                .where(jobPostingSkill.posting.in(postings))
+                .orderBy(skill.id.asc())
+                .fetch();
+    }
+
+    /** 같은 조건 안의 값은 '또는', 다른 조건끼리는 '그리고'다. */
+    private static BooleanBuilder filters(Long userId, PostingSearchRequest search, LocalDate today) {
+        return new BooleanBuilder()
+                .and(visibleTo(userId))
+                // 회사 요청으로 내린 공고
+                .and(jobPosting.sourceUrl.startsWith("removed:").not())
+                .and(search.hideClosed() ? stillOpen(today) : null)
+                .and(matches(search.query()))
+                .and(overlaps(search.careerRanges()))
+                .and(search.regionIds().isEmpty() ? null : jobPosting.region.id.in(search.regionIds()))
+                .and(search.jobCategories().isEmpty() ? null : jobPosting.jobCategory.in(search.jobCategories()))
+                .and(hasAnySkill(search.skillIds()));
+    }
+
+    private static BooleanExpression stillOpen(LocalDate today) {
+        return jobPosting
+                .status
+                .eq(PostingStatus.OPEN)
+                .and(jobPosting.deadline.isNull().or(jobPosting.deadline.goe(today)));
+    }
+
+    /** 공고의 연차 구간이 고른 구간과 겹치는지. 연차가 없는 공고는 항상 보인다. */
+    private static BooleanExpression overlaps(List<CareerRange> ranges) {
+        if (ranges.isEmpty()) {
+            return null;
+        }
+        BooleanExpression result = jobPosting.minCareerYears.isNull();
+        for (CareerRange range : ranges) {
+            BooleanExpression upTo = jobPosting.maxCareerYears.isNull().or(jobPosting.maxCareerYears.goe(range.min()));
+            result = result.or(range.max() == null ? upTo : upTo.and(jobPosting.minCareerYears.loe(range.max())));
+        }
+        return result;
+    }
+
+    private static BooleanExpression hasAnySkill(List<Long> skillIds) {
+        if (skillIds.isEmpty()) {
+            return null;
+        }
+        return JPAExpressions.selectOne()
+                .from(jobPostingSkill)
+                .where(jobPostingSkill.posting.eq(jobPosting), jobPostingSkill.skill.id.in(skillIds))
+                .exists();
     }
 
     /** 마감 빠른 순, 상시 채용은 뒤, 같으면 id 순에서 커서 다음에 오는 것. */

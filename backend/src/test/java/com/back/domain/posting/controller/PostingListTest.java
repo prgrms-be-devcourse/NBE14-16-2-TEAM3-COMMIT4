@@ -8,8 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.JobPostingSkill;
 import com.back.domain.posting.entity.PostingContent;
 import com.back.domain.reference.entity.CompanySize;
+import com.back.domain.reference.entity.JobCategory;
+import com.back.domain.reference.entity.Region;
+import com.back.domain.reference.entity.Skill;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
 import com.jayway.jsonpath.JsonPath;
@@ -26,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -123,6 +128,77 @@ class PostingListTest {
         }
     }
 
+    @Test
+    @DisplayName("경력 구간이 겹치면 보이고, 연차가 없는 공고는 어느 구간에서나 보인다")
+    void careerRanges() throws Exception {
+        JobPosting threeToFive = posting(content(null, null, 3, 5, null));
+        JobPosting threeOrMore = posting(content(null, null, 3, null, null));
+        JobPosting newcomer = posting(content(null, null, 0, 0, null));
+        JobPosting unknown = posting(content(null, null, null, null, null));
+
+        assertListed(filtered("careerRanges", "NEW"), newcomer, unknown);
+        assertListed(filtered("careerRanges", "Y1_3"), threeToFive, threeOrMore, unknown);
+        assertListed(filtered("careerRanges", "Y4_6"), threeToFive, threeOrMore, unknown);
+        assertListed(filtered("careerRanges", "Y7_PLUS"), threeOrMore, unknown);
+        assertListed(filtered("careerRanges", "NEW,Y7_PLUS"), threeOrMore, newcomer, unknown);
+        filtered("careerRanges", "Y9").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("같은 조건 안은 또는, 다른 조건끼리는 그리고로 지역, 기술, 직무를 거른다")
+    void regionSkillCategory() throws Exception {
+        Region seoul = persist(new Region("목록시험서울"));
+        Region busan = persist(new Region("목록시험부산"));
+        Skill excel = persist(new Skill("목록시험엑셀"));
+        Skill java = persist(new Skill("목록시험자바"));
+        JobPosting both = posting(content(null, JobCategory.BACKEND, null, null, seoul));
+        em.persist(new JobPostingSkill(both, excel));
+        em.persist(new JobPostingSkill(both, java));
+        JobPosting busanJava = posting(content(null, JobCategory.DATA, null, null, busan));
+        em.persist(new JobPostingSkill(busanJava, java));
+        JobPosting plain = posting(content(null, null, null, null, null));
+
+        assertListed(filtered("regionIds", seoul.getId() + "," + busan.getId()), both, busanJava);
+        assertListed(filtered("skillIds", excel.getId() + "," + java.getId()), both, busanJava);
+        assertListed(filtered("jobCategories", "BACKEND,DATA"), both, busanJava);
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("skillIds", java.getId().toString())
+                        .param("regionIds", busan.getId().toString())),
+                busanJava);
+        filtered("jobCategories", "NOPE").andExpect(status().isBadRequest());
+
+        filtered("regionIds", seoul.getId().toString())
+                .andExpect(jsonPath("$.data.items[0].region.name").value("목록시험서울"))
+                .andExpect(jsonPath("$.data.items[0].skills[*].name", contains("목록시험엑셀", "목록시험자바")))
+                .andExpect(jsonPath("$.data.totalCount").value(1));
+        assertThat(plain.getId()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("마감 공고는 처음에 숨기고, hideClosed=false 면 보인다. 오늘 마감은 아직 열려 있다")
+    void hideClosed() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        JobPosting past = crawled(today.minusDays(1));
+        JobPosting dueToday = crawled(today);
+        JobPosting closed = crawled(null);
+        JobPosting open = crawled(null);
+        em.flush();
+        jdbc.update("update job_postings set status = 'CLOSED' where id = ?", closed.getId());
+
+        assertListed(filtered("size", "50"), dueToday, open);
+        assertListed(filtered("hideClosed", "false"), past, dueToday, closed, open);
+    }
+
+    @Test
+    @DisplayName("회사 요청으로 내린 공고는 마감 공고를 보여 달라고 해도 목록에 없다")
+    void takenDownHidden() throws Exception {
+        JobPosting open = crawled(null);
+        em.persist(JobPosting.crawled(company, "removed:list-1", content(null)));
+
+        assertListed(filtered("hideClosed", "false"), open);
+    }
+
     private JobPosting crawled(LocalDate deadline) {
         JobPosting posting = JobPosting.crawled(company, url(), content(deadline));
         em.persist(posting);
@@ -135,11 +211,38 @@ class PostingListTest {
         return posting;
     }
 
+    private JobPosting posting(PostingContent content) {
+        return persist(JobPosting.crawled(company, url(), content));
+    }
+
+    private <T> T persist(T entity) {
+        em.persist(entity);
+        return entity;
+    }
+
+    private ResultActions filtered(String name, String value) throws Exception {
+        return mockMvc.perform(get(URL).param("query", COMPANY).param(name, value));
+    }
+
+    private static void assertListed(ResultActions result, JobPosting... postings) throws Exception {
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.data.items[*].id",
+                        contains(Stream.of(postings)
+                                .map(posting -> posting.getId().intValue())
+                                .toArray(Integer[]::new))));
+    }
+
     private String url() {
         return "https://example.com/jobs/list-" + sequence++;
     }
 
     private static PostingContent content(LocalDate deadline) {
-        return new PostingContent("회계 담당자", null, "경력", null, null, deadline, null, null, null);
+        return content(deadline, null, null, null, null);
+    }
+
+    private static PostingContent content(
+            LocalDate deadline, JobCategory jobCategory, Integer min, Integer max, Region region) {
+        return new PostingContent("회계 담당자", jobCategory, "경력", min, max, deadline, region, null, null);
     }
 }
