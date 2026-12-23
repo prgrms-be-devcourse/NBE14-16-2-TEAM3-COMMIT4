@@ -5,3 +5,7 @@ coverage
 node_modules
 pnpm-lock.yaml
 next-env.d.ts
+
+# 디자인 자료에서 받은 그대로 두는 파일 (새로 받았을 때 바뀐 곳만 보이게)
+src/styles/tokens.css
+src/styles/components.css

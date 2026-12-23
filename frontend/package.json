@@ -19,7 +19,6 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
     "@tanstack/eslint-plugin-query": "^5.108.9",
     "@types/node": "^26",
     "@types/react": "^19",
@@ -29,8 +28,6 @@
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-simple-import-sort": "^14.0.0",
     "prettier": "^3.10.3",
-    "prettier-plugin-tailwindcss": "^0.8.1",
-    "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },

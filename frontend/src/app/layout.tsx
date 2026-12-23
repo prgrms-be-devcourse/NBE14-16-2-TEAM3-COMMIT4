@@ -1,4 +1,6 @@
-import "./globals.css";
+// 순서가 중요하다: 값(tokens)을 먼저, 그 값을 쓰는 부품(components)을 다음에 불러온다.
+import "@/styles/tokens.css";
+import "@/styles/components.css";
 
 import type { Metadata } from "next";
 
@@ -13,11 +15,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className="h-full antialiased">
-      <body className="flex min-h-full flex-col">
+    <html lang="ko">
+      <body>
         <Providers>
-          <SiteHeader />
-          <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
+          <div className="app-shell">
+            <SiteHeader />
+            <main>{children}</main>
+          </div>
         </Providers>
       </body>
     </html>

@@ -1,6 +1,6 @@
 # frontend
 
-서류핏 화면 (Next.js App Router, TypeScript, Tailwind CSS, TanStack Query)
+서류핏 화면 (Next.js App Router, TypeScript, 공용 CSS + CSS Module, TanStack Query)
 
 ## 준비
 
@@ -31,8 +31,17 @@ pnpm dev                     # http://localhost:3000
 
 ## 폴더
 
-| 폴더              | 내용                                            |
-| ----------------- | ----------------------------------------------- |
-| `src/app/`        | 화면(라우트)과 공통 레이아웃                    |
-| `src/components/` | 여러 화면에서 쓰는 컴포넌트                     |
-| `src/lib/api/`    | 서버를 부르는 공통 함수(`apiFetch`)와 응답 타입 |
+| 폴더                | 내용                                                  |
+| ------------------- | ----------------------------------------------------- |
+| `src/app/`          | 화면(라우트)과 공통 레이아웃                          |
+| `src/components/`   | 여러 화면에서 쓰는 컴포넌트                           |
+| `src/lib/api/`      | 서버를 부르는 공통 함수(`apiFetch`)와 응답 타입       |
+| `src/styles/`       | 디자인 값(`tokens.css`)과 공용 부품(`components.css`) |
+| `src/assets/icons/` | 아이콘 SVG                                            |
+
+## 화면 꾸미기
+
+- 색, 글꼴, 간격은 `src/styles/tokens.css`의 변수로만 씁니다: `var(--color-text)`, `var(--space-3)`
+- 버튼, 카드 같은 부품은 `src/styles/components.css`의 클래스 이름을 그대로 적습니다: `className="btn primary"`
+- 그 화면에만 있는 배치(간격, 칸 나누기, 너비)는 화면 옆에 `화면이름.module.css`를 만들어 적습니다
+- 두 공용 파일과 아이콘은 디자인 자료에서 받은 그대로 둡니다. 직접 고치지 않고, 바꿀 것이 있으면 팀에 먼저 알립니다
