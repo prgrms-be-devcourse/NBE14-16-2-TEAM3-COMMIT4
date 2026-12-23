@@ -1,15 +1,19 @@
 package com.back.domain.auth.controller;
 
 import com.back.domain.auth.dto.AccessTokenResponse;
+import com.back.domain.auth.dto.EmailCodeRequest;
 import com.back.domain.auth.dto.LoginRequest;
 import com.back.domain.auth.dto.LoginResponse;
+import com.back.domain.auth.dto.SignupRequest;
 import com.back.domain.auth.service.AuthService;
 import com.back.domain.auth.service.AuthService.IssuedTokens;
 import com.back.domain.auth.service.AuthService.LoginResult;
+import com.back.domain.auth.service.SignupService;
 import com.back.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,14 +21,35 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 로그인, 토큰 다시 받기, 로그아웃 (명세 1-3, 1-4, 1-5). */
+/** 가입, 로그인, 토큰 다시 받기, 로그아웃 (명세 1-1 ~ 1-5). */
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
 public class AuthController {
 
     private final AuthService authService;
+    private final SignupService signupService;
     private final RefreshTokenCookie refreshTokenCookie;
+
+    /** 1-1. 공개. 가입 이메일로 6자리 코드를 보낸다. */
+    @PostMapping("/email-codes")
+    public ResponseEntity<Void> sendEmailCode(@Valid @RequestBody EmailCodeRequest request) {
+        signupService.sendEmailCode(request.email());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 1-2. 공개. 가입과 동시에 로그인한다. Refresh 토큰은 쿠키로 준다. */
+    @PostMapping("/signup")
+    public ResponseEntity<ApiResponse<LoginResponse>> signup(@Valid @RequestBody SignupRequest request) {
+        LoginResult result = signupService.signup(request);
+        // 막 가입한 회원은 커리어 정보가 없다.
+        LoginResponse body = LoginResponse.of(result.tokens().accessToken(), result.user(), false);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .header(
+                        HttpHeaders.SET_COOKIE,
+                        refreshTokenCookie.issue(result.tokens().refreshToken()).toString())
+                .body(ApiResponse.ok(body));
+    }
 
     /** 1-3. 공개. Refresh 토큰은 쿠키로 준다. */
     @PostMapping("/login")
