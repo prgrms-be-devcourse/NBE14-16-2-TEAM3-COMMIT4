@@ -11,6 +11,9 @@ spring:
       password: ${REDIS_PASSWORD:}
 
 app:
+  storage:
+    # 서버를 새로 배포해도 지워지지 않는 디스크의 폴더여야 한다.
+    path: ${FILE_STORAGE_PATH}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
 

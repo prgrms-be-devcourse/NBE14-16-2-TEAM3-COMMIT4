@@ -24,6 +24,7 @@ repositories {
 val querydslVersion = "7.8"
 val springdocVersion = "3.3.0"
 val jjwtVersion = "0.13.0"
+val tikaVersion = "4.3.0"
 
 dependencies {
     // 웹, DB, 보안
@@ -48,6 +49,16 @@ dependencies {
 
     // API 문서 (Swagger UI)
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:$springdocVersion")
+
+    // 올린 파일의 형식 검사와 글자 추출 (Apache Tika). 쓰는 형식의 모듈만 넣는다. OCR 모듈은 일부러 뺐다.
+    implementation("org.apache.tika:tika-core:$tikaVersion")
+    implementation("org.apache.tika:tika-parser-pdf-module:$tikaVersion")
+    implementation("org.apache.tika:tika-parser-microsoft-module:$tikaVersion")
+    implementation("org.apache.tika:tika-parser-html-module:$tikaVersion")
+    // HTML 의 글자 인코딩(UTF-8, EUC-KR 등)을 알아낸다
+    runtimeOnly("org.apache.tika:tika-encoding-detector-html:$tikaVersion")
+    runtimeOnly("org.apache.tika:tika-encoding-detector-mojibuster:$tikaVersion")
+    runtimeOnly("org.apache.tika:tika-ml-junkdetect:$tikaVersion")
 
     // Lombok
     compileOnly("org.projectlombok:lombok")
