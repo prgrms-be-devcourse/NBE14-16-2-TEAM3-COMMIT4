@@ -215,10 +215,18 @@ public class JobPosting {
             throw new IllegalStateException("내린 공고만 회사 이름을 가릴 수 있습니다.");
         }
         String name = company.getName().strip();
-        String hidden = Pattern.compile(Pattern.quote(name), Pattern.CASE_INSENSITIVE)
-                .matcher(title)
-                .replaceAll(anonymous.getName());
+        String hidden = replaceName(title, name, anonymous.getName());
+        String core = CompanyNames.withoutLegalForm(name);
+        if (!core.isEmpty()) {
+            hidden = replaceName(hidden, core, anonymous.getName());
+        }
         this.title = cutToTitleLength(hidden);
         this.company = anonymous;
+    }
+
+    private static String replaceName(String text, String name, String replacement) {
+        return Pattern.compile(Pattern.quote(name), Pattern.CASE_INSENSITIVE)
+                .matcher(text)
+                .replaceAll(replacement);
     }
 }

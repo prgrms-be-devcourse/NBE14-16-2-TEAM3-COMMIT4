@@ -11,13 +11,18 @@ import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.support.IntegrationTest;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 @IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
 @Transactional
 class TakedownServiceTest {
 
@@ -62,6 +67,43 @@ class TakedownServiceTest {
 
     private int recommendations(JobPosting posting) {
         return count("select count(*) from recommendation_scores where posting_id = ?", posting.getId());
+    }
+
+    @Test
+    @DisplayName("(주), ㈜, 주식회사와 빈칸만 다른 이름은 같은 회사로 보고 내린다")
+    void nameVariants() {
+        posting(company("(주)변형상사"), "v1", "회계");
+        posting(company("변형 상사 주식회사"), "v2", "영업");
+        posting(company("㈜변형상사"), "v3", "총무");
+        posting(company("변형상사랩"), "v4", "인사");
+
+        assertThat(takedownService.takeDown("변형상사", false)).isEqualTo(new TakedownService.Result(3, 0));
+    }
+
+    @Test
+    @DisplayName("표기가 다른 회사의 이름을 가릴 때 제목의 (주) 없는 이름도 가리고 회사 표에서 지운다")
+    void hidesNameVariant() {
+        JobPosting kept = posting(company("(주)변형상사"), "v1", "[변형상사] (주)변형상사 채용");
+        apply(user(), kept);
+
+        takedownService.takeDown("변형상사", true);
+        jobPostingRepository.flush();
+
+        assertThat(kept.getTitle()).isEqualTo("[비공개] 비공개 채용");
+        assertThat(companyRepository.findFirstByNameOrderById("(주)변형상사")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("내린 공고가 0건이면 회사 이름 없이 경고를 남긴다")
+    void warnsWhenNothingTakenDown(CapturedOutput output) {
+        new TakedownRunner(new CrawlProperties("", "", Map.of(), List.of("없는상사"), List.of()), takedownService)
+                .run(null);
+
+        assertThat(output)
+                .contains("WARN")
+                .contains("내린 공고 0건")
+                .contains("순번=1")
+                .doesNotContain("없는상사");
     }
 
     @Test

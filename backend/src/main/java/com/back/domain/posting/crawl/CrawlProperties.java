@@ -1,5 +1,6 @@
 package com.back.domain.posting.crawl;
 
+import com.back.domain.posting.entity.CompanyNames;
 import java.util.List;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -39,6 +40,6 @@ public record CrawlProperties(
     }
 
     private static boolean contains(List<String> names, String companyName) {
-        return names.stream().anyMatch(name -> name.strip().equalsIgnoreCase(companyName.strip()));
+        return names.stream().anyMatch(name -> CompanyNames.same(name, companyName));
     }
 }

@@ -260,7 +260,7 @@ class CrawlRunnerTest {
     @Test
     @DisplayName("내려 달라고 한 회사의 공고는 저장하지 않는다")
     void blockedCompany() {
-        posting("/1", "내려 달라고 한 회사", "회계 담당자", "신입", "");
+        posting("/1", "㈜내려달라고 한회사", "회계 담당자", "신입", "");
 
         crawl();
 

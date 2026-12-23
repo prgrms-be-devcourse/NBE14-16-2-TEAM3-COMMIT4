@@ -24,11 +24,11 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     /** 수집한 공고(주인 없음) 가운데 같은 주소의 것. */
     Optional<JobPosting> findByOwnerUserIdIsNullAndSourceUrl(String sourceUrl);
 
-    /** 그 회사의 수집 공고. 검사와 삭제 사이에 누가 담지 못하게 잠그고 읽는다. */
+    /** 그 회사들의 수집 공고. 검사와 삭제 사이에 누가 담지 못하게 잠그고 읽는다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from JobPosting p join fetch p.company c"
-            + " where p.sourceType = com.back.domain.posting.entity.SourceType.CRAWLED and c.name = :companyName")
-    List<JobPosting> findCrawledByCompanyNameForUpdate(String companyName);
+            + " where p.sourceType = com.back.domain.posting.entity.SourceType.CRAWLED and c.id in :companyIds")
+    List<JobPosting> findCrawledByCompanyIdsForUpdate(List<Long> companyIds);
 
     /** 담았거나 맞춤 분석을 한 사람이 있는지. applications 는 다른 담당의 테이블이라 읽기만 한다. */
     @Query(
