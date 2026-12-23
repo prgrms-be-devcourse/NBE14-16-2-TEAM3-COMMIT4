@@ -42,7 +42,10 @@ public enum ErrorCode {
             "UNSUPPORTED_FILE_TYPE",
             "지원하지 않는 파일 형식이에요. PDF, Word, HTML, PowerPoint 파일만 올릴 수 있어요."),
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일 하나는 30MB까지 올릴 수 있어요."),
-    STORAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "STORAGE_LIMIT_EXCEEDED", "저장 공간 200MB를 넘어서 파일을 올릴 수 없어요.");
+    STORAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "STORAGE_LIMIT_EXCEEDED", "저장 공간 200MB를 넘어서 파일을 올릴 수 없어요."),
+
+    // 지원 (API 명세 5-1)
+    ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요.");
 
     /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
     private static final Set<ErrorCode> COMMON = EnumSet.of(
