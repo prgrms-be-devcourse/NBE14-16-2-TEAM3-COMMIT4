@@ -115,6 +115,35 @@ class PostingSeederTest {
     }
 
     @Test
+    @DisplayName("요건이 0개로 정리된 공고에 처음 요건을 되살리지 않는다")
+    void keepsEmptyRequirements() {
+        seeder.seed();
+        Long postingId = jdbcTemplate.queryForObject("select id" + SEED + "and source_url like '%seed-06'", Long.class);
+        jdbcTemplate.update("delete from posting_requirements where posting_id = ?", postingId);
+
+        seeder.seed();
+
+        assertThat(count("select count(*) from posting_requirements where posting_id = " + postingId))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("이미 정해진 지역은 덮지 않는다")
+    void keepsExistingRegion() {
+        seeder.seed();
+        jdbcTemplate.update("insert ignore into regions (name) values ('부산')");
+        jdbcTemplate.update("update job_postings set region_id = (select id from regions where name = '부산')"
+                + " where source_url like '%seed-06'");
+
+        seeder.seed();
+        assertSeedExists("source_url like '%seed-06' and region_id = (select id from regions where name = '부산')");
+
+        insertReferenceNames();
+        seeder.seed();
+        assertSeedExists("source_url like '%seed-06' and region_id = (select id from regions where name = '부산')");
+    }
+
+    @Test
     @DisplayName("기술, 지역, 꼬리표 목록에는 아무것도 넣지 않는다")
     void doesNotTouchReferenceLists() {
         List<Integer> before = referenceCounts();

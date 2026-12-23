@@ -1,7 +1,7 @@
 -- 시험용 공고. local 프로필로 서버를 켤 때 PostingSeeder 가 실행한다. Flyway 마이그레이션이 아니다.
 --
 -- 회사와 글은 모두 지어낸 것이다. 실제 회사의 공고를 옮겨 적지 않는다.
--- 여러 번 실행해도 같은 결과가 되게 쓴다. 다시 실행하면 날짜와 상태만 오늘 기준으로 새로 맞춘다.
+-- 다시 실행해도 공고가 늘지 않는다. 이미 있는 공고는 날짜와 상태만 오늘 기준으로 새로 맞추고, 지역과 요건은 덮지 않는다.
 -- 기술, 지역, 꼬리표는 이름으로 찾아 있을 때만 잇는다. 목록에 새로 넣지 않는다. 나중에 목록이 생기면 다음 실행 때 이어진다.
 
 -- 1. 회사
@@ -26,6 +26,9 @@ WHERE NOT EXISTS (SELECT 1 FROM companies c WHERE c.name = v.name);
 -- collected_ago: 며칠 전에 처음 수집했는지
 -- removed_ago: 며칠 전에 원문이 내려갔는지. NULL 이면 그대로 있음
 -- 직무는 지금 목록에 맞는 값이 있을 때만 적는다. 모든 직군을 담는 목록이 정해지면 채운다.
+-- @last_posting_id: 이번 실행에서 새로 생긴 공고를 4번에서 가려내는 데 쓴다.
+SET @last_posting_id = (SELECT COALESCE(MAX(id), 0) FROM job_postings);
+
 INSERT INTO job_postings (company_id, source_type, title, job_category, experience, min_career_years, max_career_years,
                           deadline, region_id, source_url, description, content_hash, status, source_removed_at,
                           requirement_status, first_collected_at)
@@ -109,7 +112,7 @@ ON DUPLICATE KEY UPDATE
     first_collected_at = new.first_collected_at,
     status = new.status,
     source_removed_at = new.source_removed_at,
-    region_id = new.region_id;
+    region_id = COALESCE(job_postings.region_id, new.region_id);
 
 -- 3. 공고에 필요한 기술
 INSERT INTO job_posting_skills (posting_id, skill_id)
@@ -130,7 +133,7 @@ JOIN job_postings p ON p.source_url = CONCAT('https://example.com/jobs/seed-', L
 JOIN skills s ON s.name = v.skill
 WHERE NOT EXISTS (SELECT 1 FROM job_posting_skills x WHERE x.posting_id = p.id AND x.skill_id = s.id);
 
--- 4. 요건. 그 공고에 요건이 하나도 없을 때만 넣어, 나중에 다시 정리한 요건을 덮지 않는다.
+-- 4. 요건. 이번에 새로 생긴 공고에만 넣는다. 이미 있던 공고는 요건이 0개로 정리된 것일 수도 있어 건드리지 않는다.
 -- 요건이 없는 공고: 4, 9 (PENDING), 12, 19 (본문 없음), 15, 23 (FAILED), 8 (정리했지만 요건이 없음)
 INSERT INTO posting_requirements (posting_id, kind, content, match_mode, min_career_years, min_education, sort_order)
 SELECT p.id, v.kind, v.content, v.match_mode, v.min_years, v.min_education, v.sort_order
@@ -187,7 +190,7 @@ FROM (VALUES
     ROW(26, 0, 'PREFERRED', '여러 사람 앞에서 가르쳐 본 분', NULL, NULL, NULL)
 ) AS v (no, sort_order, kind, content, match_mode, min_years, min_education)
 JOIN job_postings p ON p.source_url = CONCAT('https://example.com/jobs/seed-', LPAD(v.no, 2, '0')) AND p.owner_user_id IS NULL
-WHERE NOT EXISTS (SELECT 1 FROM posting_requirements x WHERE x.posting_id = p.id);
+WHERE p.id > @last_posting_id;
 
 -- 5. 요건별 기술. 글이 그대로인 요건에만 잇는다.
 INSERT INTO posting_requirement_skills (requirement_id, skill_id)
