@@ -21,6 +21,8 @@ import com.back.global.exception.ErrorCode;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
 import com.back.support.ScriptedAiClient;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.validation.ValidationException;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotNull;
@@ -74,7 +76,9 @@ class AiCallServiceTest {
     private JdbcTemplate jdbcTemplate;
 
     private final ScriptedAiClient aiClient = new ScriptedAiClient();
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private Long userId;
+    private long lastLogId;
 
     record Answer(@NotNull String summary) {}
 
@@ -82,11 +86,12 @@ class AiCallServiceTest {
     void setUp() {
         userId = transactionTemplate.execute(status -> PostingFixture.insertUser(jdbcTemplate, "ai-call@example.com"));
         jdbcTemplate.update("update users set ai_consent_at = now() where id = ?", userId);
+        lastLogId = jdbcTemplate.queryForObject("select coalesce(max(id), 0) from ai_call_logs", Long.class);
     }
 
     @AfterEach
     void cleanUp() {
-        jdbcTemplate.update("delete from ai_call_logs");
+        jdbcTemplate.update("delete from ai_call_logs where id > ?", lastLogId);
         jdbcTemplate.update("delete from users where id = ?", userId);
     }
 
@@ -108,6 +113,46 @@ class AiCallServiceTest {
         assertThat(log.getInputTokens()).isEqualTo(ScriptedAiClient.INPUT_TOKENS);
         assertThat(log.getOutputTokens()).isEqualTo(ScriptedAiClient.OUTPUT_TOKENS);
         assertThat(log.getStartedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("성공과 실패를 숫자로 남기고 기록의 값과 맞는다")
+    void measures() {
+        aiClient.reply("{\"summary\": \"x\"}").fail(AiFailure.PROVIDER_ERROR);
+
+        service(NOW).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(1));
+        AiCallLog success = onlyLog();
+
+        assertThat(timer("success", success.getModel(), "none").count()).isEqualTo(1);
+        assertThat(tokens("input", "success"))
+                .isEqualTo(success.getInputTokens().doubleValue());
+        assertThat(tokens("output", "success"))
+                .isEqualTo(success.getOutputTokens().doubleValue());
+
+        assertThatThrownBy(() -> service(NOW).call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
+                .isInstanceOf(AiCallException.class);
+
+        assertThat(timer("failure", "none", "PROVIDER_ERROR").count()).isEqualTo(1);
+        assertThat(meterRegistry
+                        .find("ai.call.tokens.input")
+                        .tag("result", "failure")
+                        .counter())
+                .isNull();
+    }
+
+    private Timer timer(String result, String model, String reason) {
+        return meterRegistry
+                .get("ai.call.duration")
+                .tags("type", "ANALYSIS", "result", result, "model", model, "reason", reason)
+                .timer();
+    }
+
+    private double tokens(String direction, String result) {
+        return meterRegistry
+                .get("ai.call.tokens." + direction)
+                .tag("result", result)
+                .counter()
+                .count();
     }
 
     @Test
@@ -359,7 +404,9 @@ class AiCallServiceTest {
     }
 
     private AiCallLog onlyLog() {
-        List<AiCallLog> logs = aiCallLogRepository.findAll();
+        List<AiCallLog> logs = aiCallLogRepository.findAll().stream()
+                .filter(log -> log.getId() > lastLogId)
+                .toList();
         assertThat(logs).hasSize(1);
         return logs.getFirst();
     }
@@ -389,6 +436,7 @@ class AiCallServiceTest {
                 objectMapper,
                 validator,
                 properties,
-                clock);
+                clock,
+                meterRegistry);
     }
 }

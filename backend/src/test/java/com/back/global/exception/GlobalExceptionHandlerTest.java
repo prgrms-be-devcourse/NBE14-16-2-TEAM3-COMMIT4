@@ -117,8 +117,8 @@ class GlobalExceptionHandlerTest {
     void springConflict() throws Exception {
         mockMvc.perform(get("/test/spring-conflict"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
-                .andExpect(jsonPath("$.error.message").value(ErrorCode.INVALID_INPUT.getMessage()));
+                .andExpect(jsonPath("$.error.code").value("CONFLICT"))
+                .andExpect(jsonPath("$.error.message").value(ErrorCode.CONFLICT.getMessage()));
     }
 
     @Test

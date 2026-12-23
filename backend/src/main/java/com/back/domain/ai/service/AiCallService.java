@@ -9,8 +9,11 @@ import com.back.domain.ai.config.AiProperties;
 import com.back.domain.ai.entity.AiCall;
 import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.repository.AiCallLogRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tags;
 import jakarta.validation.Validator;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -49,6 +52,7 @@ public class AiCallService {
     private final Validator validator;
     private final AiProperties properties;
     private final Clock clock;
+    private final MeterRegistry meterRegistry;
 
     /**
      * AI 를 한 번 부른다. 트랜잭션 밖에서 불러야 한다. AI 를 기다리는 동안 DB 연결을 붙잡지 않기 위해서다.
@@ -123,16 +127,17 @@ public class AiCallService {
             AiReply reply,
             T answer,
             Function<? super T, AiSaved<R>> save) {
+        AiCall call = finished(request, reply.model(), startedAt);
         try {
-            return transaction.execute(status -> {
+            R value = transaction.execute(status -> {
                 AiSaved<R> saved = save.apply(answer);
-                aiCallLogRepository.save(AiCallLog.success(
-                        finished(request, reply.model(), startedAt),
-                        saved.counted(),
-                        reply.inputTokens(),
-                        reply.outputTokens()));
+                aiCallLogRepository.save(
+                        AiCallLog.success(call, saved.counted(), reply.inputTokens(), reply.outputTokens()));
                 return saved.value();
             });
+            // 저장이 끝난 뒤에 세어야 ai_call_logs 와 맞는다.
+            measure(call, "success", "none", reply.inputTokens(), reply.outputTokens());
+            return value;
         } catch (RuntimeException e) {
             log.warn("AI 결과를 저장하지 못함: {}", e.getClass().getName());
             throw failedAfterReply(AiFailure.SAVE_FAILED, reply);
@@ -141,14 +146,37 @@ public class AiCallService {
 
     /** 실패 기록까지 실패해도 원래 실패를 가리지 않는다. */
     private void recordFailure(AiCallRequest<?> request, LocalDateTime startedAt, AiCallException failure) {
+        AiCall call = finished(request, failure.getModel(), startedAt);
+        String reason = failure.getFailure().name();
         try {
-            transaction.executeWithoutResult(status -> aiCallLogRepository.save(AiCallLog.failed(
-                    finished(request, failure.getModel(), startedAt),
-                    failure.getFailure().name(),
-                    failure.getInputTokens(),
-                    failure.getOutputTokens())));
+            transaction.executeWithoutResult(status -> aiCallLogRepository.save(
+                    AiCallLog.failed(call, reason, failure.getInputTokens(), failure.getOutputTokens())));
+            measure(call, "failure", reason, failure.getInputTokens(), failure.getOutputTokens());
         } catch (RuntimeException e) {
             log.error("AI 실패 기록을 남기지 못함: {}", e.getClass().getName());
+        }
+    }
+
+    /**
+     * 그라파나에서 볼 숫자. {@code ai.call.duration} 하나로 호출 수, 실패 수, 걸린 시간을 보고 토큰은 따로 센다. 이름표에는 사용자,
+     * 문서, 공고를 가리키는 값을 넣지 않는다. 토큰 수를 모르면 세지 않는다.
+     */
+    private void measure(AiCall call, String result, String reason, Integer inputTokens, Integer outputTokens) {
+        Tags tags = Tags.of(
+                "type",
+                call.callType().name(),
+                "result",
+                result,
+                "model",
+                call.model() == null ? "none" : call.model(),
+                "reason",
+                reason);
+        meterRegistry.timer("ai.call.duration", tags).record(Duration.between(call.startedAt(), call.finishedAt()));
+        if (inputTokens != null) {
+            meterRegistry.counter("ai.call.tokens.input", tags).increment(inputTokens);
+        }
+        if (outputTokens != null) {
+            meterRegistry.counter("ai.call.tokens.output", tags).increment(outputTokens);
         }
     }
 
