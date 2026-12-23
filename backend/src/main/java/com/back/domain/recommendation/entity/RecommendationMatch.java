@@ -54,6 +54,9 @@ public class RecommendationMatch {
 
     public RecommendationMatch(
             RecommendationScore score, PostingRequirement requirement, boolean matched, DocType foundInDocType) {
+        if (!requirement.belongsTo(score.getPosting())) {
+            throw new IllegalArgumentException("같은 공고의 요건만 추천 점수에 이을 수 있습니다.");
+        }
         this.userId = score.getUserId();
         this.postingId = score.getPosting().getId();
         this.requirement = requirement;

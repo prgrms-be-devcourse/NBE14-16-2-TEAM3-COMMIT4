@@ -27,7 +27,11 @@ public final class PostingFixture {
     }
 
     public static JobPosting posting(EntityManager em) {
-        JobPosting posting = JobPosting.crawled(company(em), "https://example.com/jobs/1", content(3, null));
+        return posting(em, "https://example.com/jobs/1");
+    }
+
+    public static JobPosting posting(EntityManager em, String sourceUrl) {
+        JobPosting posting = JobPosting.crawled(company(em), sourceUrl, content(3, null));
         em.persist(posting);
         return posting;
     }

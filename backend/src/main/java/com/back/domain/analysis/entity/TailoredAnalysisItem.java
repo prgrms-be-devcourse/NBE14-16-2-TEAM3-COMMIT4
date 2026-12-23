@@ -81,6 +81,9 @@ public class TailoredAnalysisItem {
             DocType evidenceDocType,
             String suggestion,
             DocType suggestDocType) {
+        if (!requirement.belongsTo(analysis.getPosting())) {
+            throw new IllegalArgumentException("같은 공고의 요건만 분석 결과에 이을 수 있습니다.");
+        }
         this.analysis = analysis;
         this.requirement = requirement;
         this.requirementKind = requirement.getKind();

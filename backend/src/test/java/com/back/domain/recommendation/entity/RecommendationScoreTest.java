@@ -107,6 +107,17 @@ class RecommendationScoreTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    @DisplayName("다른 공고의 요건은 이을 수 없다")
+    void requirementOfOtherPostingIsRejected() {
+        RecommendationScore score = scoreRepository.save(score());
+        JobPosting other = PostingFixture.posting(em, "https://example.com/jobs/2");
+        PostingRequirement requirement = PostingFixture.requirement(em, other);
+
+        assertThatThrownBy(() -> new RecommendationMatch(score, requirement, true, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private RecommendationScore score() {
         return new RecommendationScore(
                 userId,

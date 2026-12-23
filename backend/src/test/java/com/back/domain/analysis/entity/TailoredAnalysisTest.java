@@ -1,6 +1,7 @@
 package com.back.domain.analysis.entity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.back.domain.analysis.repository.TailoredAnalysisDocumentRepository;
 import com.back.domain.analysis.repository.TailoredAnalysisItemRepository;
@@ -123,6 +124,16 @@ class TailoredAnalysisTest {
         assertThat(found.getRequirement()).isNull();
         assertThat(found.getRequirementKind()).isEqualTo(RequirementKind.REQUIRED);
         assertThat(found.getPostingQuote()).isEqualTo("재무제표 작성 경험");
+    }
+
+    @Test
+    @DisplayName("다른 공고의 요건은 이을 수 없다")
+    void requirementOfOtherPostingIsRejected() {
+        TailoredAnalysis analysis = analysisRepository.save(done());
+        JobPosting other = PostingFixture.posting(em, "https://example.com/jobs/2");
+        PostingRequirement requirement = PostingFixture.requirement(em, other);
+
+        assertThatThrownBy(() -> item(analysis, requirement)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private TailoredAnalysis done() {

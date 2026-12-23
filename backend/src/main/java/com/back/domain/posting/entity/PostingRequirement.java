@@ -86,4 +86,9 @@ public class PostingRequirement {
         this.minEducation = minEducation;
         this.sortOrder = sortOrder;
     }
+
+    /** 이 요건이 그 공고의 것인지. 저장된 공고끼리 id 로 비교한다. 다른 공고의 요건을 추천이나 분석 결과에 잇지 않으려고 쓴다. */
+    public boolean belongsTo(JobPosting other) {
+        return posting.getId() != null && posting.getId().equals(other.getId());
+    }
 }
