@@ -63,7 +63,7 @@ class HealthControllerTest {
     void unauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/anything"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.code").value("LOGIN_REQUIRED"));
+                .andExpect(jsonPath("$.success").doesNotExist())
+                .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
     }
 }

@@ -45,7 +45,7 @@ class JwtSecurityIntegrationTest {
     void noToken() throws Exception {
         mockMvc.perform(get("/api/v1/test/me"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("LOGIN_REQUIRED"));
+                .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
     }
 
     @Test
@@ -53,7 +53,7 @@ class JwtSecurityIntegrationTest {
     void invalidToken() throws Exception {
         mockMvc.perform(get("/api/v1/test/me").header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+                .andExpect(jsonPath("$.error.code").value("INVALID_TOKEN"));
     }
 
     @Test

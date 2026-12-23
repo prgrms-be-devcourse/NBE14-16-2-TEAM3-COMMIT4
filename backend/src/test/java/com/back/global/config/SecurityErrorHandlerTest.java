@@ -26,7 +26,7 @@ class SecurityErrorHandlerTest {
 
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(response.getContentType()).startsWith("application/json");
-        assertThat(response.getContentAsString()).contains("\"success\":false", "\"code\":\"LOGIN_REQUIRED\"");
+        assertThat(response.getContentAsString()).contains("{\"error\":{\"code\":\"LOGIN_REQUIRED\"");
     }
 
     @Test
@@ -39,7 +39,7 @@ class SecurityErrorHandlerTest {
         handler.commence(request, response, new InsufficientAuthenticationException("no"));
 
         assertThat(response.getStatus()).isEqualTo(401);
-        assertThat(response.getContentAsString()).contains("\"code\":\"TOKEN_EXPIRED\"");
+        assertThat(response.getContentAsString()).contains("{\"error\":{\"code\":\"TOKEN_EXPIRED\"");
     }
 
     @Test
@@ -51,6 +51,6 @@ class SecurityErrorHandlerTest {
 
         assertThat(response.getStatus()).isEqualTo(403);
         assertThat(response.getContentType()).startsWith("application/json");
-        assertThat(response.getContentAsString()).contains("\"success\":false", "\"code\":\"COMMON_403\"");
+        assertThat(response.getContentAsString()).contains("{\"error\":{\"code\":\"FORBIDDEN\"");
     }
 }

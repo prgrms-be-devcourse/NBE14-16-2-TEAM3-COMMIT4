@@ -1,16 +1,21 @@
-import type { ErrorResponse, FieldError } from "./types";
+import type { FieldError } from "./types";
 
 // 서버 주소. 빌드할 때 값이 박히므로 배포 환경마다 빌드 전에 넣는다.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
 const API_PREFIX = "/api/v1";
 
-/** 서버가 실패 응답을 주었거나, 응답 모양이 이상하거나, 서버에 닿지 못했을 때 던지는 에러. */
+/**
+ * 서버가 실패 응답을 주었거나, 응답 모양이 이상하거나, 서버에 닿지 못했을 때 던지는 에러.
+ *
+ * `code`로 분기하고 `message`는 화면에 그대로 띄워도 된다(API 명세 0-4).
+ */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly errors: FieldError[] = [],
+    readonly fieldErrors: FieldError[] = [],
+    readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -58,12 +63,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
 
   if (!response.ok) {
-    const error = isObject(body) ? (body as Partial<ErrorResponse>) : null;
+    // 실패 응답: { error: { code, message, details?, fieldErrors? } }
+    const error = isObject(body) && isObject(body.error) ? body.error : null;
     throw new ApiError(
       response.status,
       typeof error?.code === "string" ? error.code : "UNKNOWN_ERROR",
       typeof error?.message === "string" ? error.message : "요청을 처리하지 못했습니다.",
-      toFieldErrors(error?.errors),
+      toFieldErrors(error?.fieldErrors),
+      isObject(error?.details) ? error.details : {},
     );
   }
 

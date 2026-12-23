@@ -37,8 +37,21 @@ class GlobalExceptionHandlerTest {
     void businessException() throws Exception {
         mockMvc.perform(get("/test/not-found"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.code").value("COMMON_404"));
+                .andExpect(jsonPath("$.success").doesNotExist())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.error.message").value(ErrorCode.NOT_FOUND.getMessage()))
+                .andExpect(jsonPath("$.error.details").doesNotExist())
+                .andExpect(jsonPath("$.error.fieldErrors").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("BusinessException 에 details 를 넣으면 error.details 로 나간다")
+    void businessExceptionWithDetails() throws Exception {
+        mockMvc.perform(get("/test/details"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.error.details.applicationIds[0]").value(3))
+                .andExpect(jsonPath("$.error.details.applicationIds[1]").value(7));
     }
 
     @Test
@@ -48,8 +61,8 @@ class GlobalExceptionHandlerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("COMMON_400"))
-                .andExpect(jsonPath("$.errors[0].field").value("name"));
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("name"));
     }
 
     @Test
@@ -57,7 +70,7 @@ class GlobalExceptionHandlerTest {
     void unsupportedMediaType() throws Exception {
         mockMvc.perform(post("/test/validate").contentType(MediaType.TEXT_PLAIN).content("name"))
                 .andExpect(status().isUnsupportedMediaType())
-                .andExpect(jsonPath("$.code").value("COMMON_415"));
+                .andExpect(jsonPath("$.error.code").value("UNSUPPORTED_MEDIA_TYPE"));
     }
 
     @Test
@@ -65,7 +78,7 @@ class GlobalExceptionHandlerTest {
     void missingHeader() throws Exception {
         mockMvc.perform(get("/test/header"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("COMMON_400"));
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
     }
 
     @Test
@@ -74,7 +87,7 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(post("/test/not-found"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string(HttpHeaders.ALLOW, "GET"))
-                .andExpect(jsonPath("$.code").value("COMMON_405"));
+                .andExpect(jsonPath("$.error.code").value("METHOD_NOT_ALLOWED"));
     }
 
     @Test
@@ -82,8 +95,8 @@ class GlobalExceptionHandlerTest {
     void unexpected() throws Exception {
         mockMvc.perform(get("/test/boom"))
                 .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("COMMON_500"))
-                .andExpect(jsonPath("$.message").value(ErrorCode.INTERNAL_ERROR.getMessage()));
+                .andExpect(jsonPath("$.error.code").value("INTERNAL_ERROR"))
+                .andExpect(jsonPath("$.error.message").value(ErrorCode.INTERNAL_ERROR.getMessage()));
     }
 
     @RestController
@@ -92,6 +105,12 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/test/not-found")
         void notFound() {
             throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+
+        @GetMapping("/test/details")
+        void details() {
+            throw new BusinessException(
+                    ErrorCode.NOT_FOUND, java.util.Map.of("applicationIds", java.util.List.of(3, 7)));
         }
 
         @PostMapping("/test/validate")

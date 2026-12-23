@@ -46,14 +46,40 @@ describe("apiFetch", () => {
   });
 
   it("실패 응답은 서버의 코드와 메시지를 담은 ApiError 로 던진다", async () => {
-    mockFetch(json({ success: false, code: "COMMON_401", message: "로그인이 필요합니다." }, 401));
+    mockFetch(json({ error: { code: "LOGIN_REQUIRED", message: "로그인이 필요해요." } }, 401));
 
     const error = await apiFetch("/me").catch((e: unknown) => e);
     expect(error).toMatchObject({
       status: 401,
-      code: "COMMON_401",
-      message: "로그인이 필요합니다.",
+      code: "LOGIN_REQUIRED",
+      message: "로그인이 필요해요.",
+      fieldErrors: [],
+      details: {},
     });
+  });
+
+  it("실패 응답의 details 를 ApiError 에 담는다", async () => {
+    mockFetch(
+      json(
+        {
+          error: {
+            code: "DOCUMENT_ATTACHED",
+            message: "지원에 붙인 버전은 지울 수 없어요.",
+            details: { applicationIds: [3, 7] },
+          },
+        },
+        409,
+      ),
+    );
+
+    const error = await apiFetch("/a").catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "DOCUMENT_ATTACHED", details: { applicationIds: [3, 7] } });
+  });
+
+  it("실패 응답이 공통 모양이 아니면 UNKNOWN_ERROR 로 던진다", async () => {
+    mockFetch(json({ code: "OLD_SHAPE", message: "예전 모양" }, 500));
+
+    await expectApiError(apiFetch("/a"), 500, "UNKNOWN_ERROR");
   });
 
   it("200 인데 본문이 HTML 이면 INVALID_RESPONSE 로 던진다", async () => {
@@ -111,20 +137,29 @@ describe("apiFetch", () => {
     await expect(apiFetch("/health", { signal: controller.signal })).rejects.toBe(abortError);
   });
 
-  it("실패 응답의 errors 에서 모양이 맞는 항목만 남긴다", async () => {
+  it("실패 응답의 fieldErrors 에서 모양이 맞는 항목만 남긴다", async () => {
     mockFetch(
       json(
         {
-          success: false,
-          code: "COMMON_400",
-          message: "입력값이 올바르지 않습니다.",
-          errors: [null, 3, { field: "name", reason: "비어 있음" }, { field: 1, reason: "x" }],
+          error: {
+            code: "VALIDATION_FAILED",
+            message: "입력값을 확인해 주세요.",
+            fieldErrors: [
+              null,
+              3,
+              { field: "name", reason: "비어 있음" },
+              { field: 1, reason: "x" },
+            ],
+          },
         },
         400,
       ),
     );
 
     const error = await apiFetch("/a").catch((e: unknown) => e);
-    expect(error).toMatchObject({ errors: [{ field: "name", reason: "비어 있음" }] });
+    expect(error).toMatchObject({
+      code: "VALIDATION_FAILED",
+      fieldErrors: [{ field: "name", reason: "비어 있음" }],
+    });
   });
 });
