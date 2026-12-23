@@ -1,6 +1,15 @@
 package com.back.domain.posting.repository;
 
 import com.back.domain.posting.entity.JobPosting;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
-public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {}
+public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
+
+    @Query("""
+            select p from JobPosting p join fetch p.company
+            where p.id = :postingId and (p.ownerUserId is null or p.ownerUserId = :userId)
+            """)
+    Optional<JobPosting> findVisibleWithCompany(Long postingId, Long userId);
+}
