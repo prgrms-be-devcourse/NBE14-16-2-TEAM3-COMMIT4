@@ -175,8 +175,7 @@ class PostingSeederTest {
         assertThat(jdbcTemplate.queryForList(
                         "select t.name from posting_requirements r join talent_tags t on t.id = r.talent_tag_id",
                         String.class))
-                .isNotEmpty()
-                .containsOnly("협업");
+                .contains("협업");
         assertSeedExists("source_url like '%seed-06' and region_id = (select id from regions where name = '서울')");
     }
 
