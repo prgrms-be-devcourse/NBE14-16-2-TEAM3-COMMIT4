@@ -1,6 +1,7 @@
 package com.back.domain.posting.entity;
 
 import com.back.domain.reference.entity.Skill;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
@@ -29,6 +30,10 @@ public class PostingRequirementSkill {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "skill_id", nullable = false)
     private Skill skill;
+
+    /** 요구 점수. null 이면 점수를 따지지 않는다. */
+    @Column(name = "min_score")
+    private Integer minScore;
 
     public PostingRequirementSkill(PostingRequirement requirement, Skill skill) {
         this.requirement = requirement;
