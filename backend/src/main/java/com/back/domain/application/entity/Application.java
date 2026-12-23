@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
@@ -25,6 +26,8 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 @Getter
 @Entity
+// 바뀐 칸만 UPDATE 한다. 전체를 쓰면 알림 변경이 그사이 바뀐 status 를 옛 값으로 되돌린다.
+@DynamicUpdate
 @Table(
         name = "applications",
         uniqueConstraints =
@@ -64,5 +67,9 @@ public class Application {
         this.posting = posting;
         this.status = ApplicationStatus.PREPARING;
         this.deadlineAlertOn = true;
+    }
+
+    public void changeDeadlineAlert(boolean on) {
+        this.deadlineAlertOn = on;
     }
 }
