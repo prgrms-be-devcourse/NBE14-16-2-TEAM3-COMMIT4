@@ -28,7 +28,15 @@ public enum ErrorCode {
     // 토큰 없이 부른 401 은 LOGIN_REQUIRED 다. 예전의 UNAUTHORIZED(COMMON_401)는 이것으로 합쳤다.
     LOGIN_REQUIRED(HttpStatus.UNAUTHORIZED, "LOGIN_REQUIRED", "로그인이 필요해요."),
     TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "TOKEN_EXPIRED", "로그인이 만료됐어요. 다시 로그인해 주세요."),
-    INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "로그인 정보가 올바르지 않아요. 다시 로그인해 주세요.");
+    INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "로그인 정보가 올바르지 않아요. 다시 로그인해 주세요."),
+
+    // 파일 (API 명세 0-7). fromStatus() 가 상태 코드가 같은 첫 값을 고르므로 공통 코드보다 뒤에 둔다.
+    UNSUPPORTED_FILE_TYPE(
+            HttpStatus.BAD_REQUEST,
+            "UNSUPPORTED_FILE_TYPE",
+            "지원하지 않는 파일 형식이에요. PDF, Word, HTML, PowerPoint 파일만 올릴 수 있어요."),
+    FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일 하나는 30MB까지 올릴 수 있어요."),
+    STORAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "STORAGE_LIMIT_EXCEEDED", "저장 공간 200MB를 넘어서 파일을 올릴 수 없어요.");
 
     private final HttpStatus status;
     private final String code;

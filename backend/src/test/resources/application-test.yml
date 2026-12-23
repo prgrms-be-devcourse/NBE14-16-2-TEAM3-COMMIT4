@@ -1,5 +1,7 @@
 # 테스트 실행용. DB 와 Redis 주소는 Testcontainers 가 넣는다 (com.back.support.TestcontainersConfiguration).
 app:
+  storage:
+    path: build/test-files
   cors:
     allowed-origins: http://localhost:3000
   jwt:
