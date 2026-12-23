@@ -32,6 +32,11 @@ public class SecurityConfig {
         "/swagger-ui.html",
         "/swagger-ui/**",
         "/v3/api-docs/**",
+        // 로그인, 토큰 다시 받기, 로그아웃 (명세 1-3, 1-4, 1-5).
+        // 로그아웃은 쿠키만 보고 지운다. Access 토큰이 만료된 뒤에도 로그아웃되어야 하기 때문이다.
+        "/api/v1/auth/login",
+        "/api/v1/auth/token/refresh",
+        "/api/v1/auth/logout",
         // 개발용 토큰 받기. 컨트롤러가 local 프로필에만 있어서 다른 환경에서는 404 다.
         "/api/v1/dev/token"
     };
