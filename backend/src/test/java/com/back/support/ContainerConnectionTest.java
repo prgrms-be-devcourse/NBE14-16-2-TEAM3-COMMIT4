@@ -2,6 +2,8 @@ package com.back.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +33,15 @@ class ContainerConnectionTest {
         String timeZone = jdbcTemplate.queryForObject("select @@session.time_zone", String.class);
 
         assertThat(timeZone).isEqualTo("+09:00");
+    }
+
+    @Test
+    @DisplayName("Java 가 DB 에 넣는 현재 시각은 DB 의 현재 시각과 같다")
+    void javaTimeMatchesDatabaseTime() {
+        Long minutesApart = jdbcTemplate.queryForObject(
+                "select timestampdiff(minute, ?, now(6))", Long.class, LocalDateTime.now(ZoneId.systemDefault()));
+
+        assertThat(minutesApart).isZero();
     }
 
     @Test
