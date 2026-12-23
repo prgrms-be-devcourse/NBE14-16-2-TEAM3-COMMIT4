@@ -75,14 +75,17 @@ public class PostingSaver {
     }
 
     private PostingContent content(CollectedPosting collected, String title) {
-        String experience = cut(strip(collected.experience()), MAX_EXPERIENCE);
+        String fullExperience = strip(collected.experience());
+        CareerYears career = CareerYears.parse(fullExperience);
+        String experience = cut(fullExperience, MAX_EXPERIENCE);
         String regionName = strip(collected.regionName());
         Region region = regionName == null
                 ? null
                 : regionRepository.findByName(regionName).orElse(null);
         String hash = hash(title, experience, collected.deadline(), region == null ? null : region.getId());
-        // 직무와 연차 구간은 정해지기 전이라 비우고, 본문은 저장하지 않는다.
-        return new PostingContent(title, null, experience, null, null, collected.deadline(), region, null, hash);
+        // 직무는 정해지기 전이라 비우고, 본문은 저장하지 않는다.
+        return new PostingContent(
+                title, null, experience, career.min(), career.max(), collected.deadline(), region, null, hash);
     }
 
     /**

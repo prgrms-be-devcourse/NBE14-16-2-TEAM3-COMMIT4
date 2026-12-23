@@ -21,7 +21,7 @@ import org.springframework.util.unit.DataSize;
 class JdkPageFetcherTest {
 
     private final JdkPageFetcher fetcher = new JdkPageFetcher(new CrawlProperties(
-            "", "", Duration.ZERO, Duration.ofSeconds(1), DataSize.ofBytes(10), 1, Map.of(), List.of()));
+            "", "", Duration.ZERO, Duration.ofSeconds(1), DataSize.ofBytes(10), 1, Map.of(), List.of(), List.of()));
     private HttpServer server;
 
     @BeforeEach

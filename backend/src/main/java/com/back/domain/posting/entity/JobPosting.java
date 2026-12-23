@@ -16,6 +16,8 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Objects;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -146,7 +148,8 @@ public class JobPosting {
     }
 
     /**
-     * 다시 수집한 사실 값으로 고친다. 직무, 연차 구간, 본문, 요건 정리 상태는 수집이 채우지 않으므로 그대로 둔다.
+     * 다시 수집한 사실 값으로 고친다. 직무, 본문, 요건 정리 상태는 수집이 채우지 않으므로 그대로 둔다. 연차 구간은 수집이 읽었거나
+     * 경력 원문이 바뀌었을 때만 고친다.
      *
      * <p>사용자가 가져온 공고는 수집으로 고치지 않는다.
      */
@@ -154,10 +157,56 @@ public class JobPosting {
         if (sourceType != SourceType.CRAWLED) {
             throw new IllegalStateException("수집한 공고만 다시 수집할 수 있습니다.");
         }
+        if (content.minCareerYears() != null || !Objects.equals(experience, content.experience())) {
+            this.minCareerYears = content.minCareerYears();
+            this.maxCareerYears = content.maxCareerYears();
+        }
         this.title = content.title();
         this.experience = content.experience();
         this.deadline = content.deadline();
         this.region = content.region();
         this.contentHash = content.contentHash();
+    }
+
+    // 내린 공고의 원문 링크 자리에 넣는 값. 칸을 늘리지 않고 마감 공고와 가려내며, 주소 유일 키 때문에 id 를 붙인다.
+    private static final String TAKEN_DOWN_PREFIX = "removed:";
+
+    /**
+     * 회사 요청으로 내린다. 회사 이름과 제목만 남기고 지역, 경력, 마감일, 링크를 지운다. 이미 담거나 분석한 사람에게만 보여야 하며 목록,
+     * 검색, 추천에서는 {@link #isTakenDown()} 인 공고를 뺀다.
+     *
+     * <p>사용자가 가져온 공고는 대상이 아니다.
+     */
+    public void takeDown() {
+        if (sourceType != SourceType.CRAWLED) {
+            throw new IllegalStateException("수집한 공고만 내릴 수 있습니다.");
+        }
+        this.jobCategory = null;
+        this.experience = null;
+        this.minCareerYears = null;
+        this.maxCareerYears = null;
+        this.deadline = null;
+        this.region = null;
+        this.description = null;
+        this.contentHash = null;
+        this.sourceUrl = TAKEN_DOWN_PREFIX + id;
+        this.status = PostingStatus.CLOSED;
+    }
+
+    /** 회사 요청으로 내린 공고인지. 내린 공고는 원문 링크가 없으므로 {@code getSourceUrl()} 값을 화면에 주지 않는다. */
+    public boolean isTakenDown() {
+        return sourceUrl.startsWith(TAKEN_DOWN_PREFIX);
+    }
+
+    /** 회사가 이름까지 지워 달라고 했을 때 회사를 바꿔 끼우고, 제목에 든 이름도 가린다. */
+    public void hideCompanyName(Company anonymous) {
+        if (!isTakenDown()) {
+            throw new IllegalStateException("내린 공고만 회사 이름을 가릴 수 있습니다.");
+        }
+        String name = company.getName().strip();
+        this.title = Pattern.compile(Pattern.quote(name), Pattern.CASE_INSENSITIVE)
+                .matcher(title)
+                .replaceAll(anonymous.getName());
+        this.company = anonymous;
     }
 }

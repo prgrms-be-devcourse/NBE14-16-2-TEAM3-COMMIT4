@@ -1,18 +1,44 @@
 package com.back.domain.posting.repository;
 
 import com.back.domain.posting.entity.JobPosting;
+import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
 
+    // 회사 요청으로 내린 공고(JobPosting.takeDown)는 이미 담거나 분석한 사람에게만 보인다.
     @Query("""
             select p from JobPosting p join fetch p.company
             where p.id = :postingId and (p.ownerUserId is null or p.ownerUserId = :userId)
+                and (p.sourceUrl not like 'removed:%'
+                    or exists (select 1 from Application a where a.posting = p and a.userId = :userId)
+                    or exists (select 1 from TailoredAnalysis t where t.posting = p and t.userId = :userId))
             """)
     Optional<JobPosting> findVisibleWithCompany(Long postingId, Long userId);
 
     /** 수집한 공고(주인 없음) 가운데 같은 주소의 것. */
     Optional<JobPosting> findByOwnerUserIdIsNullAndSourceUrl(String sourceUrl);
+
+    /** 그 회사의 수집 공고. 검사와 삭제 사이에 누가 담지 못하게 잠그고 읽는다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from JobPosting p join fetch p.company c"
+            + " where p.sourceType = com.back.domain.posting.entity.SourceType.CRAWLED and c.name = :companyName")
+    List<JobPosting> findCrawledByCompanyNameForUpdate(String companyName);
+
+    /** 담았거나 맞춤 분석을 한 사람이 있는지. applications 는 다른 담당의 테이블이라 읽기만 한다. */
+    @Query(
+            value = "select exists(select 1 from applications where posting_id = :postingId)"
+                    + " or exists(select 1 from tailored_analyses where posting_id = :postingId)",
+            nativeQuery = true)
+    long countKeptByUsers(Long postingId);
+
+    @Modifying
+    @Query(value = "delete from recommendation_scores where posting_id = :postingId", nativeQuery = true)
+    void deleteRecommendations(Long postingId);
 }

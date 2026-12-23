@@ -65,8 +65,8 @@ public class CrawlSession {
     }
 
     /**
-     * robots.txt 를 읽지 못하면 모으지 않는다. 파일이 없는 곳(404)도 오너 결정이 나올 때까지 같게 본다. 같은 호스트 안에서
-     * 넘기는 것만 따라간다.
+     * 파일이 없는 곳(404)은 막지 않은 것으로 본다. 그 밖에 robots.txt 를 읽지 못하면 모으지 않는다. 같은 호스트 안에서 넘기는 것만
+     * 따라간다.
      */
     private BaseRobotRules readRobots(URI uri) {
         URI current = uri;
@@ -77,6 +77,9 @@ public class CrawlSession {
                     && !page.contentType().toLowerCase(Locale.ROOT).contains("text/html")) {
                 return new SimpleRobotRulesParser()
                         .parseContent(current.toString(), page.body(), page.contentType(), List.of(ROBOT_NAME));
+            }
+            if (page.status() == 404) {
+                return new SimpleRobotRules(SimpleRobotRules.RobotRulesMode.ALLOW_ALL);
             }
             if (page.status() == 429 || page.status() == 403) {
                 throw failure(current, page.status());

@@ -75,9 +75,20 @@ class CrawlSessionTest {
     }
 
     @Test
-    @DisplayName("robots.txt 가 없거나(404) 오류이거나 HTML 이면 모으지 않는다")
+    @DisplayName("robots.txt 가 없으면(404) 막지 않은 것으로 보고 모은다")
+    void missingRobots() {
+        site.status("https://jobs.example/robots.txt", 404);
+        site.html(LIST.toString(), "<p>ok</p>");
+
+        session().get(LIST);
+
+        assertThat(site.requested).contains(LIST.toString());
+    }
+
+    @Test
+    @DisplayName("robots.txt 가 오류이거나 HTML 이면 모으지 않는다")
     void unreadableRobots() {
-        for (int status : new int[] {404, 500}) {
+        for (int status : new int[] {410, 500, 503}) {
             site.status("https://jobs.example/robots.txt", status);
             assertReason(LIST, Reason.ROBOTS);
         }

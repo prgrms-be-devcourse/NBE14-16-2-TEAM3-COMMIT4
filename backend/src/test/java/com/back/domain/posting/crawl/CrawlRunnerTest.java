@@ -93,6 +93,7 @@ class CrawlRunnerTest {
                         new CrawlProperties.Collector(enabled),
                         "broken",
                         new CrawlProperties.Collector(true)),
+                List.of(),
                 List.of());
         return new CrawlRunner(
                 List.of(collectors),
@@ -120,7 +121,7 @@ class CrawlRunnerTest {
     }
 
     @Test
-    @DisplayName("사실 값과 링크만 저장한다. 본문, 직무, 연차 구간은 비어 있고 본문은 로그에도 없다")
+    @DisplayName("사실 값과 링크만 저장한다. 본문과 직무는 비어 있고 본문은 로그에도 없다")
     void savesFactsOnly(CapturedOutput output) {
         regionRepository.save(new Region("시험지역"));
 
@@ -135,7 +136,7 @@ class CrawlRunnerTest {
         assertThat(posting.getSourceType()).isEqualTo(SourceType.CRAWLED);
         assertThat(posting.getCompany().getName()).isEqualTo("가나상사");
         assertThat(posting.getExperience()).isEqualTo("경력 3년 이상");
-        assertThat(posting.getMinCareerYears()).isNull();
+        assertThat(posting.getMinCareerYears()).isEqualTo(3);
         assertThat(posting.getMaxCareerYears()).isNull();
         assertThat(posting.getDeadline()).isEqualTo(LocalDate.of(2027, 1, 31));
         assertThat(posting.getRegion().getName()).isEqualTo("시험지역");
@@ -166,13 +167,15 @@ class CrawlRunnerTest {
     }
 
     @Test
-    @DisplayName("다시 수집해도 이미 채워진 연차 구간은 지우지 않는다")
+    @DisplayName("원문이 그대로이고 수집이 읽지 못하면 이미 채워진 연차 구간은 지우지 않는다")
     void keepsCareerYears() {
+        posting("/1", "가나상사", "회계 담당자", "경력 우대", "2027-01-31");
+        posting("/2", "다라물산", "영업 관리", "경력 우대", "");
         crawl();
         entityManager
                 .createQuery("update JobPosting p set p.minCareerYears = 3, p.maxCareerYears = 5")
                 .executeUpdate();
-        posting("/1", "가나상사", "재무 담당자", "경력 3년 이상", "2027-01-31");
+        posting("/1", "가나상사", "재무 담당자", "경력 우대", "2027-01-31");
 
         crawl();
 
