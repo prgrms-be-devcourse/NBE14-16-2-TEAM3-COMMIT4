@@ -233,6 +233,28 @@ class SignupIntegrationTest {
                 .andExpect(jsonPath("$.error.fieldErrors[0].field").value("nickname"));
     }
 
+    @Test
+    @DisplayName("64자 안이어도 72바이트가 넘는 비밀번호는 500 이 아니라 400")
+    void passwordOverBcryptBytes() throws Exception {
+        String code = sendCode(email);
+        String longKorean = "Aa1!" + "가".repeat(30); // 34자, 94바이트
+
+        mockMvc.perform(signup(email, code, "지원", longKorean, longKorean, true, true, false))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("password"));
+    }
+
+    @Test
+    @DisplayName("72바이트 안의 한글 비밀번호로는 가입된다")
+    void koreanPasswordWithinBytes() throws Exception {
+        String code = sendCode(email);
+        String korean = "Aa1!" + "가".repeat(22); // 70바이트
+
+        mockMvc.perform(signup(email, code, "지원", korean, korean, true, true, false))
+                .andExpect(status().isCreated());
+    }
+
     private String sendCode(String target) throws Exception {
         mockMvc.perform(sendCodeRequest(target)).andExpect(status().isNoContent());
         String code = emailSender.lastCode(target.toLowerCase(Locale.ROOT));

@@ -26,6 +26,7 @@ public record SignupRequest(
 
         @NotBlank(message = "비밀번호를 입력해 주세요.")
         @Size(max = PASSWORD_MAX_LENGTH, message = "비밀번호는 64자까지 쓸 수 있어요.")
+        @MaxUtf8Bytes(value = PASSWORD_MAX_BYTES, message = "비밀번호가 너무 길어요. 한글은 24자까지 쓸 수 있어요.")
         @Pattern(regexp = PASSWORD_RULE, message = "비밀번호는 8자 이상이고 대문자, 소문자, 숫자, 특수문자가 모두 들어가야 해요.")
         String password,
 
@@ -35,8 +36,11 @@ public record SignupRequest(
     /** 8자 이상, 대문자·소문자·숫자·특수문자(영문, 숫자, 공백이 아닌 글자)가 모두 들어감. */
     public static final String PASSWORD_RULE = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,}$";
 
-    /** bcrypt 는 72바이트까지만 보므로 그보다 짧게 막는다. */
+    /** 비밀번호 글자 수 한도. */
     public static final int PASSWORD_MAX_LENGTH = 64;
+
+    /** bcrypt 가 해시할 수 있는 최대 바이트. 넘으면 해시할 때 예외가 나므로 요청에서 먼저 막는다. */
+    public static final int PASSWORD_MAX_BYTES = 72;
 
     /**
      * 약관 동의.
