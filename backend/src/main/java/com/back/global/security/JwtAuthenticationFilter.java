@@ -12,6 +12,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -35,6 +37,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtProvider jwtProvider;
+    private final SecurityContextRepository securityContextRepository = new RequestAttributeSecurityContextRepository();
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -43,7 +46,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (token != null) {
             try {
                 long userId = jwtProvider.parseAccessToken(token);
-                authenticate(new LoginUser(userId));
+                authenticate(new LoginUser(userId), request, response);
             } catch (BusinessException e) {
                 SecurityContextHolder.clearContext();
                 request.setAttribute(AUTH_ERROR_ATTRIBUTE, e.getErrorCode());
@@ -61,11 +64,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return token.isEmpty() ? null : token;
     }
 
-    private static void authenticate(LoginUser loginUser) {
+    private void authenticate(LoginUser loginUser, HttpServletRequest request, HttpServletResponse response) {
         UsernamePasswordAuthenticationToken authentication =
                 UsernamePasswordAuthenticationToken.authenticated(loginUser, null, List.of());
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
+        // 비동기 응답(CompletableFuture, SseEmitter 등)은 보안 필터를 한 번 더 지나는데, 이 필터는 그때 다시 돌지 않는다.
+        // 요청에 로그인 정보를 남겨 두면 그때 Spring Security 가 이것을 읽어 같은 사용자로 본다.
+        securityContextRepository.saveContext(context, request, response);
     }
 }

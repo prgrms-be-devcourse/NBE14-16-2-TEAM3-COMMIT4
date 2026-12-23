@@ -1,5 +1,6 @@
 package com.back.global.response;
 
+import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
@@ -31,7 +32,7 @@ public record ErrorResponse(Body error) {
     }
 
     public static ErrorResponse of(ErrorCode errorCode, String message, Map<String, ?> details) {
-        return new ErrorResponse(new Body(errorCode.getCode(), message, Map.copyOf(details), List.of()));
+        return new ErrorResponse(new Body(errorCode.getCode(), message, BusinessException.copyOf(details), List.of()));
     }
 
     /**

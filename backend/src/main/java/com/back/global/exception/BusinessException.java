@@ -1,5 +1,7 @@
 package com.back.global.exception;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.Getter;
 
@@ -28,6 +30,14 @@ public class BusinessException extends RuntimeException {
     public BusinessException(ErrorCode errorCode, String message, Map<String, ?> details) {
         super(message);
         this.errorCode = errorCode;
-        this.details = Map.copyOf(details);
+        this.details = copyOf(details);
+    }
+
+    /**
+     * 바꿀 수 없는 복사본. {@code Map.copyOf}는 null 값이 있으면 예외를 내서 원래 응답이 500으로 바뀌므로 쓰지 않는다. null 값은 그대로
+     * 나간다.
+     */
+    public static Map<String, ?> copyOf(Map<String, ?> details) {
+        return details == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(details));
     }
 }

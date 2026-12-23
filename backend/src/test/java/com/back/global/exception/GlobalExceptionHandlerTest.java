@@ -55,6 +55,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("details 에 null 값이 있어도 원래 상태(500 이 아님)로 응답하고 null 도 그대로 나간다")
+    void businessExceptionWithNullDetail() throws Exception {
+        mockMvc.perform(get("/test/null-detail"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.error.details.provider").value("KAKAO"))
+                .andExpect(jsonPath("$.error.details", org.hamcrest.Matchers.hasKey("reason")))
+                .andExpect(jsonPath("$.error.details.reason").isEmpty());
+    }
+
+    @Test
     @DisplayName("입력값 검증에 실패하면 400 과 실패한 필드 목록을 돌려준다")
     void validation() throws Exception {
         mockMvc.perform(post("/test/validate")
@@ -111,6 +122,14 @@ class GlobalExceptionHandlerTest {
         void details() {
             throw new BusinessException(
                     ErrorCode.NOT_FOUND, java.util.Map.of("applicationIds", java.util.List.of(3, 7)));
+        }
+
+        @GetMapping("/test/null-detail")
+        void nullDetail() {
+            java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
+            details.put("provider", "KAKAO");
+            details.put("reason", null);
+            throw new BusinessException(ErrorCode.NOT_FOUND, details);
         }
 
         @PostMapping("/test/validate")
