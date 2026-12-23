@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.back.domain.analysis.repository.TailoredAnalysisRepository;
+import com.back.domain.application.service.ApplicationCreator;
 import com.back.domain.application.service.ApplicationService;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.global.exception.BusinessException;
@@ -43,7 +44,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 트랜잭션 경계(지연 로딩, 동시 담기, 롤백)를 확인해야 해서 @Transactional 을 붙이지 않고, 테스트마다 직접 지운다. */
 @IntegrationTest
 @AutoConfigureMockMvc
 class ApplicationSaveCommitTest {
@@ -53,6 +53,9 @@ class ApplicationSaveCommitTest {
 
     @Autowired
     private ApplicationService applicationService;
+
+    @Autowired
+    private ApplicationCreator applicationCreator;
 
     @MockitoSpyBean
     private TailoredAnalysisRepository analysisRepository;
@@ -78,7 +81,6 @@ class ApplicationSaveCommitTest {
 
     @AfterEach
     void tearDown() {
-        // 지원과 이력은 함께 지워진다 (CASCADE)
         jdbc.update("delete from users where id = ?", userId);
         jdbc.update("delete from job_postings where id = ?", posting.getId());
         jdbc.update("delete from companies where id = ?", posting.getCompany().getId());
@@ -159,6 +161,17 @@ class ApplicationSaveCommitTest {
         assertThat(results).containsExactlyInAnyOrderElementsOf(expected);
         assertThat(applications()).isEqualTo(1);
         assertThat(historyStatuses()).containsExactly("PREPARING");
+    }
+
+    @Test
+    @DisplayName("이미 있던 지원도 트랜잭션 밖에서 공고와 회사를 읽을 수 있다")
+    void existingApplicationHasPosting() {
+        applicationCreator.create(userId, posting);
+
+        ApplicationCreator.Result existing = applicationCreator.create(userId, posting);
+
+        assertThat(existing.created()).isFalse();
+        assertThat(existing.application().getPosting().getCompany().getName()).isEqualTo("테스트회사");
     }
 
     @Test

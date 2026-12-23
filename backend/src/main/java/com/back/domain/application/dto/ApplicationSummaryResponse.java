@@ -9,7 +9,6 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 
-/** 지원 하나의 요약. */
 public record ApplicationSummaryResponse(
         Long id,
         ApplicationStatus status,
@@ -18,15 +17,13 @@ public record ApplicationSummaryResponse(
         boolean deadlineAlertOn,
         OffsetDateTime createdAt) {
 
-    /** 방금 만든 지원의 응답. 아직 붙인 문서가 없다. 공고와 회사는 미리 읽어 둬야 한다. */
-    public static ApplicationSummaryResponse from(Application application) {
+    public static ApplicationSummaryResponse ofNew(Application application) {
         return new ApplicationSummaryResponse(
                 application.getId(),
                 application.getStatus(),
                 Posting.from(application.getPosting()),
                 new Documents(null, null, null),
                 application.isDeadlineAlertOn(),
-                // 서버의 기본 시간대는 한국 시간이다 (BackendApplication)
                 application.getCreatedAt().atZone(ZoneId.systemDefault()).toOffsetDateTime());
     }
 
@@ -44,7 +41,6 @@ public record ApplicationSummaryResponse(
         }
     }
 
-    /** 종류마다 한 칸. 비어 있어도 세 칸 모두 null 로 나간다. */
     public record Documents(
             @JsonProperty("RESUME") AttachedDocument resume,
             @JsonProperty("PORTFOLIO") AttachedDocument portfolio,

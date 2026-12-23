@@ -29,7 +29,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 공고 담기의 규칙. 커밋해야 확인할 수 있는 것은 ApplicationSaveCommitTest 에 있다. */
 @IntegrationTest
 @AutoConfigureMockMvc
 @Transactional
@@ -206,7 +205,6 @@ class ApplicationControllerTest {
                 ownerId);
     }
 
-    /** 토큰 검사를 건너뛰고 로그인한 것으로 한다. */
     private static RequestPostProcessor login(Long userId) {
         return authentication(new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()));
     }

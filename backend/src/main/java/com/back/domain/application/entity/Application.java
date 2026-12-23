@@ -13,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -22,10 +23,14 @@ import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-/** 사용자가 담은 공고 하나의 지원. 한 사용자는 한 공고에 지원 하나다. */
 @Getter
 @Entity
-@Table(name = "applications")
+@Table(
+        name = "applications",
+        uniqueConstraints =
+                @UniqueConstraint(
+                        name = "uk_applications_user_posting",
+                        columnNames = {"user_id", "posting_id"}))
 @EntityListeners(AuditingEntityListener.class)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Application {
@@ -34,7 +39,6 @@ public class Application {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    // users 는 다른 담당의 테이블이라 엔티티 대신 id 값만 들고 있는다.
     @Column(name = "user_id", nullable = false)
     private Long userId;
 
@@ -47,11 +51,9 @@ public class Application {
     @Column(name = "status", nullable = false, length = 15)
     private ApplicationStatus status;
 
-    /** 공고별 마감 알림 종. */
     @Column(name = "deadline_alert_on", nullable = false)
     private boolean deadlineAlertOn;
 
-    /** 담은 시각. */
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

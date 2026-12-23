@@ -21,7 +21,6 @@ import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-/** 지원의 진행 단계 줄 하나. 일정과 제출본이 이 줄에 달린다. */
 @Getter
 @Entity
 @Table(name = "application_status_histories")
