@@ -24,6 +24,10 @@ app:
   cors:
     # 쉼표로 나눠 여러 개를 넣을 수 있다. 예: http://localhost:3000,https://example.com
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  jwt:
+    # 토큰 서명 키. 32바이트(영문 32자) 이상. 배포 환경은 환경변수 JWT_SECRET 으로만 넣는다.
+    secret: ${JWT_SECRET}
+    access-token-ttl: 30m
 
 springdoc:
   swagger-ui:

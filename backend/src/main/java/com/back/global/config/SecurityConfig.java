@@ -1,5 +1,7 @@
 package com.back.global.config;
 
+import com.back.global.security.JwtAuthenticationFilter;
+import com.back.global.security.JwtProvider;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -9,25 +11,34 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
- * 보안 기본 설정. 로그인은 아직 없으므로 확인용 주소와 API 문서만 열고 나머지는 막아 둔다.
+ * 보안 기본 설정. 확인용 주소, API 문서, 개발용 토큰 주소만 열고 나머지는 로그인을 요구한다.
  *
- * <p>로그인 방식이 정해지면 이 파일에서 인증 필터를 더한다.
+ * <p>로그인 검사는 {@link JwtAuthenticationFilter}가 한다. 토큰이 없거나 잘못되면 {@link SecurityErrorHandler}가 401
+ * (LOGIN_REQUIRED, TOKEN_EXPIRED, INVALID_TOKEN)으로 응답한다. 토큰 없이 부를 수 있는 API(명세의 '공개')는 PUBLIC_PATHS 에
+ * 더한다.
  */
 @Configuration
 @RequiredArgsConstructor
 public class SecurityConfig {
 
     private static final String[] PUBLIC_PATHS = {
-        "/api/v1/health", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**"
+        "/api/v1/health",
+        "/swagger-ui.html",
+        "/swagger-ui/**",
+        "/v3/api-docs/**",
+        // 개발용 토큰 받기. 컨트롤러가 local 프로필에만 있어서 다른 환경에서는 404 다.
+        "/api/v1/dev/token"
     };
 
     private final CorsProperties corsProperties;
     private final SecurityErrorHandler securityErrorHandler;
+    private final JwtProvider jwtProvider;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -41,7 +52,8 @@ public class SecurityConfig {
                         .anyRequest()
                         .authenticated())
                 .exceptionHandling(handler -> handler.authenticationEntryPoint(securityErrorHandler)
-                        .accessDeniedHandler(securityErrorHandler));
+                        .accessDeniedHandler(securityErrorHandler))
+                .addFilterBefore(new JwtAuthenticationFilter(jwtProvider), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 

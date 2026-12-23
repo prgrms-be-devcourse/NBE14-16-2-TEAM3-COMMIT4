@@ -23,6 +23,7 @@ repositories {
 
 val querydslVersion = "7.8"
 val springdocVersion = "3.3.0"
+val jjwtVersion = "0.13.0"
 
 dependencies {
     // 웹, DB, 보안
@@ -34,6 +35,11 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.flywaydb:flyway-mysql")
     runtimeOnly("com.mysql:mysql-connector-j")
+
+    // 로그인 토큰 (JWT)
+    implementation("io.jsonwebtoken:jjwt-api:$jjwtVersion")
+    runtimeOnly("io.jsonwebtoken:jjwt-impl:$jjwtVersion")
+    runtimeOnly("io.jsonwebtoken:jjwt-jackson:$jjwtVersion")
 
     // QueryDSL (OpenFeign 판)
     implementation("io.github.openfeign.querydsl:querydsl-jpa:$querydslVersion")

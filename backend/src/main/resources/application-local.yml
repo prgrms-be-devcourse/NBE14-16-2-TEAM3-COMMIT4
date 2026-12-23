@@ -15,3 +15,8 @@ spring:
       port: ${REDIS_PORT:6379}
   jpa:
     show-sql: true
+
+app:
+  jwt:
+    # 내 컴퓨터 전용 기본값. 비밀이 아니다. .env 에 JWT_SECRET 을 넣으면 그 값을 쓴다.
+    secret: ${JWT_SECRET:local-only-jwt-secret-not-for-production-use}

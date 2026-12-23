@@ -64,6 +64,6 @@ class HealthControllerTest {
         mockMvc.perform(get("/api/v1/anything"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.code").value("COMMON_401"));
+                .andExpect(jsonPath("$.code").value("LOGIN_REQUIRED"));
     }
 }
