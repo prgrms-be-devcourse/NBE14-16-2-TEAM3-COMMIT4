@@ -59,6 +59,21 @@ jobs:
           fi
           echo "PR 제목 OK: $TITLE"
 
+      - name: 브랜치와 PR 제목의 이슈 키 일치 검사
+        if: github.head_ref != 'develop'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          # Jira Sync 가 브랜치와 제목 중 어느 키로도 같은 이슈를 움직이도록 둘이 같아야 한다
+          [[ "$HEAD" =~ ^(feat|fix|hotfix)/(CM4-[0-9]+)- ]] && branch_key="${BASH_REMATCH[2]}"
+          [[ "$TITLE" =~ \((CM4-[0-9]+)\)$ ]] && title_key="${BASH_REMATCH[1]}"
+          if [[ "${branch_key:-}" != "${title_key:-}" ]]; then
+            echo "::error::브랜치의 이슈 키(${branch_key:-없음})와 PR 제목의 이슈 키(${title_key:-없음})가 다릅니다."
+            exit 1
+          fi
+          echo "이슈 키 일치: $branch_key"
+
   commits:
     name: 커밋 메시지
     runs-on: ubuntu-latest

@@ -26,6 +26,14 @@ class ContainerConnectionTest {
     }
 
     @Test
+    @DisplayName("DB 연결의 세션 시간대는 한국 시간(+09:00)이다")
+    void sessionTimeZone() {
+        String timeZone = jdbcTemplate.queryForObject("select @@session.time_zone", String.class);
+
+        assertThat(timeZone).isEqualTo("+09:00");
+    }
+
+    @Test
     @DisplayName("Redis 에 값을 쓰고 읽을 수 있다")
     void redis() {
         redisTemplate.opsForValue().set("connection-test", "ok");
