@@ -17,24 +17,22 @@ export function HealthStatus() {
 
   // 인터넷이 끊기면 TanStack Query가 요청을 멈춰 둔다(isPending과 isPaused가 함께 참).
   if (isPaused) {
-    return <StatusBadge color="bg-red-500" label="연결 안 됨 (오프라인)" />;
+    return <StatusBadge tone="tone-danger" label="연결 안 됨 (오프라인)" />;
   }
   if (isPending) {
-    return <StatusBadge color="bg-zinc-400" label="확인 중" />;
+    return <StatusBadge tone="tone-neutral" label="확인 중" />;
   }
   if (isError || data?.status !== "UP") {
-    return <StatusBadge color="bg-red-500" label="연결 안 됨" />;
+    return <StatusBadge tone="tone-danger" label="연결 안 됨" />;
   }
-  return <StatusBadge color="bg-green-500" label="연결됨" />;
+  return <StatusBadge tone="tone-success" label="연결됨" />;
 }
 
-function StatusBadge({ color, label }: { color: string; label: string }) {
+type Tone = "tone-neutral" | "tone-success" | "tone-danger";
+
+function StatusBadge({ tone, label }: { tone: Tone; label: string }) {
   return (
-    <span
-      role="status"
-      className="inline-flex items-center gap-2 rounded-full border border-zinc-200 px-3 py-1"
-    >
-      <span aria-hidden className={`size-2.5 rounded-full ${color}`} />
+    <span role="status" className={`status ${tone}`}>
       서버 {label}
     </span>
   );
