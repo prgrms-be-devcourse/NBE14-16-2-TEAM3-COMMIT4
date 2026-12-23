@@ -1,0 +1,125 @@
+package com.back.domain.auth.service;
+
+import com.back.domain.auth.config.RefreshTokenProperties;
+import com.back.domain.auth.repository.RefreshTokenRepository;
+import com.back.domain.user.entity.User;
+import com.back.domain.user.repository.UserRepository;
+import com.back.global.exception.BusinessException;
+import com.back.global.exception.ErrorCode;
+import com.back.global.security.JwtProvider;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Locale;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 로그인, 토큰 다시 받기, 로그아웃 (명세 1-3, 1-4, 1-5).
+ *
+ * <p>Access 토큰은 JWT, Refresh 토큰은 아무 뜻 없는 무작위 문자열이다. Refresh 토큰은 Redis 에 두고, 쓰면 새것으로 바꾼다.
+ */
+@Service
+@Transactional(readOnly = true)
+public class AuthService {
+
+    private static final int REFRESH_TOKEN_BYTES = 32;
+
+    /** 쓴 Refresh 토큰을 더 받아 주는 시간. 탭들이 거의 같은 때 다시 받는 경우만 덮을 만큼 짧게 둔다. */
+    public static final Duration REFRESH_REUSE_GRACE = Duration.ofSeconds(10);
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtProvider jwtProvider;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final RefreshTokenProperties refreshTokenProperties;
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    /** 없는 이메일일 때도 비밀번호 검사에 드는 시간을 똑같이 쓰려고 미리 만들어 둔 해시. */
+    private final String dummyPasswordHash;
+
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtProvider jwtProvider,
+            RefreshTokenRepository refreshTokenRepository,
+            RefreshTokenProperties refreshTokenProperties) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtProvider = jwtProvider;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.refreshTokenProperties = refreshTokenProperties;
+        this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
+    }
+
+    /**
+     * 이메일과 비밀번호로 로그인한다.
+     *
+     * @throws BusinessException 이메일이나 비밀번호가 틀리면 {@link ErrorCode#INVALID_CREDENTIALS}, 소셜로 가입한 계정이면 {@link
+     *     ErrorCode#SOCIAL_ACCOUNT}
+     */
+    public LoginResult login(String email, String password) {
+        User user = userRepository.findByEmail(normalizeEmail(email)).orElse(null);
+        if (user == null) {
+            // 어느 쪽이 틀렸는지 응답 시간으로도 알 수 없게 같은 검사를 한 번 한다.
+            passwordEncoder.matches(password, dummyPasswordHash);
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        if (!user.hasPassword()) {
+            throw new BusinessException(ErrorCode.SOCIAL_ACCOUNT);
+        }
+        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        return new LoginResult(issueTokens(user.getId()), user);
+    }
+
+    /**
+     * Refresh 토큰으로 새 Access 토큰과 새 Refresh 토큰을 준다. 쓴 Refresh 토큰은 {@link #REFRESH_REUSE_GRACE} 뒤에 무효가 된다.
+     *
+     * <p>바로 지우지 않는 것은 탭 여러 개가 같은 쿠키로 동시에 다시 받을 때, 늦은 탭이 로그아웃되지 않게 하려는 것이다.
+     *
+     * @throws BusinessException 토큰이 없거나, 만료됐거나, 이미 썼거나, 회원이 없으면 {@link ErrorCode#INVALID_REFRESH_TOKEN}
+     */
+    public IssuedTokens refresh(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        long userId = refreshTokenRepository
+                .consumeWithGrace(refreshToken, REFRESH_REUSE_GRACE)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+        if (!userRepository.existsById(userId)) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        return issueTokens(userId);
+    }
+
+    /** 이 기기의 Refresh 토큰을 지운다. 토큰이 없거나 이미 무효여도 성공으로 본다. */
+    public void logout(String refreshToken) {
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            refreshTokenRepository.consume(refreshToken);
+        }
+    }
+
+    private IssuedTokens issueTokens(long userId) {
+        String refreshToken = newRefreshToken();
+        refreshTokenRepository.save(refreshToken, userId, refreshTokenProperties.ttl());
+        return new IssuedTokens(jwtProvider.createAccessToken(userId), refreshToken);
+    }
+
+    private String newRefreshToken() {
+        byte[] bytes = new byte[REFRESH_TOKEN_BYTES];
+        secureRandom.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /** 이메일은 앞뒤 공백을 빼고 소문자로 비교한다. 가입(CM4-22)도 같은 모양으로 저장해야 한다. */
+    public static String normalizeEmail(String email) {
+        return email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    public record IssuedTokens(String accessToken, String refreshToken) {}
+
+    public record LoginResult(IssuedTokens tokens, User user) {}
+}
