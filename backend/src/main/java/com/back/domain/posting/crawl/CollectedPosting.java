@@ -1,0 +1,16 @@
+package com.back.domain.posting.crawl;
+
+import java.time.LocalDate;
+
+/**
+ * 수집기가 읽어 온 사실 값.
+ *
+ * <p>본문, 요구 기술, 담당자 정보를 담는 칸은 일부러 두지 않았다. 이용약관이 없는 회사는 사실과 링크만 모으기 때문이다.
+ *
+ * @param regionName 지역 이름. 지역 표에 있는 이름일 때만 저장된다
+ * @param experience 경력 조건 원문
+ * @param deadline 마감일. 상시 채용이면 null
+ * @param sourceUrl 원문 링크
+ */
+public record CollectedPosting(
+        String companyName, String title, String regionName, String experience, LocalDate deadline, String sourceUrl) {}
