@@ -1,0 +1,15 @@
+.info {
+  min-width: 0;
+}
+
+.side {
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+/* 좁은 화면에서는 기술이 아랫줄로 가므로, 없으면 줄을 만들지 않는다. */
+@media (max-width: 1080px) {
+  .tags:empty {
+    display: none;
+  }
+}
