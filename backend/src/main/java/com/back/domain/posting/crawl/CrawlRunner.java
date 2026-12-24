@@ -169,7 +169,7 @@ public class CrawlRunner implements ApplicationRunner {
     private void closeMissing(PostingCollector collector, Set<String> seen) {
         String key = collector.key();
         try {
-            metrics.removed(key, closer.closeMissing(collector.urlPrefix(), seen));
+            metrics.removed(key, closer.closeMissing(prefixOf(collector), seen));
         } catch (RuntimeException e) {
             log.warn("사라진 공고 마감 실패 collector={} error={}", key, e.getClass().getName());
             metrics.removalSkipped(key, SkipReason.ERROR);
@@ -178,15 +178,18 @@ public class CrawlRunner implements ApplicationRunner {
 
     private RunOutcome collect(PostingCollector collector) {
         String key = collector.key();
-        CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
+        CrawlSession session =
+                new CrawlSession(fetcher, throttle, collector.hosts(), collector.apiHosts(), properties.contact());
         List<PostingTask> tasks = collector.list(session);
+        String prefix = prefixOf(collector);
         Set<String> seen = new HashSet<>();
         // 원문 링크를 모르는 공고가 하나라도 있으면 무엇이 사라졌는지 알 수 없다.
         boolean allSeen = true;
         int attempted = 0;
         int failed = 0;
+        int limit = collector.maxPostings();
         for (PostingTask task : tasks) {
-            if (attempted >= MAX_POSTINGS_PER_RUN || Thread.currentThread().isInterrupted()) {
+            if (attempted >= limit || Thread.currentThread().isInterrupted()) {
                 break;
             }
             attempted++;
@@ -199,7 +202,7 @@ public class CrawlRunner implements ApplicationRunner {
                     metrics.posting(key, PostingResult.REOPENED);
                 }
                 Optional<String> url = PostingSaver.normalize(posting.sourceUrl())
-                        .filter(value -> value.startsWith(collector.urlPrefix()));
+                        .filter(value -> value.toLowerCase(Locale.ROOT).startsWith(prefix));
                 url.ifPresent(seen::add);
                 allSeen &= url.isPresent();
             } catch (CrawlException e) {

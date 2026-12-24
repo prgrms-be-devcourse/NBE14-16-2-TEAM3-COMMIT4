@@ -25,25 +25,37 @@ public class PostingCloser {
     private final Clock clock;
 
     /**
-     * 주소가 앞부분으로 시작하는 열린 수집 공고 가운데 이번에 안 보인 것을 닫는다. 저장한 내용은 남긴다. 목록을 끝까지 읽었을 때만
-     * 부른다.
+     * 주소가 앞부분으로 시작하는 수집 공고 가운데 이번에 안 보인 것에 원문이 내려간 시각을 적고, 열려 있으면 닫는다. 저장한 내용은
+     * 남긴다. 목록을 끝까지 읽었을 때만 부른다.
      *
      * @param seen 이번 목록에 있던 정리된 원문 링크
-     * @return 닫은 수
+     * @return 새로 닫은 수
      */
     @Transactional
     public int closeMissing(String urlPrefix, Set<String> seen) {
         // DB 가 주소의 대소문자를 구분하지 않으므로 여기서도 같게 본다.
         Set<String> found = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         found.addAll(seen);
-        List<Long> missing =
+        List<JobPosting> missing =
                 jobPostingRepository
-                        .findByOwnerUserIdIsNullAndStatusAndSourceUrlStartingWith(PostingStatus.OPEN, urlPrefix)
+                        .findByOwnerUserIdIsNullAndSourceRemovedAtIsNullAndSourceUrlStartingWith(urlPrefix)
                         .stream()
                         .filter(posting -> !found.contains(posting.getSourceUrl()))
-                        .map(JobPosting::getId)
                         .toList();
-        return missing.isEmpty() ? 0 : jobPostingRepository.closeRemoved(missing, LocalDateTime.now(clock));
+        List<Long> open = idsOf(missing, PostingStatus.OPEN);
+        List<Long> closed = idsOf(missing, PostingStatus.CLOSED);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!closed.isEmpty()) {
+            jobPostingRepository.markRemoved(closed, now);
+        }
+        return open.isEmpty() ? 0 : jobPostingRepository.closeRemoved(open, now);
+    }
+
+    private static List<Long> idsOf(List<JobPosting> postings, PostingStatus status) {
+        return postings.stream()
+                .filter(posting -> posting.getStatus() == status)
+                .map(JobPosting::getId)
+                .toList();
     }
 
     /** 마감일이 오늘(한국 시간)보다 앞인 공고를 닫는다. 마감일 당일은 열어 둔다. */

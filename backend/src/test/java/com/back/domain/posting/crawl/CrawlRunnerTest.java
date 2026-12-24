@@ -12,6 +12,7 @@ import com.back.domain.posting.entity.RequirementStatus;
 import com.back.domain.posting.entity.SourceType;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
 import com.back.support.TestcontainersConfiguration;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -331,6 +333,86 @@ class CrawlRunnerTest {
     }
 
     @Test
+    @DisplayName("수집기가 공식 API 로 적은 호스트는 robots.txt 를 읽지 않는다")
+    void apiCollectorSkipsRobots() {
+        site.status("https://jobs.example/robots.txt", 400);
+        PostingCollector api = new FakeSiteCollector() {
+            @Override
+            public Set<String> apiHosts() {
+                return hosts();
+            }
+        };
+
+        runner("team@jobs.example", true, api).run("all");
+
+        assertThat(collected()).hasSize(2);
+        assertThat(site.requested).doesNotContain("https://jobs.example/robots.txt");
+    }
+
+    @Test
+    @DisplayName("상한을 정한 수집기는 100건을 넘겨 저장하고, 다 읽었으면 사라진 공고도 판단한다")
+    void collectorSetsItsOwnLimit() {
+        crawl();
+        int total = CrawlRunner.MAX_POSTINGS_PER_RUN + 1;
+        PostingCollector many = new FakeSiteCollector() {
+            @Override
+            public int maxPostings() {
+                return total;
+            }
+
+            @Override
+            public List<PostingTask> list(CrawlSession session) {
+                return IntStream.range(0, total)
+                        .<PostingTask>mapToObj(number -> () -> new CollectedPosting(
+                                "가나상사", "총무 " + number, null, null, null, FakeSiteCollector.LIST + "/many" + number))
+                        .toList();
+            }
+        };
+
+        runner("team@jobs.example", true, many).run("all");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(at("/many" + (total - 1)).getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+    }
+
+    private void crawlWithCategory(JobCategory category) {
+        PostingCollector collector = new FakeSiteCollector() {
+            @Override
+            public List<PostingTask> list(CrawlSession session) {
+                return List.of(() ->
+                        new CollectedPosting("가나상사", "총무", null, null, null, FakeSiteCollector.LIST + "/1", category));
+            }
+        };
+        runner("team@jobs.example", true, collector).run("all");
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    @Test
+    @DisplayName("수집처가 알려 준 직무를 저장하고, 바뀌면 고친다")
+    void savesJobCategory() {
+        crawlWithCategory(JobCategory.HEALTHCARE);
+        assertThat(at("/1").getJobCategory()).isEqualTo(JobCategory.HEALTHCARE);
+
+        crawlWithCategory(JobCategory.CONSTRUCTION);
+
+        assertThat(at("/1").getJobCategory()).isEqualTo(JobCategory.CONSTRUCTION);
+        assertThat(count("updated")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("수집처가 직무를 모르면 이미 있던 직무를 지우지 않는다")
+    void keepsJobCategoryWhenUnknown() {
+        crawlWithCategory(JobCategory.HEALTHCARE);
+
+        crawlWithCategory(null);
+
+        assertThat(at("/1").getJobCategory()).isEqualTo(JobCategory.HEALTHCARE);
+    }
+
+    @Test
     @DisplayName("내려 달라고 한 회사의 공고는 저장하지 않는다")
     void blockedCompany() {
         posting("/1", "㈜내려달라고 한회사", "회계 담당자", "신입", "");
@@ -369,6 +451,42 @@ class CrawlRunnerTest {
         return jobPostingRepository
                 .findByOwnerUserIdIsNullAndSourceUrl(FakeSiteCollector.LIST + path)
                 .orElseThrow();
+    }
+
+    @Test
+    @DisplayName("#36: 주소 앞부분을 대문자로 적어도 수집한 링크와 같게 보고 마감한다")
+    void comparesPrefixIgnoringCase() {
+        crawl();
+        list("/1");
+        PostingCollector upper = new FakeSiteCollector() {
+            @Override
+            public String urlPrefix() {
+                return "https://Jobs.Example/careers/";
+            }
+        };
+
+        runner("team@jobs.example", true, upper).run("all");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(skippedRemovals()).isZero();
+    }
+
+    @Test
+    @DisplayName("#36: 마감일이 지나 먼저 닫힌 공고도 목록에서 사라지면 원문이 내려간 시각을 적는다")
+    void marksClosedPostingRemoved() {
+        posting("/2", "다라물산", "영업 관리", "신입", "2000-01-01");
+        crawl();
+        closer.closeExpired();
+        list("/1");
+
+        crawl();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(at("/2").getSourceRemovedAt()).isNotNull();
+        // 새로 닫은 것이 없으므로 숫자는 늘지 않는다.
+        assertThat(count("removed")).isZero();
     }
 
     private double skippedRemovals() {

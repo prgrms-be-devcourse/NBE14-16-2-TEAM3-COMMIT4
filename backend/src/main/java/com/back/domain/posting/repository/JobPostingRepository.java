@@ -1,7 +1,6 @@
 package com.back.domain.posting.repository;
 
 import com.back.domain.posting.entity.JobPosting;
-import com.back.domain.posting.entity.PostingStatus;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -61,8 +60,14 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     @Query(value = "delete from recommendation_scores where posting_id = :postingId", nativeQuery = true)
     void deleteRecommendations(Long postingId);
 
-    /** 주소가 그 앞부분으로 시작하는 열린 수집 공고. */
-    List<JobPosting> findByOwnerUserIdIsNullAndStatusAndSourceUrlStartingWith(PostingStatus status, String prefix);
+    /** 주소가 그 앞부분으로 시작하고 원문이 내려갔다는 표시가 없는 수집 공고. */
+    List<JobPosting> findByOwnerUserIdIsNullAndSourceRemovedAtIsNullAndSourceUrlStartingWith(String prefix);
+
+    /** 이미 닫힌 공고에 원문이 내려간 시각을 적는다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update JobPosting p set p.sourceRemovedAt = :removedAt"
+            + " where p.id in :ids and p.status = com.back.domain.posting.entity.PostingStatus.CLOSED")
+    void markRemoved(List<Long> ids, LocalDateTime removedAt);
 
     /** 원문이 내려간 공고를 닫는다. 다른 칸은 건드리지 않는다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
