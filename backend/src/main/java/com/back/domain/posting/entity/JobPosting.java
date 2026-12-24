@@ -188,10 +188,13 @@ public class JobPosting {
 
     /**
      * 요건 정리를 마쳤다. 연차 구간은 비어 있을 때만 정리한 값으로 채운다. 수집이 경력 원문에서 읽은 값이 우선이다. 상한만 있으면 하한을 0
-     * 으로 하고, DB 가 받지 않는 값은 버린다.
+     * 으로 하고, DB 가 받지 않는 값은 버린다. 직무도 비어 있을 때만 채운다.
      */
-    public void requirementsOrganized(Integer minYears, Integer maxYears) {
+    public void requirementsOrganized(Integer minYears, Integer maxYears, JobCategory category) {
         this.requirementStatus = RequirementStatus.DONE;
+        if (jobCategory == null) {
+            this.jobCategory = category;
+        }
         if (minCareerYears != null || (minYears == null && maxYears == null)) {
             return;
         }

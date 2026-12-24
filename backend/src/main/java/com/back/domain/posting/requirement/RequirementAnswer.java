@@ -3,9 +3,11 @@ package com.back.domain.posting.requirement;
 import com.back.domain.posting.entity.MatchMode;
 import com.back.domain.posting.entity.RequirementKind;
 import com.back.domain.reference.entity.Education;
+import com.back.domain.reference.entity.JobCategory;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -13,6 +15,7 @@ import java.util.regex.Pattern;
 record RequirementAnswer(
         Integer minCareerYears,
         Integer maxCareerYears,
+        String jobCategory,
         @NotNull List<@NotNull @Valid Item> requirements) {
 
     record Item(
@@ -31,6 +34,14 @@ record RequirementAnswer(
     private static final int MAX_COPIED = 30;
     private static final Pattern CONTACT =
             Pattern.compile("[\\w.+-]+@[\\w-]+\\.\\w+|0\\d{1,2}[-. )]?\\d{3,4}[-. ]?\\d{4}");
+
+    /** 목록에 없는 값이면 null. 잘못 적은 직무 하나 때문에 요건까지 버리지 않도록 글자로 받는다. */
+    JobCategory category() {
+        return Arrays.stream(JobCategory.values())
+                .filter(value -> value.name().equals(jobCategory))
+                .findFirst()
+                .orElse(null);
+    }
 
     /**
      * 원문을 저장하지 않는 공고의 답으로 남겨도 되는지. 요건 문장이 길거나, 원문을 그대로 옮겼거나, 연락처가 들어 있으면 안 된다.

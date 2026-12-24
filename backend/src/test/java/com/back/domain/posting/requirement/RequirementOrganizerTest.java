@@ -14,11 +14,13 @@ import com.back.domain.ai.client.DisabledAiClient;
 import com.back.domain.ai.entity.AiCallType;
 import com.back.domain.posting.crawl.PostingBodyReader;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
+import com.back.domain.reference.entity.JobCategory;
 import com.back.support.IntegrationTest;
 import com.back.support.RequirementFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
+import java.util.Arrays;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -103,7 +106,7 @@ class RequirementOrganizerTest {
     void organizes() {
         Long postingId = fixture.imported(userId, URL, BODY);
         aiClient.reply("""
-                {"minCareerYears": 3, "maxCareerYears": null, "requirements": [
+                {"minCareerYears": 3, "maxCareerYears": null, "jobCategory": "HR_ADMIN", "requirements": [
                   {"kind": "REQUIRED", "content": "컴활 자격", "skills": [{"name": "컴활", "minScore": null}],
                    "matchMode": null, "minCareerYears": 3, "minEducation": "BACHELOR", "talentTag": null},
                   {"kind": "TALENT", "content": "함께 일하는 태도", "talentTag": "협업"}
@@ -116,10 +119,14 @@ class RequirementOrganizerTest {
         assertThat(fixture.requirements(postingId))
                 .containsExactly("REQUIRED|컴활 자격|컴퓨터활용능력 2급|ANY|3|BACHELOR|-", "TALENT|함께 일하는 태도|-|-|-|-|협업");
         assertThat(fixture.career(postingId)).isEqualTo("3/-");
+        assertThat(jobCategory(postingId)).isEqualTo("HR_ADMIN");
         assertThat(fixture.calls(postingId)).containsExactly("SUCCESS:-:" + userId + ":0");
         assertThat(aiClient.prompts()).singleElement().satisfies(prompt -> {
             assertThat(prompt.callType()).isEqualTo(AiCallType.REQUIREMENT);
             assertThat(prompt.content()).isEqualTo("총무 담당자\n" + BODY);
+            assertThat(prompt.instructions())
+                    .contains(
+                            Arrays.stream(JobCategory.values()).map(Enum::name).toList());
         });
     }
 
@@ -159,6 +166,31 @@ class RequirementOrganizerTest {
         assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
 
         assertThat(fixture.career(postingId)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"", "\"jobCategory\": null, ", "\"jobCategory\": \"\", ", "\"jobCategory\": \"ASTRONAUT\", "})
+    @DisplayName("직무가 없거나 목록에 없는 값이면 비워 두고 요건은 저장한다")
+    void unknownJobCategory(String field) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply("{" + field + "\"requirements\": []}");
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+
+        assertThat(jobCategory(postingId)).isNull();
+    }
+
+    @Test
+    @DisplayName("이미 있는 직무는 AI 답으로 바꾸지 않는다")
+    void keepsJobCategory() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        jdbcTemplate.update("update job_postings set job_category = 'SALES' where id = ?", postingId);
+        aiClient.reply("{\"jobCategory\": \"HR_ADMIN\", \"requirements\": []}");
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+
+        assertThat(jobCategory(postingId)).isEqualTo("SALES");
     }
 
     @Test
@@ -237,7 +269,7 @@ class RequirementOrganizerTest {
         String url = "https://example.com/jobs/shared";
         Long first = fixture.imported(userId, url, BODY);
         aiClient.reply("""
-                {"minCareerYears": 1, "requirements": [
+                {"minCareerYears": 1, "jobCategory": "HR_ADMIN", "requirements": [
                   {"kind": "REQUIRED", "content": "컴활 자격", "skills": [{"name": "컴활", "minScore": null}]},
                   {"kind": "TALENT", "content": "함께 일하는 태도", "talentTag": "협업"}
                 ]}
@@ -253,10 +285,16 @@ class RequirementOrganizerTest {
                 .isEqualTo(fixture.requirements(first))
                 .hasSize(2);
         assertThat(fixture.career(second)).isEqualTo("1/-");
+        assertThat(jobCategory(second)).isEqualTo("HR_ADMIN");
         assertThat(fixture.calls(second)).isEmpty();
         assertThat(aiClient.prompts()).hasSize(1);
         assertThat(jdbcTemplate.queryForObject(
                         "select description from job_postings where id = ?", String.class, second))
                 .isEqualTo("다른 사람이 읽은 본문");
+    }
+
+    private String jobCategory(Long postingId) {
+        return jdbcTemplate.queryForObject(
+                "select job_category from job_postings where id = ?", String.class, postingId);
     }
 }
