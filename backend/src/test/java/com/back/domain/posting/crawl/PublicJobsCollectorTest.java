@@ -181,16 +181,6 @@ class PublicJobsCollectorTest {
         assertThat(collected()).hasSize(2);
     }
 
-    @Test
-    @DisplayName("응답 항목이 item 으로 한 번 더 싸여 있어도 읽는다")
-    void readsWrappedItems() {
-        page(1, 1, List.of(Map.of("item", item(1))));
-
-        crawl();
-
-        assertThat(at(1).getTitle()).isEqualTo("직원 채용 1");
-    }
-
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
@@ -258,9 +248,13 @@ class PublicJobsCollectorTest {
         assertThat(collected()).hasSize(1);
         List<?> rows = entityManager
                 .createNativeQuery("select concat_ws('|', p.title, p.experience, p.description, p.source_url, c.name)"
-                        + " from job_postings p join companies c on c.id = p.company_id")
+                        + " from job_postings p join companies c on c.id = p.company_id where c.name = '지어낸공단'")
                 .getResultList();
-        assertThat(rows.toString()).doesNotContain("자격표시글").doesNotContain("010-0000-0000");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.toString())
+                .doesNotContain("자격표시글")
+                .doesNotContain("010-0000-0000")
+                .doesNotContain("made-up");
         assertThat(output)
                 .doesNotContain("자격표시글")
                 .doesNotContain("010-0000-0000")
@@ -320,6 +314,77 @@ class PublicJobsCollectorTest {
 
         assertThat(at(3).getStatus()).isEqualTo(PostingStatus.OPEN);
         assertThat(at(2).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    private void assertStillOpen(int number) {
+        assertThat(at(number).getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at(number).getSourceRemovedAt()).isNull();
+    }
+
+    private List<Map<String, Object>> range(int from, int to) {
+        return IntStream.rangeClosed(from, to)
+                .mapToObj(PublicJobsCollectorTest::item)
+                .toList();
+    }
+
+    @Test
+    @DisplayName("읽는 사이에 목록이 줄어 공고가 앞 쪽으로 밀려도 마감하지 않는다")
+    void keepsOpenWhenListShiftsWhilePaging() {
+        page(1, 51, range(1, 50));
+        page(2, 51, range(51, 51));
+        crawl();
+        // 첫 쪽을 읽은 뒤 1번이 빠져 51번이 첫 쪽으로 옮겨 갔다.
+        page(2, 50, List.of());
+
+        crawl();
+
+        assertStillOpen(51);
+    }
+
+    @Test
+    @DisplayName("쪽마다 총 개수가 다르면 개수가 맞아 보여도 마감하지 않는다")
+    void keepsOpenWhenTotalChanges() {
+        page(1, 51, range(1, 50));
+        page(2, 51, range(51, 51));
+        crawl();
+        page(1, 51, range(1, 49));
+        page(2, 50, range(52, 52));
+
+        crawl();
+
+        assertStillOpen(50);
+        assertStillOpen(51);
+    }
+
+    @Test
+    @DisplayName("총 개수보다 많이 받아도 마감하지 않는다")
+    void keepsOpenWhenMoreThanTotal() {
+        items(item(1), item(2), item(3));
+        crawl();
+        page(1, 1, List.of(item(1), item(2)));
+
+        crawl();
+
+        assertStillOpen(3);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1", "1.5", "3000000000"})
+    @DisplayName("총 개수가 0 이상의 정수가 아니면 회차를 멈추고 아무 공고도 닫지 않는다")
+    void stopsOnBrokenTotal(String total) {
+        items(item(1), item(2));
+        crawl();
+        site.put(
+                url(1),
+                200,
+                "application/json",
+                null,
+                "{\"resultCode\":200,\"totalCount\":" + total + ",\"result\":[]}");
+
+        crawl();
+
+        assertStillOpen(2);
+        assertThat(runs("failed")).isEqualTo(1);
     }
 
     @Test

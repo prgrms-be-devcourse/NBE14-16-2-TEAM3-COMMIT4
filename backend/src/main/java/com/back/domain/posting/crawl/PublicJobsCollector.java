@@ -93,13 +93,19 @@ class PublicJobsCollector implements PostingCollector {
     public List<PostingTask> list(CrawlSession session) {
         // 읽는 사이에 목록이 밀리면 같은 공고가 두 번 올 수 있어 일련번호로 모은다. 번호가 없는 것은 따로 실패하게 둔다.
         Map<String, Item> items = new LinkedHashMap<>();
+        // 첫 쪽의 총 개수. 읽는 사이에 달라지면 목록이 밀려 빠진 공고가 있을 수 있다.
         int total = 0;
+        boolean totalChanged = false;
         for (int page = 1; page <= MAX_POSTINGS / PAGE_SIZE + 1; page++) {
             JsonNode body = read(session, page);
-            total = body.path("totalCount").asInt(0);
+            int pageTotal = body.path("totalCount").asInt();
+            if (page == 1) {
+                total = pageTotal;
+            }
+            totalChanged |= pageTotal != total;
             JsonNode result = body.path("result");
             for (JsonNode node : result) {
-                Item item = Item.of(node.has("item") ? node.path("item") : node);
+                Item item = Item.of(node);
                 items.put(item.number().isEmpty() ? "?" + items.size() : item.number(), item);
             }
             if (result.isEmpty() || items.size() >= total) {
@@ -108,16 +114,16 @@ class PublicJobsCollector implements PostingCollector {
         }
         List<PostingTask> tasks = new ArrayList<>(
                 items.values().stream().<PostingTask>map(item -> item::posting).toList());
-        if (items.size() < total) {
-            // 다 받지 못했다. 받은 것은 저장하되 실패 하나를 남겨 사라진 공고를 판단하지 않게 한다.
+        if (totalChanged || items.size() != total) {
+            // 다 받았는지 알 수 없다. 받은 것은 저장하되 실패 하나를 남겨 사라진 공고를 판단하지 않게 한다.
             tasks.add(() -> {
-                throw new IllegalStateException("목록 누락");
+                throw new IllegalStateException("목록이 총 개수와 다름");
             });
         }
         return tasks;
     }
 
-    /** 성공했고 총 개수를 알 수 있는 응답만 돌려준다. 아니면 이번 회차를 멈춘다. */
+    /** 성공했고 총 개수가 0 이상의 정수인 응답만 돌려준다. 아니면 이번 회차를 멈춘다. */
     private JsonNode read(CrawlSession session, int page) {
         URI uri = URI.create(LIST + "?serviceKey=" + URLEncoder.encode(serviceKey, StandardCharsets.UTF_8)
                 + "&resultType=json&ongoingYn=Y&numOfRows=" + PAGE_SIZE + "&pageNo=" + page);
@@ -131,7 +137,8 @@ class PublicJobsCollector implements PostingCollector {
         }
         int code = body.path("resultCode").asInt(-1);
         // 명세에는 0(정상)과 200(성공)이 함께 적혀 있다.
-        if ((code != 200 && code != 0) || !body.path("totalCount").isNumber()) {
+        JsonNode total = body.path("totalCount");
+        if ((code != 200 && code != 0) || !total.isIntegralNumber() || !total.canConvertToInt() || total.asInt() < 0) {
             throw failure(uri, code);
         }
         return body;
