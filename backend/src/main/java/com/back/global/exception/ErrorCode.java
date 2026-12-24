@@ -87,6 +87,11 @@ public enum ErrorCode {
     // 베이스 문서 (API 명세 3-15)
     REVIEW_REQUIRED(HttpStatus.CONFLICT, "REVIEW_REQUIRED", "검토한 버전만 베이스로 정할 수 있어요. 먼저 검토해 주세요."),
 
+    // 문서 검토 (API 명세 3-12, 3-13)
+    REVIEW_NOT_FOUND(HttpStatus.NOT_FOUND, "REVIEW_NOT_FOUND", "아직 검토하지 않은 버전이에요."),
+    DOC_TYPE_NOT_REVIEWABLE(HttpStatus.BAD_REQUEST, "DOC_TYPE_NOT_REVIEWABLE", "이력서, 포트폴리오, 자기소개서만 검토할 수 있어요."),
+    REVIEW_ALREADY_EXISTS(HttpStatus.CONFLICT, "REVIEW_ALREADY_EXISTS", "이미 검토 결과가 있어요. 결과를 고쳐 주세요."),
+
     // 버전 비교 (API 명세 3-10)
     TEXT_NOT_EXTRACTED(HttpStatus.CONFLICT, "TEXT_NOT_EXTRACTED", "글자를 읽지 못한 파일이라 비교할 수 없어요."),
     COMPARE_TOO_LARGE(HttpStatus.CONFLICT, "COMPARE_TOO_LARGE", "문서가 너무 길어서 비교할 수 없어요."),

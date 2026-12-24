@@ -86,7 +86,8 @@ public class CareerProfileService {
         return CareerProfileResponse.from(careerProfileRepository.save(profile));
     }
 
-    private List<CareerProfileSkill> findSkills(List<SkillScore> items) {
+    /** 스킬을 찾고 점수를 검사한다. 문서 검토 결과도 같은 규칙을 쓴다. */
+    public List<CareerProfileSkill> findSkills(List<SkillScore> items) {
         Set<Long> ids = new HashSet<>();
         for (SkillScore item : items) {
             if (!ids.add(item.id())) {
@@ -130,7 +131,8 @@ public class CareerProfileService {
         }
     }
 
-    private List<Region> findRegions(List<Long> regionIds) {
+    /** 지역을 찾는다. 문서 검토 결과도 같은 규칙을 쓴다. */
+    public List<Region> findRegions(List<Long> regionIds) {
         Set<Long> ids = new HashSet<>(regionIds);
         List<Region> regions = regionRepository.findAllById(ids);
         Set<Long> foundIds = regions.stream().map(Region::getId).collect(Collectors.toSet());
