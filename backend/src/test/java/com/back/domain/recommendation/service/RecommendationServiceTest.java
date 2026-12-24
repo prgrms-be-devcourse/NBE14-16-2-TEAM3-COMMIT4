@@ -229,4 +229,70 @@ class RecommendationServiceTest {
 
         assertThat(fixture.scores(userId, postingId)).containsExactly("0.00|0|-");
     }
+
+    @Test
+    @DisplayName("프로필의 연차와 학력이 비어 있으면 베이스 이력서의 값을 쓴다")
+    void fallsBackToResume() {
+        fixture.profile(userId, null);
+        long resume = fixture.base(userId, "RESUME");
+        jdbc.update("update normalized_documents set career_years = 5, education = 'BACHELOR' where id = ?", resume);
+        long posting = fixture.posting();
+        long years = fixture.requirement(posting, "REQUIRED");
+        long education = fixture.requirement(posting, "REQUIRED");
+        jdbc.update("update posting_requirements set min_career_years = 3 where id = ?", years);
+        jdbc.update("update posting_requirements set min_education = 'BACHELOR' where id = ?", education);
+
+        service.calculate(userId, posting);
+
+        assertThat(fixture.matches(userId, posting))
+                .containsExactly(years + "|1|RESUME", education + "|1|RESUME");
+    }
+
+    @Test
+    @DisplayName("프로필의 연차가 있으면 이력서보다 앞선다")
+    void profileComesFirst() {
+        fixture.profile(userId, 1);
+        long resume = fixture.base(userId, "RESUME");
+        jdbc.update("update normalized_documents set career_years = 5 where id = ?", resume);
+        long posting = fixture.posting();
+        long first = fixture.requirement(posting, "REQUIRED");
+        long second = fixture.requirement(posting, "REQUIRED");
+        jdbc.update("update posting_requirements set min_career_years = 3 where posting_id = ?", posting);
+
+        service.calculate(userId, posting);
+
+        assertThat(fixture.matches(userId, posting)).containsExactly(first + "|0|-", second + "|0|-");
+    }
+
+    @Test
+    @DisplayName("베이스 검토의 인재상 꼬리표, 급, 시험 점수로도 판정한다")
+    void talentGradeAndTestScore() {
+        fixture.profile(userId, 3, "정보처리기사", "TOEIC");
+        jdbc.update(
+                "update career_profile_skills set score = 850"
+                        + " where user_id = ? and skill_id = (select id from skills where name = 'TOEIC')",
+                userId);
+        fixture.base(userId, "RESUME");
+        long coverLetter = fixture.base(userId, "COVER_LETTER");
+        jdbc.update(
+                "insert into normalized_document_talent_tags (normalized_document_id, talent_tag_id, origin)"
+                        + " select ?, id, 'USER' from talent_tags where name = '협업'",
+                coverLetter);
+        long posting = fixture.posting();
+        long grade = fixture.requirement(posting, "REQUIRED", "정보처리산업기사");
+        long toeic = fixture.requirement(posting, "REQUIRED", "TOEIC");
+        long tooHigh = fixture.requirement(posting, "REQUIRED", "TOEIC");
+        long talent = fixture.requirement(posting, "TALENT");
+        jdbc.update("update posting_requirement_skills set min_score = 800 where requirement_id = ?", toeic);
+        jdbc.update("update posting_requirement_skills set min_score = 900 where requirement_id = ?", tooHigh);
+        jdbc.update(
+                "update posting_requirements set talent_tag_id = (select id from talent_tags where name = '협업')"
+                        + " where id = ?",
+                talent);
+
+        service.calculate(userId, posting);
+
+        assertThat(fixture.matches(userId, posting))
+                .containsExactly(grade + "|1|-", toeic + "|1|-", tooHigh + "|0|-", talent + "|1|COVER_LETTER");
+    }
 }
