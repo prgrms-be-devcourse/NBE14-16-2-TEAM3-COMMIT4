@@ -81,9 +81,12 @@ public class SecurityConfig {
     }
 
     private static boolean isPublicPostingList(HttpServletRequest request) {
+        // 파라미터는 주소가 맞을 때만 읽는다. multipart 요청에서 읽으면 보안 필터가 본문까지 읽어, 큰 파일 오류가 공통 형식으로 나가지 않는다.
+        if (!POSTING_LIST.matches(request)) {
+            return false;
+        }
         String[] views = request.getParameterValues("view");
-        return POSTING_LIST.matches(request)
-                && (views == null || Arrays.stream(views).allMatch("ALL"::equals));
+        return views == null || Arrays.stream(views).allMatch("ALL"::equals);
     }
 
     @Bean
