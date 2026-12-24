@@ -14,6 +14,11 @@ public interface PostingCollector {
     /** 설정과 숫자 이름표에 쓰는 이름. 영문 소문자와 '-'. */
     String key();
 
+    /** 돌 준비가 됐는지. 키처럼 꼭 있어야 하는 값이 없으면 false 로 해서 켜 두어도 돌지 않게 한다. */
+    default boolean ready() {
+        return true;
+    }
+
     /** 요청해도 되는 호스트. 여기 없는 곳은 요청하지 않는다. */
     Set<String> hosts();
 

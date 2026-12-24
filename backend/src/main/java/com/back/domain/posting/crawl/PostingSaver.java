@@ -76,6 +76,8 @@ public class PostingSaver {
             if (!content.contentHash().equals(posting.getContentHash())) {
                 posting.recollect(content);
                 result = Result.UPDATED;
+            } else if (posting.recategorize(content.jobCategory())) {
+                result = Result.UPDATED;
             }
             // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
             return new Saved(result, posting.seenAgain(LocalDate.now(clock)));
@@ -97,10 +99,8 @@ public class PostingSaver {
                 : regionRepository.findByName(regionName).orElse(null);
         Long regionId = region == null ? null : region.getId();
         JobCategory category = collected.jobCategory();
-        // 직무를 모르는 수집처의 해시가 바뀌지 않게 직무는 있을 때만 넣는다.
-        String hash = category == null
-                ? hash(title, experience, collected.deadline(), regionId)
-                : hash(title, experience, collected.deadline(), regionId, category);
+        // 해시가 바뀌면 요건을 다시 정리하므로 직무는 넣지 않는다.
+        String hash = hash(title, experience, collected.deadline(), regionId);
         // 본문은 저장하지 않는다.
         return new PostingContent(
                 title, category, experience, career.min(), career.max(), collected.deadline(), region, null, hash);
