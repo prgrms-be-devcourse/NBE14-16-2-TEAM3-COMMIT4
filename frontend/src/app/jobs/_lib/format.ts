@@ -1,5 +1,12 @@
 // 공고 화면에서 값을 사람이 읽는 말로 바꾼다. 서버에 이름 API 가 없는 값은 여기에 둔다.
-import type { CompanySize, JobCategory, PostingStatus, PostingSummary, SourceType } from "./types";
+import type {
+  ApplicationStatus,
+  CompanySize,
+  JobCategory,
+  PostingStatus,
+  PostingSummary,
+  SourceType,
+} from "./types";
 
 export const JOB_CATEGORY_NAMES: Record<JobCategory, string> = {
   BACKEND: "백엔드",
@@ -85,3 +92,13 @@ export function metaLine(
     .filter(Boolean)
     .join(" · ");
 }
+
+// 지원 상태의 이름과 색(DESIGN.md)
+export const APPLICATION_STATUSES: Record<ApplicationStatus, { name: string; tone: string }> = {
+  PREPARING: { name: "준비 중", tone: "tone-neutral" },
+  APPLIED: { name: "지원 완료", tone: "tone-accent" },
+  DOC_PASSED: { name: "서류 합격", tone: "tone-info" },
+  INTERVIEW: { name: "면접", tone: "tone-notice" },
+  FINAL_PASSED: { name: "최종 합격", tone: "tone-success" },
+  REJECTED: { name: "불합격", tone: "tone-danger" },
+};
