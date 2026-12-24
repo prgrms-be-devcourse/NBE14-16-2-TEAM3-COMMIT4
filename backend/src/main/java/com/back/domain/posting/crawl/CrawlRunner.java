@@ -3,10 +3,18 @@ package com.back.domain.posting.crawl;
 import com.back.domain.posting.crawl.CrawlException.Reason;
 import com.back.domain.posting.crawl.CrawlMetrics.PostingResult;
 import com.back.domain.posting.crawl.CrawlMetrics.RunOutcome;
+import com.back.domain.posting.crawl.CrawlMetrics.SkipReason;
 import com.back.domain.posting.crawl.PostingCollector.PostingTask;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +39,12 @@ public class CrawlRunner implements ApplicationRunner {
     private final PageFetcher fetcher;
     private final RequestThrottle throttle;
     private final PostingSaver saver;
+    private final PostingCloser closer;
     private final CrawlMetrics metrics;
+    // 주소 앞부분이 비었거나 겹쳐 사라진 공고를 마감하지 않는 수집기 이름
+    private final Set<String> unsafePrefixes;
+    // 켤 때 한 번 실행과 예약 실행이 겹치지 않게 한다.
+    private final AtomicBoolean running = new AtomicBoolean();
 
     public CrawlRunner(
             List<PostingCollector> collectors,
@@ -39,6 +52,7 @@ public class CrawlRunner implements ApplicationRunner {
             PageFetcher fetcher,
             RequestThrottle throttle,
             PostingSaver saver,
+            PostingCloser closer,
             CrawlMetrics metrics) {
         // 이름이 겹치면 여기서 멈춘다.
         this.collectors = collectors.stream().collect(Collectors.toMap(PostingCollector::key, Function.identity()));
@@ -46,7 +60,42 @@ public class CrawlRunner implements ApplicationRunner {
         this.fetcher = fetcher;
         this.throttle = throttle;
         this.saver = saver;
+        this.closer = closer;
         this.metrics = metrics;
+        this.unsafePrefixes = unsafePrefixes(this.collectors);
+    }
+
+    /**
+     * 꺼진 수집기까지 모두 본다. 앞부분이 겹치면 남의 공고를 마감할 수 있다. 수집기 하나의 실수로 서버가 멈추지 않게 마감만 건너뛴다.
+     */
+    private static Set<String> unsafePrefixes(Map<String, PostingCollector> collectors) {
+        Map<String, String> prefixes = new TreeMap<>();
+        collectors.forEach((key, collector) -> prefixes.put(key, prefixOf(collector)));
+        Set<String> unsafe = prefixes.entrySet().stream()
+                .filter(own -> own.getValue().isEmpty()
+                        || prefixes.entrySet().stream()
+                                .anyMatch(other -> !other.getKey().equals(own.getKey())
+                                        && overlaps(own.getValue(), other.getValue())))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toCollection(TreeSet::new));
+        if (!unsafe.isEmpty()) {
+            log.warn("주소 앞부분이 비었거나 서로 겹쳐 사라진 공고를 마감하지 않음 collectors={}", unsafe);
+        }
+        return unsafe;
+    }
+
+    /** DB 처럼 대소문자를 구분하지 않고 비교하게 소문자로 바꾼다. 읽지 못하면 빈 값으로 본다. */
+    private static String prefixOf(PostingCollector collector) {
+        try {
+            String prefix = collector.urlPrefix();
+            return prefix == null ? "" : prefix.strip().toLowerCase(Locale.ROOT);
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static boolean overlaps(String first, String second) {
+        return !second.isEmpty() && (first.startsWith(second) || second.startsWith(first));
     }
 
     @Override
@@ -54,6 +103,16 @@ public class CrawlRunner implements ApplicationRunner {
         String target = properties.runOnce().strip();
         if (!target.isEmpty()) {
             run(target);
+            // 예약을 놓쳐 손으로 보충할 때도 마감일이 지난 공고가 열려 있지 않게 한다.
+            closeExpired();
+        }
+    }
+
+    private void closeExpired() {
+        try {
+            closer.closeExpired();
+        } catch (RuntimeException e) {
+            log.warn("마감 처리 실패 error={}", e.getClass().getName());
         }
     }
 
@@ -75,7 +134,15 @@ public class CrawlRunner implements ApplicationRunner {
         if (selected.isEmpty()) {
             log.warn("돌릴 수집기가 없습니다. target={}", target);
         }
-        selected.forEach(this::runOne);
+        if (!running.compareAndSet(false, true)) {
+            log.warn("이미 수집 중이라 건너뜀. target={}", target);
+            return;
+        }
+        try {
+            selected.forEach(this::runOne);
+        } finally {
+            running.set(false);
+        }
     }
 
     private void runOne(PostingCollector collector) {
@@ -86,9 +153,11 @@ public class CrawlRunner implements ApplicationRunner {
             outcome = collect(collector);
         } catch (CrawlException e) {
             log.warn("수집 중단 collector={} {}", key, e.getMessage());
+            metrics.removalSkipped(key, SkipReason.ERROR);
             outcome = e.reason() == Reason.REQUEST ? RunOutcome.FAILED : RunOutcome.BLOCKED;
         } catch (RuntimeException e) {
             log.warn("수집 실패 collector={} error={}", key, e.getClass().getName());
+            metrics.removalSkipped(key, SkipReason.ERROR);
             outcome = RunOutcome.FAILED;
         }
         Duration duration = Duration.ofNanos(System.nanoTime() - start);
@@ -96,10 +165,24 @@ public class CrawlRunner implements ApplicationRunner {
         log.info("수집 끝 collector={} outcome={} millis={}", key, outcome, duration.toMillis());
     }
 
+    /** 마감 처리가 실패해도 수집 결과는 바뀌지 않는다. */
+    private void closeMissing(PostingCollector collector, Set<String> seen) {
+        String key = collector.key();
+        try {
+            metrics.removed(key, closer.closeMissing(collector.urlPrefix(), seen));
+        } catch (RuntimeException e) {
+            log.warn("사라진 공고 마감 실패 collector={} error={}", key, e.getClass().getName());
+            metrics.removalSkipped(key, SkipReason.ERROR);
+        }
+    }
+
     private RunOutcome collect(PostingCollector collector) {
         String key = collector.key();
         CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
         List<PostingTask> tasks = collector.list(session);
+        Set<String> seen = new HashSet<>();
+        // 원문 링크를 모르는 공고가 하나라도 있으면 무엇이 사라졌는지 알 수 없다.
+        boolean allSeen = true;
         int attempted = 0;
         int failed = 0;
         for (PostingTask task : tasks) {
@@ -110,7 +193,15 @@ public class CrawlRunner implements ApplicationRunner {
             try {
                 CollectedPosting posting = task.read();
                 metrics.posting(key, PostingResult.FETCHED);
-                metrics.posting(key, PostingResult.valueOf(saver.save(posting).name()));
+                PostingSaver.Saved saved = saver.save(posting);
+                metrics.posting(key, PostingResult.valueOf(saved.result().name()));
+                if (saved.reopened()) {
+                    metrics.posting(key, PostingResult.REOPENED);
+                }
+                Optional<String> url = PostingSaver.normalize(posting.sourceUrl())
+                        .filter(value -> value.startsWith(collector.urlPrefix()));
+                url.ifPresent(seen::add);
+                allSeen &= url.isPresent();
             } catch (CrawlException e) {
                 if (e.reason() == Reason.BLOCKED) {
                     throw e;
@@ -123,6 +214,15 @@ public class CrawlRunner implements ApplicationRunner {
                 metrics.posting(key, PostingResult.FAILED);
                 log.warn("공고 하나 실패 collector={} error={}", key, e.getClass().getName());
             }
+        }
+        if (tasks.isEmpty()) {
+            metrics.removalSkipped(key, SkipReason.EMPTY_LIST);
+        } else if (!allSeen || failed > 0 || attempted < tasks.size()) {
+            metrics.removalSkipped(key, SkipReason.INCOMPLETE);
+        } else if (unsafePrefixes.contains(key)) {
+            metrics.removalSkipped(key, SkipReason.PREFIX_OVERLAP);
+        } else {
+            closeMissing(collector, seen);
         }
         // 모두 실패했으면 화면이 바뀌었을 가능성이 높으니 성공으로 세지 않는다.
         return attempted > 0 && failed == attempted ? RunOutcome.FAILED : RunOutcome.SUCCESS;

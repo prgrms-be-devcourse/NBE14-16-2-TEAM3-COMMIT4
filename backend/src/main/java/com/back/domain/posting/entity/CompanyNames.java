@@ -1,12 +1,13 @@
 package com.back.domain.posting.entity;
 
+import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** 회사 이름의 표기 차이를 맞춘다. (주), ㈜, 주식회사와 빈칸만 다르면 같은 회사로 본다. */
+/** 회사 이름의 표기 차이를 맞춘다. (주), ㈜, 주식회사, 빈칸, 전각·반각만 다르면 같은 회사로 본다. */
 public final class CompanyNames {
 
-    private static final Pattern LEGAL_FORM = Pattern.compile("\\(주\\)|㈜|주식회사");
+    private static final Pattern LEGAL_FORM = Pattern.compile("[(（]주[)）]|㈜|주식회사");
 
     private CompanyNames() {}
 
@@ -21,6 +22,7 @@ public final class CompanyNames {
     }
 
     private static String key(String name) {
-        return withoutLegalForm(name).replaceAll("(?U)\\s", "").toLowerCase(Locale.ROOT);
+        String normalized = Normalizer.normalize(name, Normalizer.Form.NFKC);
+        return withoutLegalForm(normalized).replaceAll("(?U)\\s", "").toLowerCase(Locale.ROOT);
     }
 }

@@ -1,7 +1,10 @@
 package com.back.domain.posting.repository;
 
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingStatus;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -57,4 +60,20 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     @Modifying
     @Query(value = "delete from recommendation_scores where posting_id = :postingId", nativeQuery = true)
     void deleteRecommendations(Long postingId);
+
+    /** 주소가 그 앞부분으로 시작하는 열린 수집 공고. */
+    List<JobPosting> findByOwnerUserIdIsNullAndStatusAndSourceUrlStartingWith(PostingStatus status, String prefix);
+
+    /** 원문이 내려간 공고를 닫는다. 다른 칸은 건드리지 않는다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update JobPosting p set p.status = com.back.domain.posting.entity.PostingStatus.CLOSED,"
+            + " p.sourceRemovedAt = :removedAt"
+            + " where p.id in :ids and p.status = com.back.domain.posting.entity.PostingStatus.OPEN")
+    int closeRemoved(List<Long> ids, LocalDateTime removedAt);
+
+    /** 마감일이 지난 열린 공고를 닫는다. 가져온 공고도 함께 닫는다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update JobPosting p set p.status = com.back.domain.posting.entity.PostingStatus.CLOSED"
+            + " where p.status = com.back.domain.posting.entity.PostingStatus.OPEN and p.deadline < :today")
+    int closeExpired(LocalDate today);
 }

@@ -148,8 +148,8 @@ public class JobPosting {
     }
 
     /**
-     * 다시 수집한 사실 값으로 고친다. 직무, 본문, 요건 정리 상태는 수집이 채우지 않으므로 그대로 둔다. 연차 구간은 수집이 읽었거나
-     * 경력 원문이 바뀌었을 때만 고친다.
+     * 다시 수집한 사실 값으로 고치고, 요건을 다시 정리하게 PENDING 으로 되돌린다. 직무와 본문은 수집이 채우지 않으므로 그대로 둔다.
+     * 연차 구간은 수집이 읽었거나 경력 원문이 바뀌었을 때만 고친다.
      *
      * <p>사용자가 가져온 공고는 수집으로 고치지 않는다.
      */
@@ -166,6 +166,21 @@ public class JobPosting {
         this.deadline = content.deadline();
         this.region = content.region();
         this.contentHash = content.contentHash();
+        this.requirementStatus = RequirementStatus.PENDING;
+    }
+
+    /**
+     * 수집에서 다시 보인 공고. 원문이 내려갔다는 표시를 지우고, 마감일이 지나지 않았으면 다시 연다.
+     *
+     * @return 다시 열었는지
+     */
+    public boolean seenAgain(LocalDate today) {
+        this.sourceRemovedAt = null;
+        if (status == PostingStatus.OPEN || (deadline != null && deadline.isBefore(today))) {
+            return false;
+        }
+        this.status = PostingStatus.OPEN;
+        return true;
     }
 
     private static final int TITLE_LENGTH = 200;
