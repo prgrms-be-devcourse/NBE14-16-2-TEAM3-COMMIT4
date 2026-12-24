@@ -106,4 +106,23 @@ public class AiCallLog {
         log.outputTokens = outputTokens;
         return log;
     }
+
+    /** 아직 끝을 적지 못한 줄의 error_code. */
+    public static final String IN_PROGRESS = "IN_PROGRESS";
+
+    /** AI 를 부르기 전에 남기는 줄. 끝까지 고치지 못해도 부른 횟수에 남도록 실패로 적어 둔다. */
+    public static AiCallLog started(AiCall call) {
+        return failed(call, IN_PROGRESS, null, null);
+    }
+
+    /** 먼저 남긴 줄에 끝난 모습을 옮겨 적는다. 누가, 언제 시작해, 무엇을 불렀는지는 그대로다. */
+    public void finishAs(AiCallLog outcome) {
+        this.result = outcome.result;
+        this.counted = outcome.counted;
+        this.errorCode = outcome.errorCode;
+        this.model = outcome.model;
+        this.inputTokens = outcome.inputTokens;
+        this.outputTokens = outcome.outputTokens;
+        this.finishedAt = outcome.finishedAt;
+    }
 }

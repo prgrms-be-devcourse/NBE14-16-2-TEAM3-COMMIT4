@@ -2,6 +2,7 @@ package com.back.domain.ai.service;
 
 import com.back.domain.ai.config.AiProperties;
 import com.back.domain.ai.dto.AiUsage;
+import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.entity.AiCallType;
 import com.back.domain.ai.repository.AiCallLogRepository;
 import com.back.domain.user.entity.User;
@@ -14,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,30 +49,52 @@ public class AiUsageService {
      * @throws BusinessException AI_CONSENT_REQUIRED, DAILY_LIMIT_EXCEEDED, DAILY_AI_CALL_LIMIT_EXCEEDED
      */
     public void checkAvailable(AiCallType callType, Long userId) {
-        if (userId == null) {
-            return;
+        if (needsCheck(callType, userId)) {
+            requireAvailable(callType, userRepository.findById(userId));
         }
-        // 공고만 보내는 요건 정리가 아니면 사용자의 문서가 밖으로 나간다.
-        if (callType != AiCallType.REQUIREMENT && !hasConsented(userId)) {
-            throw new BusinessException(ErrorCode.AI_CONSENT_REQUIRED);
-        }
+    }
 
-        LocalDate today = LocalDate.now(clock);
+    /**
+     * {@link #checkAvailable} 과 같지만 사용자 행을 잠근다. 부르기 전 기록을 남기는 트랜잭션의 첫 조회로 불러야, 겹쳐 온 요청이 앞 요청의
+     * 기록까지 센다.
+     */
+    @Transactional
+    public void checkAvailableWithLock(AiCallType callType, Long userId) {
+        if (needsCheck(callType, userId)) {
+            requireAvailable(callType, userRepository.findWithLockById(userId));
+        }
+    }
+
+    // 요건 정리는 사용자의 횟수와 상한에 넣지 않는다. 공고만 보내므로 동의도 필요 없다.
+    private static boolean needsCheck(AiCallType callType, Long userId) {
+        return userId != null && callType != AiCallType.REQUIREMENT;
+    }
+
+    private void requireAvailable(AiCallType callType, Optional<User> found) {
+        // 사용자의 문서가 밖으로 나간다.
+        User user = found.filter(candidate -> candidate.getAiConsentAt() != null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.AI_CONSENT_REQUIRED));
+        long userId = user.getId();
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate today = now.toLocalDate();
         Integer limit = properties.dailyLimits().get(callType);
-        if (limit != null && countUsed(userId, callType, today) >= limit) {
+        // 서버가 죽어 끝을 적지 못한 줄은 AI 를 기다리는 시간이 지나면 종류별 횟수에서 뺀다. 전체 상한에는 남는다.
+        LocalDateTime alive = now.minus(properties.timeout().plusMinutes(1));
+        if (limit != null
+                && aiCallLogRepository.countUsedOrInProgress(
+                                userId, callType, today.atStartOfDay(), alive, AiCallLog.IN_PROGRESS)
+                        >= limit) {
             throw new BusinessException(
                     ErrorCode.DAILY_LIMIT_EXCEEDED, Map.of("usageType", callType, "resetAt", resetAt(today)));
         }
 
         Integer cap = properties.dailyCallCap();
         if (cap != null
-                && aiCallLogRepository.countByUserIdAndStartedAtGreaterThanEqual(userId, today.atStartOfDay()) >= cap) {
+                && aiCallLogRepository.countByUserIdAndCallTypeNotAndStartedAtGreaterThanEqual(
+                                userId, AiCallType.REQUIREMENT, today.atStartOfDay())
+                        >= cap) {
             throw new BusinessException(ErrorCode.DAILY_AI_CALL_LIMIT_EXCEEDED, Map.of("resetAt", resetAt(today)));
         }
-    }
-
-    private boolean hasConsented(long userId) {
-        return userRepository.findById(userId).map(User::getAiConsentAt).isPresent();
     }
 
     private long countUsed(long userId, AiCallType callType, LocalDate today) {

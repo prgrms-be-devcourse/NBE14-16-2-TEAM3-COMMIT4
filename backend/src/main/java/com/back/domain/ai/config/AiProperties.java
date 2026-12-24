@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * AI 호출 설정.
  *
  * @param dailyLimits 종류마다 한 사람이 하루에 쓸 수 있는 횟수. 공고 요건 정리(REQUIREMENT)는 한도가 없어 적지 않는다
- * @param dailyCallCap 한 사람의 하루 전체 AI 호출 상한. 실패와 요건 정리도 센다. 비어 있으면 막지 않는다
+ * @param dailyCallCap 한 사람의 문서 검토와 맞춤 분석을 합친 하루 상한. 실패도 세고 요건 정리는 세지 않는다. 비어 있으면 막지 않는다
  * @param timeout AI 의 답을 기다리는 시간
  */
 @ConfigurationProperties(prefix = "app.ai")

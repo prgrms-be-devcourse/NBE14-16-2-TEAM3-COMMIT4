@@ -20,10 +20,10 @@ class AiPropertiesTest {
     private AiProperties properties;
 
     @Test
-    @DisplayName("설정 파일의 횟수를 읽고, 정해지지 않은 하루 전체 상한은 비어 있다")
+    @DisplayName("설정 파일의 횟수와 하루 전체 상한 20번을 읽는다")
     void bindsApplicationYml() {
         assertThat(properties.dailyLimits()).isEqualTo(Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5));
-        assertThat(properties.dailyCallCap()).isNull();
+        assertThat(properties.dailyCallCap()).isEqualTo(20);
     }
 
     @Test
