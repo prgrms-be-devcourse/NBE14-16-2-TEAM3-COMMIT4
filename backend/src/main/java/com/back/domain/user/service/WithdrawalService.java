@@ -2,6 +2,7 @@ package com.back.domain.user.service;
 
 import com.back.domain.auth.repository.PasswordResetTokenRepository;
 import com.back.domain.auth.repository.RefreshTokenRepository;
+import com.back.domain.user.repository.PhoneCodeRepository;
 import com.back.domain.user.repository.WithdrawalRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +19,7 @@ public class WithdrawalService {
     private final WithdrawalRepository withdrawalRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final PhoneCodeRepository phoneCodeRepository;
     private final TransactionTemplate transactionTemplate;
 
     /**
@@ -35,9 +37,10 @@ public class WithdrawalService {
         try {
             refreshTokenRepository.deleteAllByUserId(userId);
             passwordResetTokenRepository.deleteByUserId(userId);
+            phoneCodeRepository.deleteByUserId(userId);
         } catch (DataAccessException e) {
             // 탈퇴는 이미 끝났으니 실패로 알리지 않는다. 남은 토큰은 회원이 없어 쓸 수 없고, 유효 시간이 지나면 사라진다.
-            log.warn("탈퇴한 회원의 토큰을 지우지 못했습니다. userId={}", userId, e);
+            log.warn("탈퇴한 회원의 토큰과 인증 코드를 지우지 못했습니다. userId={}", userId, e);
         }
     }
 }
