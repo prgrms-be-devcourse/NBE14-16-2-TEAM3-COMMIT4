@@ -331,6 +331,23 @@ class CrawlRunnerTest {
     }
 
     @Test
+    @DisplayName("수집기가 공식 API 로 적은 호스트는 robots.txt 를 읽지 않는다")
+    void apiCollectorSkipsRobots() {
+        site.status("https://jobs.example/robots.txt", 400);
+        PostingCollector api = new FakeSiteCollector() {
+            @Override
+            public Set<String> apiHosts() {
+                return hosts();
+            }
+        };
+
+        runner("team@jobs.example", true, api).run("all");
+
+        assertThat(collected()).hasSize(2);
+        assertThat(site.requested).doesNotContain("https://jobs.example/robots.txt");
+    }
+
+    @Test
     @DisplayName("내려 달라고 한 회사의 공고는 저장하지 않는다")
     void blockedCompany() {
         posting("/1", "㈜내려달라고 한회사", "회계 담당자", "신입", "");

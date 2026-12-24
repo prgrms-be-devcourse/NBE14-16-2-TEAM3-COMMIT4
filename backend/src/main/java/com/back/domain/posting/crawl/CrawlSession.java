@@ -17,7 +17,7 @@ import java.util.Set;
 /**
  * 수집기 하나의 한 번 실행에서 밖으로 나가는 통로.
  *
- * <p>https 와 수집기가 적은 호스트만 요청하고, robots.txt 를 확인하고, 간격을 지킨다. robots.txt 는 실행마다 호스트별로 한 번 읽는다.
+ * <p>https 와 수집기가 적은 호스트만 요청하고, robots.txt 를 확인하고(공식 API 로 적은 호스트는 빼고), 간격을 지킨다. robots.txt 는 실행마다 호스트별로 한 번 읽는다.
  */
 public class CrawlSession {
 
@@ -30,13 +30,21 @@ public class CrawlSession {
     private final PageFetcher fetcher;
     private final RequestThrottle throttle;
     private final Set<String> hosts;
+    private final Set<String> apiHosts;
     private final String userAgent;
     private final Map<String, BaseRobotRules> robots = new HashMap<>();
 
     CrawlSession(PageFetcher fetcher, RequestThrottle throttle, Set<String> hosts, String contact) {
+        this(fetcher, throttle, hosts, Set.of(), contact);
+    }
+
+    /** @param apiHosts 키를 받아 쓰는 공식 API 호스트. 활용 신청이 허락이라 robots.txt 를 읽지 않는다 */
+    CrawlSession(
+            PageFetcher fetcher, RequestThrottle throttle, Set<String> hosts, Set<String> apiHosts, String contact) {
         this.fetcher = fetcher;
         this.throttle = throttle;
         this.hosts = Set.copyOf(hosts);
+        this.apiHosts = Set.copyOf(apiHosts);
         this.userAgent = "SeoryupitBot (+" + contact + ")";
     }
 
@@ -44,11 +52,7 @@ public class CrawlSession {
         URI current = uri;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             requireAllowedAddress(current);
-            BaseRobotRules rules = rulesFor(current);
-            if (!rules.isAllowed(current.toString())) {
-                throw new CrawlException(Reason.ROBOTS, current);
-            }
-            FetchedPage page = request(current, delayOf(rules));
+            FetchedPage page = request(current, checkRobots(current));
             if (page.status() == 200) {
                 return new Page(current, page.contentType(), page.body());
             }
@@ -58,6 +62,18 @@ public class CrawlSession {
             current = current.resolve(page.location());
         }
         throw new CrawlException(Reason.REQUEST, uri);
+    }
+
+    /** 요청해도 되는 주소인지 robots.txt 로 확인하고, 지킬 요청 간격을 돌려준다. */
+    private Duration checkRobots(URI uri) {
+        if (apiHosts.contains(uri.getHost())) {
+            return INTERVAL;
+        }
+        BaseRobotRules rules = rulesFor(uri);
+        if (!rules.isAllowed(uri.toString())) {
+            throw new CrawlException(Reason.ROBOTS, uri);
+        }
+        return delayOf(rules);
     }
 
     private BaseRobotRules rulesFor(URI uri) {

@@ -178,7 +178,8 @@ public class CrawlRunner implements ApplicationRunner {
 
     private RunOutcome collect(PostingCollector collector) {
         String key = collector.key();
-        CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
+        CrawlSession session =
+                new CrawlSession(fetcher, throttle, collector.hosts(), collector.apiHosts(), properties.contact());
         List<PostingTask> tasks = collector.list(session);
         Set<String> seen = new HashSet<>();
         // 원문 링크를 모르는 공고가 하나라도 있으면 무엇이 사라졌는지 알 수 없다.

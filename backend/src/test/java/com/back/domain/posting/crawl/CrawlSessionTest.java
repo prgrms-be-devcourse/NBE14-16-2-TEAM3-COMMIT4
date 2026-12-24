@@ -75,6 +75,36 @@ class CrawlSessionTest {
     }
 
     @Test
+    @DisplayName("공식 API 로 적은 호스트는 robots.txt 를 읽지 않고 간격은 지킨다")
+    void skipsRobotsForApiHost() {
+        // 공공데이터포털처럼 robots.txt 를 400 으로 답하는 곳
+        site.status("https://jobs.example/robots.txt", 400);
+        site.html(LIST.toString(), "<p>ok</p>");
+        CrawlSession session =
+                new CrawlSession(site, throttle, Set.of("jobs.example"), Set.of("jobs.example"), "team@jobs.example");
+
+        session.get(LIST);
+        session.get(LIST);
+
+        assertThat(site.requested).containsExactly(LIST.toString(), LIST.toString());
+        assertThat(sleeps).containsExactly(Duration.ofSeconds(3));
+    }
+
+    @Test
+    @DisplayName("API 로 적지 않은 호스트로 넘어가면 robots.txt 를 확인한다")
+    void checksRobotsAfterRedirectFromApiHost() {
+        URI api = URI.create("https://api.example/list");
+        site.redirect(api.toString(), "https://jobs.example/private/1");
+        CrawlSession session = new CrawlSession(
+                site, throttle, Set.of("api.example", "jobs.example"), Set.of("api.example"), "team@jobs.example");
+
+        assertThatThrownBy(() -> session.get(api))
+                .isInstanceOfSatisfying(
+                        CrawlException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ROBOTS));
+        assertThat(site.requested).containsExactly(api.toString(), "https://jobs.example/robots.txt");
+    }
+
+    @Test
     @DisplayName("robots.txt 가 없으면(404) 막지 않은 것으로 보고 모은다")
     void missingRobots() {
         site.status("https://jobs.example/robots.txt", 404);
