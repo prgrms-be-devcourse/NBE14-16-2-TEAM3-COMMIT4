@@ -253,13 +253,17 @@ class RequirementOrganizerTest {
                 ○ 개발 팀장 경력 3년
                 ○ 고객 문의 응대.
                 ○ 유사 업무 담당자 우대
+                홍길동 팀장: 채용 관련 안내
+                홍길동 팀장： 서류 접수
+                ○ 전문의: 내과 필수
                 """).organize(postingId);
 
         assertThat(aiClient.prompts())
                 .singleElement()
                 .satisfies(prompt -> assertThat(prompt.content())
                         .doesNotContain("홍길동", "1234", "5678")
-                        .contains("지원자격: 간호사 면허 필수", "토익 800(필수)", "개발 팀장 경력 3년", "고객 문의 응대", "담당자 우대"));
+                        .contains("지원자격: 간호사 면허 필수", "토익 800(필수)", "개발 팀장 경력 3년", "고객 문의 응대", "담당자 우대")
+                        .contains("채용 관련 안내", "서류 접수", "전문의: 내과 필수"));
     }
 
     @Test
@@ -275,7 +279,7 @@ class RequirementOrganizerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"홍길동 팀장", "문의 홍길동 팀장", "접수 1588-1234", "접수 02\u20111234\u20115678"})
+    @ValueSource(strings = {"홍길동 팀장", "문의 홍길동 팀장", "접수 1588-1234", "접수 02\u20111234\u20115678", "홍길동 팀장: 채용 관련 안내"})
     @DisplayName("답에 이름이나 전화번호가 있으면 저장하지 않는다")
     void rejectsContactsInAnswer(String content) {
         Long postingId = fixture.imported(userId, URL, BODY);
@@ -287,7 +291,7 @@ class RequirementOrganizerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"개발 팀장 경력 3년", "토익 800(필수)", "3\u20135년 경력", "고객 문의 응대", "유사 업무 담당자 우대"})
+    @ValueSource(strings = {"개발 팀장 경력 3년", "토익 800(필수)", "3\u20135년 경력", "고객 문의 응대", "유사 업무 담당자 우대", "전문의: 내과 필수"})
     @DisplayName("이름이나 연락처가 아닌 요건은 저장한다")
     void keepsOrdinaryAnswer(String content) {
         Long postingId = fixture.imported(userId, URL, BODY);

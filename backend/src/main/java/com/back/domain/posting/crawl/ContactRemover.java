@@ -23,7 +23,7 @@ public final class ContactRemover {
     // 요건에 흔한 '개발 팀장', '응대' 같은 말을 지우지 않게, 직급이나 연락처가 따르지 않을 수 있는 자리에서는 성으로 시작하는 것만 본다.
     private static final String PERSON =
             "(?<![가-힣])(?!(?:우대|이상|채용|모집|지원|안내|전화)(?![가-힣]))(?:남궁|선우|황보|제갈|[김이박최정강조윤장임한오서신권황안송전류유홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위왕금옥육맹모탁국은편])[가-힣]{1,3}";
-    private static final String CONTACT_WORD = "(?:담당자|문의처|문의사항|문의|연락처)";
+    private static final String CONTACT_WORD = "(?:담당자|(?<![가-힣])문의처|(?<![가-힣])문의사항|(?<![가-힣])문의|연락처)";
     private static final String BULLETS = "○●▪■•◦※";
     // "지원자격:" 처럼 다음 요건이 시작되는 자리
     private static final String NEXT_REQUIREMENT =
@@ -36,7 +36,7 @@ public final class ContactRemover {
             Pattern.compile("(?:담당자|문의처|연락처)[ \\t]+" + NAME + "[ \\t]?" + TITLE),
             // 줄 처음이나 문의 표지 뒤의 "이름 직급"
             Pattern.compile("(?m)(?:(?<=^[ \\t" + BULLETS + "\\-*·]{0,6})|(?<=" + CONTACT_WORD + "[ \\t]{1,3}))"
-                    + PERSON + "[ \\t]?" + TITLE + "(?=[ \\t]*(?:$|[,.)\\]/|(\\[☎]|" + PHONE + "|" + EMAIL + "))"),
+                    + PERSON + "[ \\t]?" + TITLE + "(?=[ \\t]*(?:$|[,.:：)\\]/|(\\[☎]|" + PHONE + "|" + EMAIL + "))"),
             // 직급이나 연락처 없이 이름만 적고 끝난 곳
             Pattern.compile("(?m)(?<=" + CONTACT_WORD + "[ \\t]{1,3})" + PERSON + "(?=[ \\t]*(?:$|[,.)\\]/]))"),
             // 연락처 바로 앞의 말
