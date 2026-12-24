@@ -21,6 +21,11 @@ public interface PostingCollector {
         return Set.of();
     }
 
+    /** 한 번에 저장하는 공고 수의 상한. 넘으면 앞에서부터 저장하고 사라진 공고는 마감하지 않는다. */
+    default int maxPostings() {
+        return CrawlRunner.MAX_POSTINGS_PER_RUN;
+    }
+
     /**
      * 이 수집기 공고의 원문 링크가 모두 시작하는 앞부분. 다른 수집기의 공고와 겹치지 않게 '/'처럼 끝이 분명하게 적는다. 여기에 들고
      * 목록에서 안 보이는 공고를 마감한다.

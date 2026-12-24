@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -345,6 +346,34 @@ class CrawlRunnerTest {
 
         assertThat(collected()).hasSize(2);
         assertThat(site.requested).doesNotContain("https://jobs.example/robots.txt");
+    }
+
+    @Test
+    @DisplayName("상한을 정한 수집기는 100건을 넘겨 저장하고, 다 읽었으면 사라진 공고도 판단한다")
+    void collectorSetsItsOwnLimit() {
+        crawl();
+        int total = CrawlRunner.MAX_POSTINGS_PER_RUN + 1;
+        PostingCollector many = new FakeSiteCollector() {
+            @Override
+            public int maxPostings() {
+                return total;
+            }
+
+            @Override
+            public List<PostingTask> list(CrawlSession session) {
+                return IntStream.range(0, total)
+                        .<PostingTask>mapToObj(number -> () -> new CollectedPosting(
+                                "가나상사", "총무 " + number, null, null, null, FakeSiteCollector.LIST + "/many" + number))
+                        .toList();
+            }
+        };
+
+        runner("team@jobs.example", true, many).run("all");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(at("/many" + (total - 1)).getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
     }
 
     @Test

@@ -186,8 +186,9 @@ public class CrawlRunner implements ApplicationRunner {
         boolean allSeen = true;
         int attempted = 0;
         int failed = 0;
+        int limit = collector.maxPostings();
         for (PostingTask task : tasks) {
-            if (attempted >= MAX_POSTINGS_PER_RUN || Thread.currentThread().isInterrupted()) {
+            if (attempted >= limit || Thread.currentThread().isInterrupted()) {
                 break;
             }
             attempted++;
