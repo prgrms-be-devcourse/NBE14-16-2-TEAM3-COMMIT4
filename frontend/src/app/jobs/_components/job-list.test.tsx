@@ -363,6 +363,24 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
 
     expect(box().value).toBe("서버");
   });
+
+  it("켰다 바로 끄고 뒤로 가면, 중간 주소가 건너뛰어졌어도 따라간다", () => {
+    address.delayed = true;
+    server();
+    renderPage(<JobList />);
+    press(/^경력/);
+    pick("신입");
+    pick("신입");
+    // 라우터가 중간 주소를 건너뛰고 마지막 것(처음과 같은 주소)만 반영한다.
+    act(() => address.apply(address.waiting.at(-1)!));
+
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      address.apply("/jobs?career=NEW");
+    });
+
+    expect(checked("신입")).toBe(true);
+  });
 });
 
 describe("공고 목록: 새 조건의 응답을 기다릴 때", () => {
