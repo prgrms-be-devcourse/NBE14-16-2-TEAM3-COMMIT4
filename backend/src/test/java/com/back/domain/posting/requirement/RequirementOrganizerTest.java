@@ -136,6 +136,33 @@ class RequirementOrganizerTest {
     }
 
     @Test
+    @DisplayName("수집 공고의 글은 담당자 이름, 전화번호, 이메일을 빼고 보낸다")
+    void removesContactsBeforeSending() {
+        Long postingId = fixture.crawled("https://example.com/jobs/contacts");
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("""
+                ○ 사서 자격증 소지자 (홍길동 주무관 02-123-4567, hong.gd@inst.or.kr)
+                ○ 문의: 인사팀 김영희 주임
+                ○ 담당자 최민수 과장
+                ○ 채용 문의 박철수 ☎ 1588-1234
+                ○ 이영수 대리(031)555-6666, 010 1234 5678(정하늘), +82-10-9999-8888
+                ○ 지원서 hr@inst.go.kr
+                ○ 2026.01.02 ~ 2026.12.31 근무 가능자
+                ○ 경력 3년 이상 팀장 경력 우대, 담당 업무 경험자
+                """));
+        aiClient.reply(EMPTY);
+
+        assertThat(organizers.organizer(aiClient, false, reader).organize(postingId))
+                .isEqualTo(Outcome.DONE);
+
+        assertThat(aiClient.prompts()).singleElement().satisfies(prompt -> assertThat(prompt.content())
+                .doesNotContain("홍길동", "김영희", "최민수", "박철수", "이영수", "정하늘")
+                .doesNotContain("123-4567", "1588", "555-6666", "1234 5678", "9999", "@", "hong", "inst.")
+                .contains("총무 담당자", "사서 자격증 소지자", "2026.01.02 ~ 2026.12.31 근무 가능자")
+                .contains("경력 3년 이상 팀장 경력 우대, 담당 업무 경험자"));
+    }
+
+    @Test
     @DisplayName("본문을 읽어 요건, 기준, 연차를 저장하고 DONE 이 된다")
     void organizes() {
         Long postingId = fixture.imported(userId, URL, BODY);

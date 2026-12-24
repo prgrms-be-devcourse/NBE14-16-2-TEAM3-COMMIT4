@@ -225,7 +225,9 @@ public class RequirementOrganizer {
 
     private Outcome ask(Target target, String body) {
         // 가져온 공고의 제목, 회사 이름, 마감일은 사용자가 고칠 수 있다. 요건은 다른 사용자에게 복사되므로 보내지 않는다.
-        String content = target.sourceType() == SourceType.USER ? body : target.title() + "\n" + body;
+        String content = target.sourceType() == SourceType.USER
+                ? body
+                : ContactRemover.remove(target.title() + "\n" + body);
         AiCallRequest<RequirementAnswer> request = new AiCallRequest<>(
                 AiCallType.REQUIREMENT,
                 target.ownerUserId(),
