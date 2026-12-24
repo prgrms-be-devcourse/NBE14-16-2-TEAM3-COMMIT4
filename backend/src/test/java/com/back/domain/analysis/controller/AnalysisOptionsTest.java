@@ -194,6 +194,22 @@ class AnalysisOptionsTest {
         jdbc.update("delete from ai_call_logs where user_id = ?", userId);
     }
 
+    @Test
+    @DisplayName("요건이 아직 정리되지 않은 공고면 창을 열 때 409 다. 정리에 실패한 공고는 열리고, 남의 지원 id 는 그대로 404 다")
+    void requirementsNotReady() throws Exception {
+        Long othersApplicationId = fixture.addApplication(fixture.createUser(), postingId);
+        jdbc.update("update job_postings set requirement_status = 'PENDING' where id = ?", postingId);
+
+        options()
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("REQUIREMENTS_NOT_READY"));
+        options("applicationId", othersApplicationId.toString()).andExpect(status().isNotFound());
+
+        jdbc.update("update job_postings set requirement_status = 'FAILED' where id = ?", postingId);
+
+        options().andExpect(status().isOk());
+    }
+
     private Long version(String docType, String name) {
         return fixture.addVersion(fixture.addDocument(userId, docType, name), 1, null, "글");
     }

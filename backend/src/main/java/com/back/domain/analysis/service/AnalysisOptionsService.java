@@ -17,6 +17,8 @@ import com.back.domain.document.entity.DocumentVersion;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.VersionChoice;
+import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.RequirementStatus;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
@@ -47,10 +49,14 @@ public class AnalysisOptionsService {
     private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
 
     public AnalysisOptionsResponse getOptions(Long userId, Long postingId, Long applicationId) {
-        if (jobPostingRepository.findVisibleWithCompany(postingId, userId).isEmpty()) {
-            throw new BusinessException(ErrorCode.NOT_FOUND);
-        }
+        JobPosting posting = jobPostingRepository
+                .findVisibleWithCompany(postingId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         Optional<Application> application = findApplication(userId, postingId, applicationId);
+        // 404 를 다 본 뒤에 본다. 남의 것이 있는지 이 응답으로 드러나면 안 된다.
+        if (posting.getRequirementStatus() == RequirementStatus.PENDING) {
+            throw new BusinessException(ErrorCode.REQUIREMENTS_NOT_READY);
+        }
         Map<DocType, Long> baseVersionIds = baseDocumentRepository.findByUserId(userId).stream()
                 .collect(Collectors.toMap(
                         BaseDocument::getDocType,
