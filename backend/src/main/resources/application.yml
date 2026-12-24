@@ -66,16 +66,15 @@ app:
     # 그린하우스, 레버를 쓰는 회사. 이름표: { company: 회사 이름 } 을 더하면 수집기(greenhouse-이름표, lever-이름표)가 생긴다.
     # 그린하우스에서 원문 링크가 회사 자체 채용 화면이면 link-prefix 에 링크 앞부분을 적는다. 모두 꺼진 채이고 아래 collectors 에서 켠다
     greenhouse:
-      daangn: { company: 당근, link-prefix: "https://about.daangn.com?gh_jid=" }
       furiosaai: { company: 퓨리오사AI, link-prefix: "https://furiosa.ai/careers?gh_jid=" }
       seoulrobotics: { company: 서울로보틱스 }
       moloco: { company: 몰로코 }
       casetify: { company: 케이스티파이 }
       sendbird: { company: 센드버드, link-prefix: "https://sendbird.com/careers?gh_jid=" }
     lever:
+      # 약관을 사람이 직접 읽기 전에는 켜지 않는다
       zoyi: { company: 채널톡 }
       matchgroup: { company: 매치그룹 }
-      clovirtualfashion: { company: 클로버추얼패션 }
       hypebeast: { company: 하입비스트 }
     # 수집기마다 켜고 끈다. 적지 않은 수집기는 꺼져 있다. 예: { example: { enabled: true } }
     collectors: {}

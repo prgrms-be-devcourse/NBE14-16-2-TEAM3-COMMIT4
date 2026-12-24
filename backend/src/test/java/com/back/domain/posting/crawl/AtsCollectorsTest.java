@@ -135,8 +135,8 @@ class AtsCollectorsTest {
     }
 
     @Test
-    @DisplayName("처음 넣은 10곳은 모두 꺼져 있고 원문 링크 앞부분이 겹치지 않는다")
-    void startsWithTenCompaniesTurnedOff() {
+    @DisplayName("처음 넣은 8곳은 모두 꺼져 있고 원문 링크 앞부분이 겹치지 않는다")
+    void startsWithEightCompaniesTurnedOff() {
         Map<String, String> prefixes = collectors.stream()
                 .filter(collector -> collector.key().matches("(greenhouse|lever)-.*"))
                 .filter(collector -> !collector.key().contains("added"))
@@ -144,7 +144,6 @@ class AtsCollectorsTest {
 
         assertThat(prefixes)
                 .containsOnlyKeys(
-                        "greenhouse-daangn",
                         "greenhouse-furiosaai",
                         "greenhouse-seoulrobotics",
                         "greenhouse-moloco",
@@ -152,9 +151,7 @@ class AtsCollectorsTest {
                         "greenhouse-sendbird",
                         "lever-zoyi",
                         "lever-matchgroup",
-                        "lever-clovirtualfashion",
                         "lever-hypebeast")
-                .containsEntry("greenhouse-daangn", "https://about.daangn.com?gh_jid=")
                 .containsEntry("greenhouse-furiosaai", "https://furiosa.ai/careers?gh_jid=")
                 .containsEntry("greenhouse-sendbird", "https://sendbird.com/careers?gh_jid=")
                 .containsEntry("greenhouse-moloco", "https://job-boards.greenhouse.io/moloco/jobs/")
