@@ -1,0 +1,145 @@
+package com.back.domain.analysis.controller;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.back.domain.document.support.DocumentFixture;
+import com.back.global.security.LoginUser;
+import com.back.support.IntegrationTest;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@IntegrationTest
+@AutoConfigureMockMvc
+class AnalysisQueryTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private DocumentFixture fixture;
+    private Long userId;
+
+    @BeforeEach
+    void setUp(@Value("${app.storage.path}") String folder) throws Exception {
+        fixture = new DocumentFixture(jdbc, folder);
+        userId = fixture.createUser();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        fixture.clean();
+    }
+
+    @Test
+    @DisplayName("내 분석 결과가 열린다")
+    void detail() throws Exception {
+        Long postingId = posting("토스", "Server Developer");
+        Long applicationId = fixture.addApplication(userId, postingId);
+        Long analysisId = done(userId, postingId, applicationId);
+        Long requirementId = requirement(postingId, "REQUIRED", "Java 3년 이상");
+        fixture.insert(
+                "insert into tailored_analysis_items (analysis_id, requirement_id, requirement_kind, result,"
+                        + " posting_quote, document_quote, evidence_doc_type) values (?, ?, 'REQUIRED', 'CONFIRMED',"
+                        + " 'Java 3년 이상', '결제 서버 3년 운영', 'RESUME')",
+                analysisId,
+                requirementId);
+        item(analysisId, requirement(postingId, "REQUIRED", "AWS"), "REQUIRED", "AWS 운영 경험", "써 보세요", "RESUME");
+        document(analysisId, "RESUME", fixture.addFile(userId), "이력서 v3");
+
+        open(analysisId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(analysisId))
+                .andExpect(jsonPath("$.data.postingId").value(postingId))
+                .andExpect(jsonPath("$.data.applicationId").value(applicationId))
+                .andExpect(jsonPath("$.data.status").value("DONE"))
+                .andExpect(jsonPath("$.data.unavailableReason").value((Object) null))
+                .andExpect(jsonPath("$.data.requiredMatchRate").value(75.0))
+                .andExpect(jsonPath("$.data.verdict").value("GOOD"))
+                .andExpect(jsonPath("$.data.items[0].requirementId").value(requirementId))
+                .andExpect(jsonPath("$.data.items[0].kind").value("REQUIRED"))
+                .andExpect(jsonPath("$.data.items[0].result").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.items[0].postingQuote").value("Java 3년 이상"))
+                .andExpect(jsonPath("$.data.items[0].evidence.docType").value("RESUME"))
+                .andExpect(jsonPath("$.data.items[0].evidence.quote").value("결제 서버 3년 운영"))
+                .andExpect(jsonPath("$.data.items[0].suggestion").value((Object) null))
+                .andExpect(jsonPath("$.data.items[1].evidence").value((Object) null))
+                .andExpect(jsonPath("$.data.items[1].suggestion.docType").value("RESUME"))
+                .andExpect(jsonPath("$.data.items[1].suggestion.text").value("써 보세요"))
+                .andExpect(jsonPath("$.data.documents[0].docType").value("RESUME"))
+                .andExpect(jsonPath("$.data.documents[0].label").value("이력서 v3"))
+                .andExpect(jsonPath("$.data.documents[0].fileAvailable").value(true))
+                .andExpect(jsonPath("$.data.createdAt").value("2026-12-21T10:00:00+09:00"));
+    }
+
+    private ResultActions open(Long analysisId) throws Exception {
+        return perform(get("/api/v1/analyses/{analysisId}", analysisId));
+    }
+
+    private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
+        LoginUser loginUser = new LoginUser(userId);
+        return mockMvc.perform(
+                request.with(authentication(new UsernamePasswordAuthenticationToken(loginUser, null, List.of()))));
+    }
+
+    private Long posting(String company, String title) {
+        return fixture.addPosting(null, company, title);
+    }
+
+    private Long done(Long owner, Long postingId, Long applicationId) {
+        return fixture.insert(
+                "insert into tailored_analyses (user_id, posting_id, application_id, bundle_key, status,"
+                        + " required_match_rate, verdict, created_at)"
+                        + " values (?, ?, ?, ?, 'DONE', 75.0, 'GOOD', '2026-12-21 10:00:00')",
+                owner,
+                postingId,
+                applicationId,
+                "0".repeat(64));
+    }
+
+    private Long requirement(Long postingId, String kind, String content) {
+        return fixture.insert(
+                "insert into posting_requirements (posting_id, kind, content) values (?, ?, ?)",
+                postingId,
+                kind,
+                content);
+    }
+
+    private void item(
+            Long analysisId, Long requirementId, String kind, String quote, String suggestion, String suggestDocType) {
+        fixture.insert(
+                "insert into tailored_analysis_items (analysis_id, requirement_id, requirement_kind, result,"
+                        + " posting_quote, suggestion, suggest_doc_type) values (?, ?, ?, 'NOT_FOUND', ?, ?, ?)",
+                analysisId,
+                requirementId,
+                kind,
+                quote,
+                suggestion,
+                suggestDocType);
+    }
+
+    private void document(Long analysisId, String docType, Long fileId, String label) {
+        jdbc.update(
+                "insert into tailored_analysis_documents (analysis_id, doc_type, stored_file_id, version_label)"
+                        + " values (?, ?, ?, ?)",
+                analysisId,
+                docType,
+                fileId,
+                label);
+    }
+}
