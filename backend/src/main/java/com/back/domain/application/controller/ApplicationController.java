@@ -11,6 +11,7 @@ import com.back.domain.application.dto.ApplicationUpdateRequest;
 import com.back.domain.application.dto.ApplicationVersionUploadRequest;
 import com.back.domain.application.dto.ApplicationVersionUploadResponse;
 import com.back.domain.application.entity.ApplicationStatus;
+import com.back.domain.application.service.ApplicationDeleteService;
 import com.back.domain.application.service.ApplicationDetailService;
 import com.back.domain.application.service.ApplicationDocumentService;
 import com.back.domain.application.service.ApplicationQueryService;
@@ -56,6 +57,7 @@ public class ApplicationController {
     private final ApplicationDetailService applicationDetailService;
     private final ApplicationDocumentService applicationDocumentService;
     private final ApplicationStatusService applicationStatusService;
+    private final ApplicationDeleteService applicationDeleteService;
 
     @GetMapping("/applications")
     public ApiResponse<ApplicationListResponse> list(
@@ -85,6 +87,12 @@ public class ApplicationController {
             @Valid @RequestBody ApplicationUpdateRequest request) {
         return ApiResponse.ok(
                 applicationService.changeDeadlineAlert(loginUser.id(), applicationId, request.deadlineAlertOn()));
+    }
+
+    @DeleteMapping("/applications/{applicationId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long applicationId) {
+        applicationDeleteService.delete(loginUser.id(), applicationId);
     }
 
     @PatchMapping("/applications/{applicationId}/status")

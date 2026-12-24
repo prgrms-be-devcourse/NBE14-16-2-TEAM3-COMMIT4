@@ -26,6 +26,15 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     @Query("select a.status as status, count(a) as count from Application a where a.userId = :userId group by a.status")
     List<StatusCount> countByStatus(Long userId);
 
+    @Query("""
+            select v.storedFile.id from ApplicationDocumentVersion v
+            where v.applicationDocument.application.id = :applicationId
+            union
+            select s.storedFile.id from SubmittedDocument s
+            where s.statusHistory.application.id = :applicationId
+            """)
+    List<Long> findStoredFileIds(Long applicationId);
+
     interface StatusCount {
         ApplicationStatus getStatus();
 
