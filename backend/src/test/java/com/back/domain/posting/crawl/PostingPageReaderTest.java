@@ -22,7 +22,7 @@ class PostingPageReaderTest {
 
     private final FakeSite site = new FakeSite();
     private final RequestThrottle throttle = new RequestThrottle(() -> 0L, duration -> {});
-    private final ImportPolicy policy = new ImportPolicy();
+    private final ImportPolicy policy = new ImportPolicy(new PostingImportProperties(30, List.of()));
 
     @Test
     @DisplayName("robots.txt 를 확인하고 읽어 마지막 주소와 내용을 준다")
@@ -133,7 +133,7 @@ class PostingPageReaderTest {
     @DisplayName("정책이 막은 호스트는 요청하지 않고, 공고로 보지 않는 페이지는 POSTING_NOT_FOUND")
     void followsPolicy() {
         site.html(URL, PAGE);
-        ImportPolicy strict = new ImportPolicy() {
+        ImportPolicy strict = new ImportPolicy(new PostingImportProperties(30, List.of())) {
             @Override
             public boolean allowsHost(String host) {
                 return !host.equals("blocked.example");
@@ -161,7 +161,7 @@ class PostingPageReaderTest {
     @DisplayName("정책이 막은 호스트로 넘기면 그 호스트에는 요청하지 않는다")
     void doesNotRequestBlockedRedirect() {
         site.redirect(URL, "https://blocked.example/1");
-        ImportPolicy strict = new ImportPolicy() {
+        ImportPolicy strict = new ImportPolicy(new PostingImportProperties(30, List.of())) {
             @Override
             public boolean allowsHost(String host) {
                 return !host.equals("blocked.example");

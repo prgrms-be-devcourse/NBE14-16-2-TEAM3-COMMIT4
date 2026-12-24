@@ -102,6 +102,96 @@ app:
   posting-import:
     # 한 사람이 하루에 주소로 새로 가져올 수 있는 공고 수
     daily-limit: ${POSTING_IMPORT_DAILY_LIMIT:30}
+    # 이용약관이 자동 읽기를 금지한 것을 확인한 곳. 적은 이름과 그 하위 주소를 읽지 않고, 수집하지 않는 곳의 기록과 같이 고친다
+    blocked-hosts:
+      - 3billion.io
+      - about.myrealtrip.com
+      - aboutcoupang.com
+      - airsmedical.notion.site
+      - autocrypt.io
+      - bitmax.im
+      - blankcorp.kr
+      - bucketplace.com
+      - buzzvil.com
+      - campfireani.com
+      - career.barogo.com
+      - career.gangnamunni.com
+      - career.hyundai-autoever.com
+      - career.kakaopaysec.com
+      - career.kakaostyle.com
+      - career.spartaclub.kr
+      - career.woowahan.com
+      - career.wrtn.io
+      - careers.bankwareglobal.com
+      - careers.codeit.com
+      - careers.devsisters.com
+      - careers.hybecorp.com
+      - careers.jnj.com
+      - careers.kakaoent.com
+      - careers.kakaoenterprise.com
+      - careers.kakaopay.com
+      - careers.lg.com
+      - careers.sktelecom.com
+      - careers.smilegate.com
+      - careers.upstage.ai
+      - careers.yanolja.co
+      - celltrion.recruiter.co.kr
+      - cj.net
+      - clo-set.com
+      - company.doctornow.co.kr
+      - corporate.sentbe.com
+      - daangn.com
+      - dongwon-recruit.com
+      - dongwon.com
+      - elice.io
+      - elice.page
+      - energyx.ai
+      - greetinghr.com
+      - hanwhain.com
+      - hlbpharma.co.kr
+      - hypebeast.kr
+      - igaworks.com
+      - jennifersoft.com
+      - job.shinsegae.com
+      - jobisnvillains.com
+      - kcd.co.kr
+      - kisti.re.kr
+      - konantech.com
+      - kr.thisiseng.com
+      - labgenomics.co.kr
+      - lablup.com
+      - liner.com
+      - moloco.com
+      - musinsacareers.com
+      - ninehire.com
+      - ninehire.site
+      - pmirnc.com
+      - quadminers.com
+      - rainbow-robotics.com
+      - recruit.ab180.co
+      - recruit.coinonecorp.com
+      - recruit.eduwill.net
+      - recruit.ehyundai.com
+      - recruit.hd.com
+      - recruit.kakaogames.com
+      - recruit.navercloudcorp.com
+      - recruit.navercorp.com
+      - recruit.naverfincorp.com
+      - recruit.naverlabs.com
+      - recruit.naverz-corp.com
+      - recruit.snowcorp.com
+      - recruit.webtoonscorp.com
+      - samsungcareers.com
+      - scatterlab.co.kr
+      - skbroadband.com
+      - skcareers.com
+      - soomgo.team
+      - spacebring.com
+      - talent.hyundai.com
+      - team.backpac.kr
+      - thedotscorp.com
+      - thewc.co.kr
+      - toss.im
   cors:
     # 쉼표로 나눠 여러 개를 넣을 수 있다. 예: http://localhost:3000,https://example.com
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}

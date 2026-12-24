@@ -2,6 +2,7 @@ package com.back.domain.posting.crawl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
@@ -9,7 +10,29 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class ImportPolicyTest {
 
-    private final ImportPolicy policy = new ImportPolicy();
+    private final ImportPolicy policy =
+            new ImportPolicy(new PostingImportProperties(30, List.of("banned.example", "jobs.terms.example")));
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "banned.example",
+                "www.banned.example",
+                "a.b.BANNED.example",
+                "banned.example.",
+                "jobs.terms.example"
+            })
+    @DisplayName("금지를 적은 호스트와 그 하위 주소는 읽지 않는다")
+    void blockedHosts(String host) {
+        assertThat(policy.allowsHost(host)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"notbanned.example", "banned.example.org", "terms.example", "jobs.example"})
+    @DisplayName("이름만 비슷한 호스트와 상위 주소는 막지 않는다")
+    void otherHosts(String host) {
+        assertThat(policy.allowsHost(host)).isTrue();
+    }
 
     @ParameterizedTest
     @NullSource

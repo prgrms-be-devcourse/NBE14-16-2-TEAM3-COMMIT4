@@ -1,5 +1,6 @@
 package com.back.domain.posting.service;
 
+import com.back.domain.posting.crawl.PostingImportProperties;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.time.Clock;

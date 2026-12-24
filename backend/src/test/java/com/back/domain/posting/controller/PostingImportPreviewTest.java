@@ -87,6 +87,25 @@ class PostingImportPreviewTest extends PostingImportTestBase {
     }
 
     @Test
+    @DisplayName("약관이 금지한 곳은 요청하지 않고, 그리로 넘기는 주소도 POSTING_UNREADABLE")
+    void termsForbidden() throws Exception {
+        redirect(url("/s/1"), "https://careers.daangn.com/jobs/1");
+
+        for (String entered : new String[] {
+            "https://daangn.com/1", "https://www.daangn.com/jobs/1", "https://acme.career.greetinghr.com/o/1"
+        }) {
+            preview(userId, entered)
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"));
+        }
+        assertThat(requested).isEmpty();
+
+        preview(userId, url("/s/1")).andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"));
+        add(userId, url("/s/1")).andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"));
+        assertThat(requested).noneMatch(requestedUrl -> requestedUrl.contains("daangn"));
+    }
+
+    @Test
     @DisplayName("로그인해야 한다")
     void needsLogin() throws Exception {
         preview(null, url("/jobs/1")).andExpect(status().isUnauthorized());
