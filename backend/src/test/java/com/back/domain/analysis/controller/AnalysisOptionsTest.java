@@ -99,12 +99,64 @@ class AnalysisOptionsTest {
                 .containsEntry("COVER_LETTER", List.of());
     }
 
+    @Test
+    @DisplayName("지원에 붙인 문서가 베이스보다 먼저 처음 값이고, 붙이지 않은 종류는 베이스다")
+    void attachedDocuments() throws Exception {
+        Long baseResumeId = version("RESUME", "베이스 이력서");
+        Long attachedResumeId = version("RESUME", "토스용 이력서");
+        Long basePortfolioId = version("PORTFOLIO", "포트폴리오");
+        fixture.setBase(userId, "RESUME", baseResumeId);
+        fixture.setBase(userId, "PORTFOLIO", basePortfolioId);
+        Long applicationId = fixture.addApplication(userId, postingId);
+        fixture.attach(applicationId, "RESUME", attachedResumeId);
+
+        String response =
+                body(options("applicationId", applicationId.toString()).andExpect(status().isOk()));
+
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.defaults"))
+                .containsEntry("RESUME", option("DOCUMENT_VERSION", attachedResumeId, "토스용 이력서 v1"))
+                .containsEntry("PORTFOLIO", option("DOCUMENT_VERSION", basePortfolioId, "포트폴리오 v1 (베이스)"))
+                .containsEntry("COVER_LETTER", null);
+    }
+
+    @Test
+    @DisplayName("공고 안 새 버전이 있으면 최신 것이 처음 값이다. applicationId 를 안 줘도 담은 공고면 같다")
+    void applicationVersions() throws Exception {
+        Long sourceId = version("RESUME", "백엔드 이력서");
+        Long applicationId = fixture.addApplication(userId, postingId);
+        Long slotId = fixture.attach(applicationId, "RESUME", sourceId);
+        Long second = fixture.addApplicationVersion(slotId, 2, fixture.addFile(userId));
+        Long third = fixture.addApplicationVersion(slotId, 3, fixture.addFile(userId));
+        Map<String, Object> latest = option("APPLICATION_VERSION", third, "백엔드 이력서 v1에서 시작, 공고 안 v3");
+
+        for (ResultActions result : List.of(options("applicationId", applicationId.toString()), options())) {
+            String response = body(result.andExpect(status().isOk()));
+
+            assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.defaults"))
+                    .containsEntry("RESUME", latest);
+            assertThat(JsonPath.<List<Object>>read(response, "$.data.choices.RESUME"))
+                    .containsExactly(
+                            latest,
+                            option("APPLICATION_VERSION", second, "백엔드 이력서 v1에서 시작, 공고 안 v2"),
+                            option("DOCUMENT_VERSION", sourceId, "백엔드 이력서 v1"));
+        }
+    }
+
+    private Long version(String docType, String name) {
+        return fixture.addVersion(fixture.addDocument(userId, docType, name), 1, null, "글");
+    }
+
     private static Map<String, Object> option(String source, Long versionId, String label) {
         return Map.of("source", source, "versionId", versionId.intValue(), "label", label);
     }
 
-    private ResultActions options() throws Exception {
-        return perform(get("/api/v1/analyses/options").param("postingId", postingId.toString()));
+    private ResultActions options(String... params) throws Exception {
+        MockHttpServletRequestBuilder request =
+                get("/api/v1/analyses/options").param("postingId", postingId.toString());
+        for (int i = 0; i < params.length; i += 2) {
+            request.param(params[i], params[i + 1]);
+        }
+        return perform(request);
     }
 
     private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {

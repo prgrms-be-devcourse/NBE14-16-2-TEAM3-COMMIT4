@@ -38,8 +38,10 @@ public class AnalysisController {
 
     @GetMapping("/options")
     public ApiResponse<AnalysisOptionsResponse> options(
-            @AuthenticationPrincipal LoginUser loginUser, @RequestParam long postingId) {
-        return ApiResponse.ok(optionsService.getOptions(loginUser.id(), postingId));
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam long postingId,
+            @RequestParam(required = false) Long applicationId) {
+        return ApiResponse.ok(optionsService.getOptions(loginUser.id(), postingId, applicationId));
     }
 
     @GetMapping("/{analysisId}")

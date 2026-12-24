@@ -3,14 +3,24 @@ package com.back.domain.analysis.service;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse.Option;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse.Source;
+import com.back.domain.application.entity.Application;
+import com.back.domain.application.entity.ApplicationDocument;
+import com.back.domain.application.repository.ApplicationDocumentRepository;
+import com.back.domain.application.repository.ApplicationDocumentVersionRepository;
+import com.back.domain.application.repository.ApplicationRepository;
+import com.back.domain.application.repository.ApplicationVersionChoice;
 import com.back.domain.document.entity.BaseDocument;
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.entity.DocumentVersion;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.VersionChoice;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,31 +33,75 @@ public class AnalysisOptionsService {
 
     private final BaseDocumentRepository baseDocumentRepository;
     private final DocumentVersionRepository documentVersionRepository;
+    private final ApplicationRepository applicationRepository;
+    private final ApplicationDocumentRepository applicationDocumentRepository;
+    private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
 
-    public AnalysisOptionsResponse getOptions(Long userId, Long postingId) {
+    public AnalysisOptionsResponse getOptions(Long userId, Long postingId, Long applicationId) {
+        // 공고 상세에서 열면 applicationId 가 없다. 담은 공고면 그 지원에 붙인 문서가 처음 값이다.
+        Optional<Application> application = applicationId == null
+                ? applicationRepository.findByUserIdAndPostingId(userId, postingId)
+                : applicationRepository.findByIdAndUserId(applicationId, userId);
         Map<DocType, Long> baseVersionIds = baseDocumentRepository.findByUserId(userId).stream()
                 .collect(Collectors.toMap(
                         BaseDocument::getDocType,
                         base -> base.getDocumentVersion().getId()));
         List<VersionChoice> versions = documentVersionRepository.findChoices(userId);
 
-        Map<DocType, List<Option>> choices = versions.stream()
-                .collect(Collectors.groupingBy(
-                        VersionChoice::docType,
-                        Collectors.mapping(version -> option(version, baseVersionIds), Collectors.toList())));
-        Map<Long, Option> options = choices.values().stream()
-                .flatMap(List::stream)
-                .collect(Collectors.toMap(Option::versionId, Function.identity()));
+        Map<DocType, List<Option>> choices = new EnumMap<>(DocType.class);
+        // id 는 source 안에서만 겹치지 않는다.
+        Map<Long, Option> documentOptions = new HashMap<>();
+        Map<DocType, Option> defaults = new EnumMap<>(DocType.class);
+        for (VersionChoice version : versions) {
+            Option option = option(version, baseVersionIds);
+            documentOptions.put(version.versionId(), option);
+        }
+        baseVersionIds.forEach((docType, versionId) -> defaults.put(docType, documentOptions.get(versionId)));
+        application.ifPresent(found -> addApplicationDocuments(found.getId(), documentOptions, choices, defaults));
+        // 공고 안 버전이 먼저 오고 내 문서의 버전이 뒤에 온다.
+        versions.forEach(version -> add(choices, version.docType(), documentOptions.get(version.versionId())));
+
         return new AnalysisOptionsResponse(
                 postingId,
                 new AnalysisOptionsResponse.Defaults(
-                        options.get(baseVersionIds.get(DocType.RESUME)),
-                        options.get(baseVersionIds.get(DocType.PORTFOLIO)),
-                        options.get(baseVersionIds.get(DocType.COVER_LETTER))),
+                        defaults.get(DocType.RESUME),
+                        defaults.get(DocType.PORTFOLIO),
+                        defaults.get(DocType.COVER_LETTER)),
                 new AnalysisOptionsResponse.Choices(
                         choices.getOrDefault(DocType.RESUME, List.of()),
                         choices.getOrDefault(DocType.PORTFOLIO, List.of()),
                         choices.getOrDefault(DocType.COVER_LETTER, List.of())));
+    }
+
+    /** 붙인 문서가 있는 종류는 처음 값을 바꾼다. 공고 안 버전이 있으면 최신 것, 없으면 붙인 원본 버전이다. */
+    private void addApplicationDocuments(
+            Long applicationId,
+            Map<Long, Option> documentOptions,
+            Map<DocType, List<Option>> choices,
+            Map<DocType, Option> defaults) {
+        Map<DocType, DocumentVersion> sources =
+                applicationDocumentRepository.findByApplicationId(applicationId).stream()
+                        .collect(Collectors.toMap(
+                                ApplicationDocument::getDocType, ApplicationDocument::getSourceVersion));
+        sources.forEach((docType, source) -> defaults.put(docType, documentOptions.get(source.getId())));
+
+        // 최신 버전부터 온다.
+        for (ApplicationVersionChoice version : applicationDocumentVersionRepository.findChoices(applicationId)) {
+            DocumentVersion source = sources.get(version.docType());
+            Option option = new Option(
+                    Source.APPLICATION_VERSION,
+                    version.versionId(),
+                    "%s v%d에서 시작, 공고 안 v%d"
+                            .formatted(source.getDocument().getName(), source.getVersionNo(), version.versionNo()));
+            if (!choices.containsKey(version.docType())) {
+                defaults.put(version.docType(), option);
+            }
+            add(choices, version.docType(), option);
+        }
+    }
+
+    private static void add(Map<DocType, List<Option>> choices, DocType docType, Option option) {
+        choices.computeIfAbsent(docType, key -> new ArrayList<>()).add(option);
     }
 
     private static Option option(VersionChoice version, Map<DocType, Long> baseVersionIds) {
