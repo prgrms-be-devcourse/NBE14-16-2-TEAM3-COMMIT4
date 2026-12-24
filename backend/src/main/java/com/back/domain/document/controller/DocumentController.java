@@ -2,6 +2,7 @@ package com.back.domain.document.controller;
 
 import com.back.domain.document.dto.BaseDocumentRequest;
 import com.back.domain.document.dto.BaseDocumentResponse;
+import com.back.domain.document.dto.CompareMode;
 import com.back.domain.document.dto.DocumentDeleteResponse;
 import com.back.domain.document.dto.DocumentDetailResponse;
 import com.back.domain.document.dto.DocumentListResponse;
@@ -9,10 +10,12 @@ import com.back.domain.document.dto.DocumentRenameRequest;
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
 import com.back.domain.document.dto.StorageResponse;
+import com.back.domain.document.dto.VersionCompareResponse;
 import com.back.domain.document.dto.VersionUploadRequest;
 import com.back.domain.document.dto.VersionUploadResponse;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.service.BaseDocumentService;
+import com.back.domain.document.service.DocumentCompareService;
 import com.back.domain.document.service.DocumentDeleteService;
 import com.back.domain.document.service.DocumentQueryService;
 import com.back.domain.document.service.DocumentService;
@@ -51,6 +54,7 @@ public class DocumentController {
     private final DocumentQueryService documentQueryService;
     private final DocumentDeleteService documentDeleteService;
     private final BaseDocumentService baseDocumentService;
+    private final DocumentCompareService documentCompareService;
 
     @GetMapping("/documents")
     public ApiResponse<DocumentListResponse> list(
@@ -111,6 +115,16 @@ public class DocumentController {
     public void deleteVersion(
             @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long documentId, @PathVariable Long versionId) {
         documentDeleteService.deleteVersion(loginUser.id(), documentId, versionId);
+    }
+
+    @GetMapping("/documents/{documentId}/compare")
+    public ApiResponse<VersionCompareResponse> compare(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long documentId,
+            @RequestParam Long from,
+            @RequestParam Long to,
+            @RequestParam(defaultValue = "CHANGES") CompareMode mode) {
+        return ApiResponse.ok(documentCompareService.compare(loginUser.id(), documentId, from, to, mode));
     }
 
     @GetMapping("/base-documents")

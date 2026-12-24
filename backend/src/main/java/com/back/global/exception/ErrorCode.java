@@ -84,6 +84,10 @@ public enum ErrorCode {
     // 베이스 문서 (API 명세 3-15)
     REVIEW_REQUIRED(HttpStatus.CONFLICT, "REVIEW_REQUIRED", "검토한 버전만 베이스로 정할 수 있어요. 먼저 검토해 주세요."),
 
+    // 버전 비교 (API 명세 3-10)
+    TEXT_NOT_EXTRACTED(HttpStatus.CONFLICT, "TEXT_NOT_EXTRACTED", "글자를 읽지 못한 파일이라 비교할 수 없어요."),
+    COMPARE_TOO_LARGE(HttpStatus.CONFLICT, "COMPARE_TOO_LARGE", "문서가 너무 길어서 비교할 수 없어요."),
+
     // 지원 (API 명세 5-1)
     ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요."),
 
