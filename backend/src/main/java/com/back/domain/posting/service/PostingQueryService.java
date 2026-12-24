@@ -83,7 +83,11 @@ public class PostingQueryService {
         List<PostingRequirement> requirements = postingRequirementRepository.findAllOfPosting(posting);
         return PostingDetailResponse.of(
                 posting,
-                PostingSummaryResponse.of(posting, List.of(), null, LocalDateTime.now(ZoneId.systemDefault())),
+                PostingSummaryResponse.of(
+                        posting,
+                        skillsOf(List.of(posting)).getOrDefault(postingId, List.of()),
+                        applicationsOf(userId, List.of(posting)).get(postingId),
+                        LocalDateTime.now(ZoneId.systemDefault())),
                 requirements,
                 skillsOfRequirements(requirements));
     }

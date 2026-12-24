@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.back.domain.application.entity.Application;
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.JobPostingSkill;
 import com.back.domain.posting.entity.MatchMode;
 import com.back.domain.posting.entity.PostingContent;
 import com.back.domain.posting.entity.PostingRequirement;
@@ -17,12 +18,16 @@ import com.back.domain.posting.entity.PostingRequirementSkill;
 import com.back.domain.posting.entity.RequirementKind;
 import com.back.domain.reference.entity.CompanySize;
 import com.back.domain.reference.entity.Education;
+import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.entity.Skill;
 import com.back.domain.reference.entity.TalentTag;
+import com.back.global.security.JwtProperties;
+import com.back.global.security.JwtProvider;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
 import jakarta.persistence.EntityManager;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +35,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,6 +58,9 @@ class PostingDetailTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private JwtProperties jwtProperties;
 
     private Company company;
     private int sequence;
@@ -185,6 +194,34 @@ class PostingDetailTest {
     private static RequestPostProcessor login(Long userId) {
         return authentication(
                 UsernamePasswordAuthenticationToken.authenticated(new LoginUser(userId), null, List.of()));
+    }
+
+    @Test
+    @DisplayName("요약의 지역, 기술을 주고, 담은 사람에게는 myApplication 을 준다. 만료되거나 잘못된 토큰은 로그인 전처럼 본다")
+    void summaryFields() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "detail-me@example.com");
+        Region region = persist(new Region("상세시험지역"));
+        JobPosting posting = persist(JobPosting.crawled(
+                company, url(), new PostingContent("회계 담당자", null, "경력", null, null, null, region, null, null)));
+        persist(new JobPostingSkill(posting, persist(new Skill("상세시험공고기술"))));
+        Application application = persist(new Application(userId, posting));
+
+        mockMvc.perform(get(URL, posting.getId()).with(login(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.region.name").value("상세시험지역"))
+                .andExpect(jsonPath("$.data.skills[*].name", contains("상세시험공고기술")))
+                .andExpect(jsonPath("$.data.myApplication.id").value(application.getId()))
+                .andExpect(jsonPath("$.data.myApplication.status").value("PREPARING"))
+                .andExpect(jsonPath("$.data.recommendation").value(nullValue()));
+
+        // 유효 시간이 1나노초라 만들자마자 만료된다 (만료 시각은 초 아래를 버린다).
+        String expired = new JwtProvider(new JwtProperties(jwtProperties.secret(), Duration.ofNanos(1)))
+                .createAccessToken(userId);
+        for (String token : List.of(expired, "broken")) {
+            mockMvc.perform(get(URL, posting.getId()).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.myApplication").value(nullValue()));
+        }
     }
 
     private PostingRequirement requirement(
