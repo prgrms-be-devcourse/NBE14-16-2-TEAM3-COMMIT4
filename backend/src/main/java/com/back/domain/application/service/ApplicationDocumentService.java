@@ -1,15 +1,22 @@
 package com.back.domain.application.service;
 
 import com.back.domain.application.dto.ApplicationDocumentResponse;
+import com.back.domain.application.dto.ApplicationVersionUploadResponse;
 import com.back.domain.application.entity.Application;
 import com.back.domain.application.entity.ApplicationDocument;
+import com.back.domain.application.entity.ApplicationDocumentVersion;
 import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.repository.ApplicationDocumentRepository;
 import com.back.domain.application.repository.ApplicationDocumentVersionRepository;
 import com.back.domain.application.repository.ApplicationRepository;
+import com.back.domain.document.dto.DocumentUploadRequest;
+import com.back.domain.document.dto.DocumentUploadResponse;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.DocumentVersion;
+import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
+import com.back.domain.document.service.DocumentService;
+import com.back.domain.document.service.DocumentService.DownloadFile;
 import com.back.domain.document.service.StoredFileCleaner;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -17,6 +24,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
@@ -26,7 +34,9 @@ public class ApplicationDocumentService {
     private final ApplicationDocumentRepository applicationDocumentRepository;
     private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
     private final DocumentVersionRepository documentVersionRepository;
+    private final BaseDocumentRepository baseDocumentRepository;
     private final StoredFileCleaner storedFileCleaner;
+    private final DocumentService documentService;
 
     @Transactional
     public ApplicationDocumentResponse attach(Long userId, Long applicationId, DocType docType, Long versionId) {
@@ -39,17 +49,9 @@ public class ApplicationDocumentService {
         if (version.getDocument().getDocType() != docType) {
             throw new BusinessException(ErrorCode.DOC_TYPE_MISMATCH);
         }
-        applicationDocumentRepository
-                .findByApplicationIdAndDocType(applicationId, docType)
-                .ifPresentOrElse(
-                        // 행을 지우고 새로 넣으면 JPA 가 INSERT 를 먼저 보내서 uk_application_documents_type 에 걸린다
-                        slot -> {
-                            deletePostingVersions(slot);
-                            slot.replaceSource(version);
-                        },
-                        () -> applicationDocumentRepository.save(
-                                new ApplicationDocument(application, docType, version)));
-        return ApplicationDocumentResponse.attached(version);
+        putInSlot(application, docType, version);
+        return ApplicationDocumentResponse.of(
+                version, applicationDocumentVersionRepository.findVersions(applicationId, docType));
     }
 
     @Transactional
@@ -63,6 +65,39 @@ public class ApplicationDocumentService {
                     deletePostingVersions(slot);
                     applicationDocumentRepository.delete(slot);
                 });
+    }
+
+    public ApplicationVersionUploadResponse uploadVersion(
+            Long userId, Long applicationId, DocType docType, MultipartFile file) {
+        rejectEtc(docType);
+        return documentService.storeFile(userId, file, storedFile -> {
+            findEditable(userId, applicationId);
+            ApplicationDocument slot = applicationDocumentRepository
+                    .findByApplicationIdAndDocType(applicationId, docType)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+            ApplicationDocumentVersion version = applicationDocumentVersionRepository.save(
+                    new ApplicationDocumentVersion(slot, slot.nextVersionNo(), storedFile));
+            Long documentId = slot.getSourceVersion().getDocument().getId();
+            return new ApplicationVersionUploadResponse(
+                    version.getId(),
+                    version.getVersionNo(),
+                    storedFile.getOriginalName(),
+                    baseDocumentRepository.findDocumentIds(userId).contains(documentId));
+        });
+    }
+
+    public DocumentUploadResponse uploadAndAttach(
+            Long userId, Long applicationId, DocType docType, DocumentUploadRequest request) {
+        rejectEtc(docType);
+        return documentService.upload(
+                userId, docType, request, version -> putInSlot(findEditable(userId, applicationId), docType, version));
+    }
+
+    public DownloadFile download(Long userId, Long versionId) {
+        return applicationDocumentVersionRepository
+                .findFileInfo(versionId, userId)
+                .map(documentService::open)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 
     private static void rejectEtc(DocType docType) {
@@ -85,6 +120,22 @@ public class ApplicationDocumentService {
             throw new BusinessException(ErrorCode.DOCUMENTS_LOCKED);
         }
         return application;
+    }
+
+    private void putInSlot(Application application, DocType docType, DocumentVersion version) {
+        applicationDocumentRepository
+                .findByApplicationIdAndDocType(application.getId(), docType)
+                .ifPresentOrElse(
+                        slot -> {
+                            if (slot.getSourceVersion().getId().equals(version.getId())) {
+                                return;
+                            }
+                            deletePostingVersions(slot);
+                            // 행을 지우고 새로 넣으면 JPA 가 INSERT 를 먼저 보내서 uk_application_documents_type 에 걸린다
+                            slot.replaceSource(version);
+                        },
+                        () -> applicationDocumentRepository.save(
+                                new ApplicationDocument(application, docType, version)));
     }
 
     private void deletePostingVersions(ApplicationDocument slot) {

@@ -6,10 +6,15 @@ import com.back.domain.application.dto.ApplicationDocumentResponse;
 import com.back.domain.application.dto.ApplicationListResponse;
 import com.back.domain.application.dto.ApplicationSummaryResponse;
 import com.back.domain.application.dto.ApplicationUpdateRequest;
+import com.back.domain.application.dto.ApplicationVersionUploadRequest;
+import com.back.domain.application.dto.ApplicationVersionUploadResponse;
 import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.service.ApplicationDocumentService;
 import com.back.domain.application.service.ApplicationQueryService;
 import com.back.domain.application.service.ApplicationService;
+import com.back.domain.document.controller.FileResponse;
+import com.back.domain.document.dto.DocumentUploadRequest;
+import com.back.domain.document.dto.DocumentUploadResponse;
 import com.back.domain.document.entity.DocType;
 import com.back.global.response.ApiResponse;
 import com.back.global.security.LoginUser;
@@ -19,10 +24,14 @@ import jakarta.validation.constraints.Min;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -90,5 +99,37 @@ public class ApplicationController {
             @PathVariable Long applicationId,
             @PathVariable DocType docType) {
         applicationDocumentService.detach(loginUser.id(), applicationId, docType);
+    }
+
+    @PostMapping(
+            path = "/applications/{applicationId}/documents/{docType}/versions",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<ApplicationVersionUploadResponse> uploadVersion(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long applicationId,
+            @PathVariable DocType docType,
+            @Valid @ModelAttribute ApplicationVersionUploadRequest request) {
+        return ApiResponse.ok(
+                applicationDocumentService.uploadVersion(loginUser.id(), applicationId, docType, request.file()));
+    }
+
+    @PostMapping(
+            path = "/applications/{applicationId}/documents/{docType}/files",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<DocumentUploadResponse> uploadAndAttach(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long applicationId,
+            @PathVariable DocType docType,
+            @Valid @ModelAttribute DocumentUploadRequest request) {
+        return ApiResponse.ok(
+                applicationDocumentService.uploadAndAttach(loginUser.id(), applicationId, docType, request));
+    }
+
+    @GetMapping("/application-document-versions/{versionId}/file")
+    public ResponseEntity<Resource> download(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long versionId) {
+        return FileResponse.of(applicationDocumentService.download(loginUser.id(), versionId));
     }
 }

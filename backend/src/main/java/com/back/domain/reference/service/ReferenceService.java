@@ -24,12 +24,10 @@ public class ReferenceService {
     private final RegionRepository regionRepository;
     private final TalentTagRepository talentTagRepository;
 
-    /** 이름에 검색어가 들어간 스킬을 이름 순으로 준다. 대소문자는 가리지 않는다. 검색어가 없거나 빈칸뿐이면 전부 준다. */
+    /** 이름이나 다른 이름에 검색어가 들어간 스킬을 이름 순으로 준다. 대소문자는 가리지 않는다. 검색어가 없거나 빈칸뿐이면 전부 준다. */
     public List<SkillResponse> findSkills(String query) {
         String keyword = query == null ? "" : query.strip();
-        return skillRepository.findByNameContainingOrderByName(keyword).stream()
-                .map(SkillResponse::from)
-                .toList();
+        return skillRepository.search(keyword).stream().map(SkillResponse::from).toList();
     }
 
     public List<ReferenceResponse> findRegions() {
