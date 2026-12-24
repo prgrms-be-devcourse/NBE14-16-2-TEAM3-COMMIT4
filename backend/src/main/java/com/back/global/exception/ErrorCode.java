@@ -52,6 +52,11 @@ public enum ErrorCode {
     VERIFICATION_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "VERIFICATION_CODE_EXPIRED", "인증 코드를 쓸 수 없어요. 새 코드를 받아 주세요."),
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "잠시 뒤에 다시 시도해 주세요."),
 
+    // 커리어 프로필 (API 명세 0-E, 0-F, 3-16)
+    PHONE_NOT_VERIFIED(HttpStatus.CONFLICT, "PHONE_NOT_VERIFIED", "휴대폰 인증을 먼저 해 주세요."),
+    UNKNOWN_SKILL(HttpStatus.BAD_REQUEST, "UNKNOWN_SKILL", "목록에 없는 스킬이 있어요."),
+    UNKNOWN_REGION(HttpStatus.BAD_REQUEST, "UNKNOWN_REGION", "목록에 없는 지역이 있어요."),
+
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,
