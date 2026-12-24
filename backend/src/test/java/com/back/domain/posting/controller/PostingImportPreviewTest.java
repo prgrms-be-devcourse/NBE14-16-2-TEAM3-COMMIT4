@@ -95,15 +95,23 @@ class PostingImportPreviewTest extends PostingImportTestBase {
             "https://daangn.com/1",
             "https://www.daangn.com/jobs/1",
             "https://acme.career.greetinghr.com/o/1",
-            "https://www.wanted.co.kr/wd/1"
+            "https://www.wanted.co.kr/wd/1",
+            "https://www.saramin.co.kr/zf_user/1",
+            "https://jumpit.saramin.co.kr/position/1",
+            "https://jumpit.co.kr/position/1",
+            "https://www.jobkorea.co.kr/Recruit/1",
+            "https://www.rocketpunch.com/jobs/1"
         }) {
             preview(userId, entered)
                     .andExpect(status().is(422))
-                    .andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"));
+                    .andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"))
+                    .andExpect(jsonPath("$.error.message").value("이 주소는 읽지 못했어요. 회사 채용 페이지 링크를 넣어 주세요."));
         }
         assertThat(requested).isEmpty();
 
-        preview(userId, url("/s/1")).andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"));
+        preview(userId, url("/s/1"))
+                .andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"))
+                .andExpect(jsonPath("$.error.message").value("이 주소는 읽지 못했어요. 회사 채용 페이지 링크를 넣어 주세요."));
         add(userId, url("/s/1")).andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"));
         assertThat(requested).noneMatch(requestedUrl -> requestedUrl.contains("daangn"));
     }

@@ -25,6 +25,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class PostingPageReader {
 
+    private static final String BLOCKED_MESSAGE = "이 주소는 읽지 못했어요. 회사 채용 페이지 링크를 넣어 주세요.";
+
     private final PageFetcher fetcher;
     private final RequestThrottle throttle;
     private final PublicAddress publicAddress;
@@ -77,6 +79,10 @@ public class PostingPageReader {
             Thread.currentThread().interrupt();
             throw new BusinessException(ErrorCode.POSTING_NOT_FOUND);
         } catch (ExecutionException e) {
+            // 안내 문구가 따로 있는 것은 그대로 던진다.
+            if (e.getCause() instanceof BusinessException known) {
+                throw known;
+            }
             throw new BusinessException(errorOf(e.getCause()));
         }
     }
@@ -84,7 +90,7 @@ public class PostingPageReader {
     // 넘김과 robots.txt 를 포함한 모든 요청 앞에서 부른다.
     private boolean allows(URI uri) {
         if (uri.getHost() != null && !policy.allowsHost(uri.getHost())) {
-            throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
+            throw new BusinessException(ErrorCode.POSTING_UNREADABLE, BLOCKED_MESSAGE);
         }
         return publicAddress.allows(uri);
     }
@@ -104,9 +110,6 @@ public class PostingPageReader {
     }
 
     private static ErrorCode errorOf(Throwable cause) {
-        if (cause instanceof BusinessException e) {
-            return e.getErrorCode();
-        }
         if (cause instanceof CrawlException e) {
             boolean closed = e.reason() != Reason.REQUEST || e.status() == 401 || e.isTooLarge();
             return closed ? ErrorCode.POSTING_UNREADABLE : ErrorCode.POSTING_NOT_FOUND;
