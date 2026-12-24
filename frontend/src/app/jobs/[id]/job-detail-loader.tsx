@@ -6,11 +6,12 @@ import Link from "next/link";
 import { ApiError } from "../../../lib/api/client";
 import { LoadFailed, Loading } from "../_components/load-state";
 import { fetchPosting, retryServerError } from "../_lib/api";
+import { isId } from "../_lib/ids";
 import { JobDetail } from "./job-detail";
 
 /** 공고 하나를 불러와 상세를 그린다. */
 export function JobDetailLoader({ id }: { id: string }) {
-  const valid = /^[1-9]\d*$/.test(id);
+  const valid = isId(id);
   const posting = useQuery({
     queryKey: ["posting", id],
     queryFn: ({ signal }) => fetchPosting(id, signal),

@@ -1,7 +1,6 @@
 // 주소(`/jobs?q=...`)에 둔 조건을 목록 API 의 쿼리로 바꾼다.
 import { CAREER_RANGE_NAMES, JOB_CATEGORY_NAMES } from "./format";
-
-const isId = (value: string) => /^[1-9]\d*$/.test(value);
+import { isId } from "./ids";
 
 // [주소의 이름, API 의 이름, 받는 값]. 그 밖의 값은 서버가 400 을 주므로 버린다.
 const LIST_CONDITIONS: [string, string, (value: string) => boolean][] = [
@@ -22,7 +21,7 @@ export function toListQuery(address: URLSearchParams): URLSearchParams {
   }
 
   for (const [from, to, accepts] of LIST_CONDITIONS) {
-    for (const value of address.getAll(from).filter(accepts)) {
+    for (const value of new Set(address.getAll(from).filter(accepts))) {
       query.append(to, value);
     }
   }

@@ -39,6 +39,14 @@ describe("공고 상세 불러오기", () => {
     expect(calls).toEqual([]);
   });
 
+  it("서버의 정수 범위를 넘는 id 는 부르지 않는다", async () => {
+    const calls = fakeServer(() => ok(posting()));
+    renderPage(<JobDetailLoader id="9223372036854775808" />);
+
+    expect(await notFound()).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
   it("그 밖의 오류는 서버 메시지를 보여 주고 다시 시도한다", async () => {
     let broken = true;
     fakeServer(() => (broken ? fail(500, "ERROR", "잠시 뒤에 다시 해 주세요.") : ok(posting())));

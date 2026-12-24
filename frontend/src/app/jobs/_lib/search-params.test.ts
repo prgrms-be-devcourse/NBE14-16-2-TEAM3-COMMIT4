@@ -36,4 +36,13 @@ describe("주소의 조건을 목록 API 쿼리로 바꾼다", () => {
   it("서버가 400 을 주는 값은 버린다", () => {
     expect(query("career=ABC&region=x&skill=-1&job=NOPE")).toBe("");
   });
+
+  it("같은 조건을 두 번 적어도 한 번만 보낸다", () => {
+    expect(query("skill=3&skill=3&career=NEW&career=NEW")).toBe("careerRanges=NEW&skillIds=3");
+  });
+
+  it("서버의 정수(Long) 범위를 넘는 id 는 버린다", () => {
+    expect(query("region=9223372036854775807")).toBe("regionIds=9223372036854775807");
+    expect(query("region=9223372036854775808&skill=99999999999999999999")).toBe("");
+  });
 });
