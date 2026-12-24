@@ -49,6 +49,8 @@ public class SecurityConfig {
         // 비밀번호 재설정 메일 보내기와 새 비밀번호 정하기 (명세 1-8, 1-9)
         "/api/v1/auth/password-reset",
         "/api/v1/auth/password-reset/confirm",
+        // 소셜 로그인과 소셜 가입 마치기 (명세 1-6, 1-7)
+        "/api/v1/auth/social/*",
         // 화면에서 고를 보기 (기준 데이터)
         "/api/v1/skills",
         "/api/v1/regions",

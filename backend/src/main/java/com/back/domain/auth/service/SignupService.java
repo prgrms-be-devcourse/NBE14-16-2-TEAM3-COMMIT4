@@ -6,14 +6,7 @@ import com.back.domain.auth.mail.EmailSender;
 import com.back.domain.auth.repository.EmailCodeRepository;
 import com.back.domain.auth.service.AuthService.IssuedTokens;
 import com.back.domain.auth.service.AuthService.LoginResult;
-import com.back.domain.notification.entity.NotificationSetting;
-import com.back.domain.notification.entity.NotificationTiming;
-import com.back.domain.notification.repository.NotificationSettingRepository;
-import com.back.domain.notification.repository.NotificationTimingRepository;
-import com.back.domain.user.entity.TermsAgreement;
-import com.back.domain.user.entity.TermsType;
 import com.back.domain.user.entity.User;
-import com.back.domain.user.repository.TermsAgreementRepository;
 import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -21,9 +14,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,9 +43,7 @@ public class SignupService {
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
     private final UserRepository userRepository;
-    private final TermsAgreementRepository termsAgreementRepository;
-    private final NotificationSettingRepository notificationSettingRepository;
-    private final NotificationTimingRepository notificationTimingRepository;
+    private final UserRegistrar userRegistrar;
     private final EmailCodeRepository emailCodeRepository;
     private final EmailSender emailSender;
     private final PasswordEncoder passwordEncoder;
@@ -99,9 +88,7 @@ public class SignupService {
             throw new BusinessException(ErrorCode.PASSWORD_MISMATCH);
         }
         Agreements agreements = request.agreements();
-        if (!agreements.service() || !agreements.privacy()) {
-            throw new BusinessException(ErrorCode.REQUIRED_TERMS_NOT_AGREED);
-        }
+        UserRegistrar.requireTerms(agreements);
         String email = AuthService.normalizeEmail(request.email());
         if (userRepository.existsByEmail(email)) {
             throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
@@ -109,27 +96,9 @@ public class SignupService {
         verifyCode(email, request.emailCode().strip());
 
         LocalDateTime now = LocalDateTime.now(KOREA);
-        User user = User.withPassword(email, request.nickname(), passwordEncoder.encode(request.password()));
-        user.verifyEmail(now);
-        try {
-            user = userRepository.saveAndFlush(user);
-        } catch (DataIntegrityViolationException e) {
-            // 같은 이메일로 거의 동시에 두 번 가입한 경우. 위의 existsByEmail 을 지나쳐 UNIQUE 에 걸린다.
-            // 다른 제약(닉네임 등)에 걸린 것까지 이메일 중복으로 알리지 않도록 이메일 UNIQUE 일 때만 바꾼다.
-            if (isDuplicateEmail(e)) {
-                throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
-            }
-            throw e;
-        }
-
-        long userId = user.getId();
-        termsAgreementRepository.saveAll(List.of(
-                new TermsAgreement(userId, TermsType.SERVICE, true, now),
-                new TermsAgreement(userId, TermsType.PRIVACY, true, now),
-                new TermsAgreement(userId, TermsType.RECOMMEND_NOTI, agreements.recommendNotification(), now)));
-        notificationSettingRepository.save(NotificationSetting.initial(userId, agreements.recommendNotification()));
-        notificationTimingRepository.saveAll(NotificationTiming.initial(userId));
-        notificationTimingRepository.flush();
+        User newUser = User.withPassword(email, request.nickname(), passwordEncoder.encode(request.password()));
+        newUser.verifyEmail(now);
+        User user = userRegistrar.register(newUser, agreements, now);
 
         // 저장이 모두 끝난 뒤에 코드를 지운다. 저장에 실패하면 같은 코드로 다시 가입할 수 있다.
         emailCodeRepository.delete(email);
@@ -144,10 +113,5 @@ public class SignupService {
             case MISMATCH -> throw new BusinessException(ErrorCode.INVALID_VERIFICATION_CODE);
             case EXPIRED -> throw new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED);
         }
-    }
-
-    private static boolean isDuplicateEmail(DataIntegrityViolationException e) {
-        String message = e.getMostSpecificCause().getMessage();
-        return message != null && message.contains("uk_users_email");
     }
 }

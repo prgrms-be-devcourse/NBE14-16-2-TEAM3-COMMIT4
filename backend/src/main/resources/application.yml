@@ -112,6 +112,17 @@ app:
       ttl: 14d
       # 쿠키에 Secure 를 붙인다. 브라우저는 http://localhost 에서도 받는다.
       cookie-secure: true
+    # 소셜 로그인 앱 키. 비워 두면 앱은 켜지고 그 제공자의 로그인만 실패한다. 값은 환경변수로만 넣는다.
+    social:
+      kakao:
+        client-id: ${KAKAO_CLIENT_ID:}
+        client-secret: ${KAKAO_CLIENT_SECRET:}
+      naver:
+        client-id: ${NAVER_CLIENT_ID:}
+        client-secret: ${NAVER_CLIENT_SECRET:}
+      google:
+        client-id: ${GOOGLE_CLIENT_ID:}
+        client-secret: ${GOOGLE_CLIENT_SECRET:}
   ai:
     # 한 사람이 하루에 쓸 수 있는 횟수. 공고 요건 정리(REQUIREMENT)는 한도가 없어 적지 않는다.
     daily-limits:
