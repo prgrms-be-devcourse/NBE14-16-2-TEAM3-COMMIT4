@@ -108,14 +108,16 @@ class PinnedPageFetcherTest {
         AtomicInteger asked = new AtomicInteger();
         HostResolver changing =
                 host -> List.of(InetAddress.getByName(asked.getAndIncrement() == 0 ? "93.184.216.34" : "127.0.0.1"));
-        assertThat(new PublicAddress(changing).allows(URI.create("https://localhost.test/")))
+        assertThat(new PublicAddress(changing).allows(URI.create("https://pinned.test/")))
                 .isTrue();
 
         PinnedPageFetcher fetcher = fetcher(changing, PublicAddress::isPublic);
 
-        assertThatThrownBy(() -> fetcher.fetch(uri("localhost", "/page"), "test"))
+        assertThatThrownBy(() -> fetcher.fetch(uri("pinned.test", "/page"), "test"))
                 .isInstanceOf(IOException.class);
         assertThat(hits).hasValue(0);
+        // 접속할 때 다시 물었고, 그 답 때문에 거절했다.
+        assertThat(asked).hasValue(2);
     }
 
     @Test
