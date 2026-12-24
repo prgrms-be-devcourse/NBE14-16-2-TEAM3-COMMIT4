@@ -127,7 +127,7 @@ public class PostingSaver {
      * 추적용 값을 뺀 주소. https 주소가 아니거나 너무 길면 비어 있다. 상세 페이지가 없는 수집처가 공고를 구분하려고 붙인 '#' 뒤는
      * 남긴다.
      */
-    static Optional<String> normalize(String url) {
+    public static Optional<String> normalize(String url) {
         if (url == null) {
             return Optional.empty();
         }

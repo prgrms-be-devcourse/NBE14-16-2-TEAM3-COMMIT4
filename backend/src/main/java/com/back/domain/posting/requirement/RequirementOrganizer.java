@@ -33,13 +33,10 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -92,6 +89,7 @@ public class RequirementOrganizer {
     private final AiCallService aiCallService;
     private final RequirementProperties properties;
     private final PostingBodyReader bodyReader;
+    private final RequirementCopier requirementCopier;
     private final AiCallLogRepository aiCallLogRepository;
     private final Clock clock;
     private final JobPostingRepository jobPostingRepository;
@@ -107,7 +105,6 @@ public class RequirementOrganizer {
     // 공고 내용 때문에 나는 실패만 세 번에 넣는다. AI 쪽 장애나 설정 문제로 공고가 30일 동안 빠지지 않게 한다.
     private static final Set<AiFailure> POSTING_FAILURES =
             Set.of(AiFailure.INVALID_RESPONSE, AiFailure.REFUSED, AiFailure.TRUNCATED);
-    private static final Pattern ORIGIN = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*");
     private static final Duration FAILURES_KEPT = Duration.ofDays(30);
 
     private record Target(
@@ -316,53 +313,17 @@ public class RequirementOrganizer {
         return skills;
     }
 
-    /** 다른 사람이 같은 주소, 같은 내용의 공고를 가져와 이미 정리했으면 요건, 연차, 직무만 복사한다. 회사, 제목, 본문은 옮기지 않는다. */
     private boolean copyFromSameUrl(Target target) {
-        // 해시가 없으면 내용이 같은지 알 수 없어 새로 정리한다.
-        if (target.contentHash() == null) {
-            return false;
-        }
-        // DB 는 주소의 대소문자를 구분하지 않아 후보를 받아 다시 고른다.
-        JobPosting source = jobPostingRepository
-                .findBySourceTypeAndSourceUrlAndRequirementStatusOrderById(
-                        SourceType.USER, target.sourceUrl(), RequirementStatus.DONE)
-                .stream()
-                .filter(candidate -> sameAddress(candidate.getSourceUrl(), target.sourceUrl())
-                        && target.contentHash().equals(candidate.getContentHash()))
-                .findFirst()
+        JobPosting source = requirementCopier
+                .findSource(target.sourceUrl(), target.contentHash())
                 .orElse(null);
         if (source == null) {
             return false;
         }
         JobPosting posting = entityManager.find(JobPosting.class, target.id(), LockModeType.PESSIMISTIC_WRITE);
         clear(target.id());
-        for (PostingRequirement from : requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(source.getId())) {
-            PostingRequirement requirement = requirementRepository.save(new PostingRequirement(
-                    posting,
-                    from.getKind(),
-                    from.getContent(),
-                    from.getTalentTag(),
-                    from.getMatchMode(),
-                    from.getMinCareerYears(),
-                    from.getMinEducation(),
-                    from.getSortOrder()));
-            requirementSkillRepository
-                    .findByRequirementId(from.getId())
-                    .forEach(skill -> requirementSkillRepository.save(
-                            new PostingRequirementSkill(requirement, skill.getSkill(), skill.getMinScore())));
-        }
-        posting.requirementsOrganized(source.getMinCareerYears(), source.getMaxCareerYears(), source.getJobCategory());
+        requirementCopier.copy(source, posting);
         return true;
-    }
-
-    // 스킴과 호스트만 대소문자를 구분하지 않는다. 경로와 쿼리는 글자 그대로 같아야 한다.
-    private static boolean sameAddress(String one, String other) {
-        return lowerHost(one).equals(lowerHost(other));
-    }
-
-    private static String lowerHost(String url) {
-        Matcher origin = ORIGIN.matcher(url);
-        return origin.lookingAt() ? origin.group().toLowerCase(Locale.ROOT) + url.substring(origin.end()) : url;
     }
 
     // 요건이 바뀌면 그 요건으로 계산해 둔 추천 점수도 맞지 않는다.

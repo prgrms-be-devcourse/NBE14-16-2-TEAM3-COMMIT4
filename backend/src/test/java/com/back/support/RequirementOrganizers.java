@@ -10,6 +10,7 @@ import com.back.domain.posting.crawl.PostingBodyReader;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.repository.PostingRequirementSkillRepository;
+import com.back.domain.posting.requirement.RequirementCopier;
 import com.back.domain.posting.requirement.RequirementOrganizer;
 import com.back.domain.posting.requirement.RequirementProperties;
 import com.back.domain.reference.repository.SkillRepository;
@@ -68,6 +69,9 @@ public class RequirementOrganizers {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    private RequirementCopier requirementCopier;
+
     public RequirementOrganizer organizer(
             AiClient aiClient, boolean realPostingsEnabled, PostingBodyReader bodyReader) {
         return organizer(aiClient, realPostingsEnabled, Integer.MAX_VALUE, bodyReader);
@@ -93,6 +97,7 @@ public class RequirementOrganizers {
                 aiCallService,
                 new RequirementProperties(realPostingsEnabled, collectedDailyCap),
                 bodyReader,
+                requirementCopier,
                 aiCallLogRepository,
                 clock,
                 jobPostingRepository,
