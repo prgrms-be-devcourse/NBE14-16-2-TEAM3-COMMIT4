@@ -519,24 +519,123 @@ class AiCallServiceTest {
         assertThat(aiClient.prompts()).hasSize(1);
     }
 
+    @Test
+    @DisplayName("종류별 한도를 건너뛰는 요청은 하루 횟수를 다 써도 부르고, 다른 요청은 계속 막는다")
+    void skipsTypeLimit() {
+        useBaseReviews(3);
+        aiClient.reply("{\"summary\": \"x\"}");
+
+        service(NOW).call(firstBaseRequest(), answer -> AiSaved.notCounted(null));
+
+        assertThat(aiClient.prompts()).hasSize(4);
+        assertThatThrownBy(() -> service(NOW).call(request(AiCallType.BASE_REVIEW, userId), AiCallServiceTest::unused))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DAILY_LIMIT_EXCEEDED));
+    }
+
+    @Test
+    @DisplayName("종류별 한도를 건너뛰는 호출은 진행 중에도 다른 검토의 하루 횟수에 세지 않는다")
+    void skippingCallInProgressDoesNotUseTypeLimit() {
+        useBaseReviews(2);
+
+        assertThat(whileCalling(service(NOW), firstBaseRequest(), request(AiCallType.BASE_REVIEW, userId)))
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("종류별 한도를 건너뛰어도 진행 중인 호출은 하루 전체 상한에 센다")
+    void skippingCallStillUsesTotalCap() {
+        BusinessException second = whileCalling(
+                service(NOW, 1, Duration.ofSeconds(5)), firstBaseRequest(), request(AiCallType.ANALYSIS, userId));
+
+        assertThat(second.getErrorCode()).isEqualTo(ErrorCode.DAILY_AI_CALL_LIMIT_EXCEEDED);
+    }
+
+    @Test
+    @DisplayName("종류별 한도를 건너뛰어도 동의와 하루 전체 상한은 확인한다")
+    void skippingKeepsConsentAndTotalCap() {
+        assertThatThrownBy(() ->
+                        service(NOW, 0, Duration.ofSeconds(5)).call(firstBaseRequest(), AiCallServiceTest::unused))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DAILY_AI_CALL_LIMIT_EXCEEDED));
+
+        jdbcTemplate.update("update users set ai_consent_at = null where id = ?", userId);
+
+        assertThatThrownBy(() -> service(NOW).call(firstBaseRequest(), AiCallServiceTest::unused))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_CONSENT_REQUIRED));
+        assertThat(aiClient.prompts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("부르기 전 확인도 표시하면 종류별 한도만 건너뛴다")
+    void checkAvailableSkipsOnlyTypeLimit() {
+        useBaseReviews(3);
+
+        usageService(null).checkAvailable(AiCallType.BASE_REVIEW, userId, true);
+
+        assertThatThrownBy(() -> usageService(null).checkAvailable(AiCallType.BASE_REVIEW, userId, false))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DAILY_LIMIT_EXCEEDED));
+        assertThatThrownBy(() -> usageService(3).checkAvailable(AiCallType.BASE_REVIEW, userId, true))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.DAILY_AI_CALL_LIMIT_EXCEEDED));
+        jdbcTemplate.update("update users set ai_consent_at = null where id = ?", userId);
+        assertThatThrownBy(() -> usageService(null).checkAvailable(AiCallType.BASE_REVIEW, userId, true))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_CONSENT_REQUIRED));
+    }
+
+    private void useBaseReviews(int times) {
+        for (int i = 0; i < times; i++) {
+            aiClient.reply("{\"summary\": \"x\"}");
+            service(NOW).call(request(AiCallType.BASE_REVIEW, userId), answer -> AiSaved.counted(null));
+        }
+    }
+
+    private AiCallRequest<Answer> firstBaseRequest() {
+        return request(AiCallType.BASE_REVIEW, userId).withoutDailyLimit();
+    }
+
+    private AiUsageService usageService(Integer dailyCallCap) {
+        AiProperties properties = new AiProperties(
+                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, Duration.ofSeconds(5));
+        return new AiUsageService(
+                aiCallLogRepository,
+                userRepository,
+                properties,
+                Clock.fixed(NOW.atZone(SEOUL).toInstant(), SEOUL));
+    }
+
     private void unfinished(LocalDateTime startedAt) {
         AiCall call = new AiCall(userId, AiCallType.ANALYSIS, null, null, null, startedAt, startedAt);
-        transactionTemplate.executeWithoutResult(status -> aiCallLogRepository.save(AiCallLog.started(call)));
+        transactionTemplate.executeWithoutResult(status -> aiCallLogRepository.save(AiCallLog.started(call, false)));
     }
 
     /** first 가 AI 를 기다리는 동안 second 를 부른다. second 가 막혔으면 그 까닭, 통과했으면 null. */
     private BusinessException whileCalling(AiCallService service, AiCallType first, AiCallType second) {
+        return whileCalling(service, request(first, userId), request(second, userId));
+    }
+
+    private BusinessException whileCalling(
+            AiCallService service, AiCallRequest<Answer> first, AiCallRequest<Answer> second) {
         AtomicReference<BusinessException> rejected = new AtomicReference<>();
         aiClient.then(prompt -> {
             aiClient.reply("{\"summary\": \"x\"}");
             try {
-                service.call(request(second, userId), answer -> AiSaved.counted(null));
+                service.call(second, answer -> AiSaved.counted(null));
             } catch (BusinessException e) {
                 rejected.set(e);
             }
             return new AiReply("{\"summary\": \"x\"}", ScriptedAiClient.MODEL, 1, 1);
         });
-        service.call(request(first, userId), answer -> AiSaved.counted(null));
+        service.call(first, answer -> AiSaved.counted(null));
         return rejected.get();
     }
 
