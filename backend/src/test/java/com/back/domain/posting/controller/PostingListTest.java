@@ -1,0 +1,459 @@
+package com.back.domain.posting.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.back.domain.application.entity.Application;
+import com.back.domain.posting.entity.Company;
+import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.JobPostingSkill;
+import com.back.domain.posting.entity.PostingContent;
+import com.back.domain.reference.entity.CompanySize;
+import com.back.domain.reference.entity.JobCategory;
+import com.back.domain.reference.entity.Region;
+import com.back.domain.reference.entity.Skill;
+import com.back.global.security.JwtProperties;
+import com.back.global.security.JwtProvider;
+import com.back.global.security.LoginUser;
+import com.back.support.IntegrationTest;
+import com.back.support.PostingFixture;
+import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 다른 데이터가 있어도 통과하도록, 모든 요청을 이 테스트의 회사 이름으로 좁힌다. */
+@IntegrationTest
+@AutoConfigureMockMvc
+@Transactional
+class PostingListTest {
+
+    private static final String COMPANY = "목록시험상사";
+    private static final String URL = "/api/v1/postings";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private EntityManager em;
+
+    @Autowired
+    private JwtProperties jwtProperties;
+
+    private Company company;
+    private int sequence;
+
+    @BeforeEach
+    void setUp() {
+        company = new Company(COMPANY, null, CompanySize.STARTUP);
+        em.persist(company);
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 수집 공고만 보이고, 남이 가져온 공고는 목록과 totalCount 에 없다")
+    void anonymousSeesOnlyCrawled() throws Exception {
+        JobPosting crawled = crawled(LocalDate.now(ZoneId.systemDefault()).plusDays(1));
+        imported(PostingFixture.insertUser(jdbc, "list-owner@example.com"));
+
+        mockMvc.perform(get(URL).param("query", COMPANY))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.data.items[*].id", contains(crawled.getId().intValue())))
+                .andExpect(jsonPath("$.data.items[0].company.name").value(COMPANY))
+                .andExpect(jsonPath("$.data.items[0].isNew").value(true))
+                .andExpect(jsonPath("$.data.items[0].sourceRemoved").value(false))
+                .andExpect(jsonPath("$.data.totalCount").value(1))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("마감 빠른 순, 상시 채용은 뒤, 같으면 id 순으로 겹치거나 빠짐 없이 이어 받는다")
+    void pages() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        JobPosting open1 = crawled(null);
+        JobPosting later = crawled(today.plusDays(5));
+        JobPosting soon1 = crawled(today.plusDays(1));
+        JobPosting open2 = crawled(null);
+        JobPosting soon2 = crawled(today.plusDays(1));
+        JobPosting soon3 = crawled(today.plusDays(1));
+        JobPosting open3 = crawled(null);
+
+        List<Integer> ids = new ArrayList<>();
+        String cursor = null;
+        do {
+            MockHttpServletRequestBuilder request =
+                    get(URL).param("query", COMPANY).param("size", "2");
+            if (cursor != null) {
+                request.param("cursor", cursor);
+            }
+            String body = mockMvc.perform(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.totalCount").value(7))
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+            ids.addAll(JsonPath.<List<Integer>>read(body, "$.data.items[*].id"));
+            cursor = JsonPath.read(body, "$.data.nextCursor");
+            assertThat(JsonPath.<Boolean>read(body, "$.data.hasNext")).isEqualTo(cursor != null);
+        } while (cursor != null && ids.size() <= 7);
+
+        assertThat(ids)
+                .containsExactlyElementsOf(Stream.of(soon1, soon2, soon3, later, open1, open2, open3)
+                        .map(posting -> posting.getId().intValue())
+                        .toList());
+    }
+
+    @Test
+    @DisplayName("잘못된 커서와 범위를 벗어난 size 는 400 이다")
+    void invalidPaging() throws Exception {
+        for (String cursor : List.of(
+                "abc",
+                "2026-13-01_1",
+                "2026-12-01_x",
+                "_",
+                "+999999999-12-31_1",
+                "-999999999-01-01_1",
+                "+10000-01-01_1",
+                "0999-12-31_1")) {
+            mockMvc.perform(get(URL).param("cursor", cursor))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+        Long userId = PostingFixture.insertUser(jdbc, "list-cursor@example.com");
+        jdbc.update("insert into career_profiles (user_id) values (?)", userId);
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED")
+                        .param("cursor", "bad")
+                        .with(login(userId)))
+                .andExpect(status().isBadRequest());
+        for (String size : List.of("0", "51")) {
+            mockMvc.perform(get(URL).param("size", size)).andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    @DisplayName("경력 구간이 겹치면 보이고, 연차가 없는 공고는 어느 구간에서나 보인다")
+    void careerRanges() throws Exception {
+        JobPosting threeToFive = posting(content(null, null, 3, 5, null));
+        JobPosting threeOrMore = posting(content(null, null, 3, null, null));
+        JobPosting newcomer = posting(content(null, null, 0, 0, null));
+        JobPosting unknown = posting(content(null, null, null, null, null));
+
+        assertListed(filtered("careerRanges", "NEW"), newcomer, unknown);
+        assertListed(filtered("careerRanges", "Y1_3"), threeToFive, threeOrMore, unknown);
+        assertListed(filtered("careerRanges", "Y4_6"), threeToFive, threeOrMore, unknown);
+        assertListed(filtered("careerRanges", "Y7_PLUS"), threeOrMore, unknown);
+        assertListed(filtered("careerRanges", "NEW,Y7_PLUS"), threeOrMore, newcomer, unknown);
+        filtered("careerRanges", "Y9").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("같은 조건 안은 또는, 다른 조건끼리는 그리고로 지역, 기술, 직무를 거른다")
+    void regionSkillCategory() throws Exception {
+        Region seoul = persist(new Region("목록시험서울"));
+        Region busan = persist(new Region("목록시험부산"));
+        Skill excel = persist(new Skill("목록시험엑셀"));
+        Skill java = persist(new Skill("목록시험자바"));
+        JobPosting both = posting(content(null, JobCategory.BACKEND, null, null, seoul));
+        em.persist(new JobPostingSkill(both, excel));
+        em.persist(new JobPostingSkill(both, java));
+        JobPosting busanJava = posting(content(null, JobCategory.DATA, null, null, busan));
+        em.persist(new JobPostingSkill(busanJava, java));
+        JobPosting plain = posting(content(null, null, null, null, null));
+
+        assertListed(filtered("regionIds", seoul.getId() + "," + busan.getId()), both, busanJava);
+        assertListed(filtered("skillIds", excel.getId() + "," + java.getId()), both, busanJava);
+        assertListed(filtered("jobCategories", "BACKEND,DATA"), both, busanJava);
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("skillIds", java.getId().toString())
+                        .param("regionIds", busan.getId().toString())),
+                busanJava);
+        filtered("jobCategories", "NOPE").andExpect(status().isBadRequest());
+
+        filtered("regionIds", seoul.getId().toString())
+                .andExpect(jsonPath("$.data.items[0].region.name").value("목록시험서울"))
+                .andExpect(jsonPath("$.data.items[0].skills[*].name", contains("목록시험엑셀", "목록시험자바")))
+                .andExpect(jsonPath("$.data.totalCount").value(1));
+        assertThat(plain.getId()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("마감 공고는 처음에 숨기고, hideClosed=false 면 보인다. 오늘 마감은 아직 열려 있다")
+    void hideClosed() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        JobPosting past = crawled(today.minusDays(1));
+        JobPosting dueToday = crawled(today);
+        JobPosting closed = crawled(null);
+        JobPosting open = crawled(null);
+        em.flush();
+        jdbc.update("update job_postings set status = 'CLOSED' where id = ?", closed.getId());
+
+        assertListed(filtered("size", "50"), dueToday, open);
+        assertListed(filtered("hideClosed", "false"), past, dueToday, closed, open);
+    }
+
+    @Test
+    @DisplayName("회사 요청으로 내린 공고는 마감 공고를 보여 달라고 해도 목록에 없다")
+    void takenDownHidden() throws Exception {
+        JobPosting open = crawled(null);
+        em.persist(JobPosting.crawled(company, "removed:list-1", content(null)));
+
+        assertListed(filtered("hideClosed", "false"), open);
+    }
+
+    @Test
+    @DisplayName("로그인하면 내가 가져온 공고도 보이고, 담은 공고에만 myApplication 이 있다")
+    void loggedIn() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-me@example.com");
+        Long otherUserId = PostingFixture.insertUser(jdbc, "list-other@example.com");
+        JobPosting saved = crawled(LocalDate.now(ZoneId.systemDefault()));
+        JobPosting mine = imported(userId);
+        Application application = persist(new Application(userId, saved));
+        persist(new Application(otherUserId, mine));
+
+        assertListed(
+                filtered("size", "50")
+                        .andExpect(jsonPath("$.data.items[0].myApplication").value(nullValue())),
+                saved);
+        mockMvc.perform(get(URL).param("query", COMPANY).with(login(userId)))
+                .andExpect(jsonPath("$.data.items[0].myApplication.id").value(application.getId()))
+                .andExpect(jsonPath("$.data.items[0].myApplication.status").value("PREPARING"))
+                .andExpect(jsonPath("$.data.items[0].recommendation").value(nullValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(mine.getId()))
+                .andExpect(jsonPath("$.data.items[1].myApplication").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("SAVED 는 내가 담은 공고만 준다. 내린 공고도 담았으면 남는다")
+    void savedView() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-saved@example.com");
+        JobPosting saved = crawled(null);
+        crawled(null);
+        JobPosting takenDown = persist(JobPosting.crawled(company, "removed:list-2", content(null)));
+        persist(new Application(userId, saved));
+        persist(new Application(userId, takenDown));
+
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("view", "SAVED")
+                        .param("hideClosed", "false")
+                        .with(login(userId))),
+                saved,
+                takenDown);
+    }
+
+    @Test
+    @DisplayName("SAVED 와 RECOMMENDED 는 로그인하지 않으면 401 이다")
+    void viewsNeedLogin() throws Exception {
+        for (String view : List.of("SAVED", "RECOMMENDED", " SAVED")) {
+            mockMvc.perform(get(URL).param("view", view))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
+        }
+        mockMvc.perform(get(URL).param("view", "ALL").param("view", "SAVED")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(URL).param("view", "ALL")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("RECOMMENDED 는 커리어 정보가 없으면 409, 있으면 추천 계산 전이라 빈 목록이다")
+    void recommendedView() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-rec@example.com");
+        crawled(null);
+
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
+
+        jdbc.update("insert into career_profiles (user_id) values (?)", userId);
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.totalCount").value(0))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("query 는 제목에 글자가 들어 있어도 찾는다")
+    void titleQuery() throws Exception {
+        JobPosting matched = posting(new PostingContent("목록시험직무 담당자", null, "경력", null, null, null, null, null, null));
+        crawled(null);
+
+        assertListed(mockMvc.perform(get(URL).param("query", " 시험직무 ")), matched);
+    }
+
+    @Test
+    @DisplayName("검색어는 앞뒤 빈칸을 뺀 두 글자부터 받고, 빈 검색어는 검색하지 않은 것과 같다")
+    void shortQuery() throws Exception {
+        for (String query : List.of("록", "  록  ")) {
+            mockMvc.perform(get(URL).param("query", query))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.error.fieldErrors[0].field").value("query"))
+                    .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("검색어는 두 글자 이상 입력해 주세요."));
+        }
+        mockMvc.perform(get(URL).param("query", "   ")).andExpect(status().isOk());
+        mockMvc.perform(get(URL).param("query", "목록")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("% 는 글자 그대로 찾는다")
+    void specialQuery() throws Exception {
+        crawled(null);
+
+        mockMvc.perform(get(URL).param("query", "목록%상사"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("만료된 토큰이면 목록도 401 TOKEN_EXPIRED 이고, 잘못된 토큰이면 로그인 전처럼 준다")
+    void badToken() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-expired@example.com");
+        JobPosting crawled = crawled(null);
+        imported(userId);
+        persist(new Application(userId, crawled));
+        // 유효 시간이 1나노초라 만들자마자 만료된다 (만료 시각은 초 아래를 버린다).
+        String expired = new JwtProvider(new JwtProperties(jwtProperties.secret(), Duration.ofNanos(1)))
+                .createAccessToken(userId);
+
+        for (String view : List.of("", "ALL", "SAVED", "RECOMMENDED")) {
+            MockHttpServletRequestBuilder request = get(URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + expired);
+            if (!view.isEmpty()) {
+                request.param("view", view);
+            }
+            mockMvc.perform(request)
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
+        }
+        // 명세 0-1 은 공개 조회에 잘못된 토큰이 온 경우를 정하지 않았다.
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY).header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
+                        .andExpect(jsonPath("$.data.items[0].myApplication").value(nullValue())),
+                crawled);
+    }
+
+    @Test
+    @DisplayName("view 를 !view 로 보내도 로그인하지 않으면 401 이다")
+    void prefixedViewNeedsLogin() throws Exception {
+        for (String view : List.of("SAVED", "RECOMMENDED")) {
+            mockMvc.perform(get(URL).param("!view", view))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
+        }
+    }
+
+    @Test
+    @DisplayName("필터 값의 빈 항목은 버린다")
+    void emptyFilterValues() throws Exception {
+        Region seoul = persist(new Region("목록시험빈값지역"));
+        JobPosting matched = posting(content(null, JobCategory.BACKEND, 1, 3, seoul));
+
+        assertListed(filtered("regionIds", seoul.getId() + ","), matched);
+        assertListed(filtered("careerRanges", "Y1_3,"), matched);
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("regionIds", seoul.getId().toString(), "")
+                        .param("skillIds", "")
+                        .param("jobCategories", "BACKEND,")
+                        .param("careerRanges", "Y1_3", "")),
+                matched);
+    }
+
+    @Test
+    @DisplayName("로그인해도 남이 가져온 공고는 ALL 과 SAVED 에 없다")
+    void othersImportedHidden() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-isolation@example.com");
+        Long otherUserId = PostingFixture.insertUser(jdbc, "list-isolation-other@example.com");
+        JobPosting crawled = crawled(null);
+        JobPosting others = imported(otherUserId);
+        persist(new Application(userId, crawled));
+        // 담기 API 는 남의 공고를 막지만, 지원 줄이 있어도 목록에는 나오지 않아야 한다.
+        persist(new Application(userId, others));
+
+        for (String view : List.of("ALL", "SAVED")) {
+            assertListed(
+                    mockMvc.perform(get(URL).param("query", COMPANY)
+                                    .param("view", view)
+                                    .with(login(userId)))
+                            .andExpect(jsonPath("$.data.totalCount").value(1)),
+                    crawled);
+        }
+    }
+
+    private static RequestPostProcessor login(Long userId) {
+        return authentication(
+                UsernamePasswordAuthenticationToken.authenticated(new LoginUser(userId), null, List.of()));
+    }
+
+    private JobPosting crawled(LocalDate deadline) {
+        JobPosting posting = JobPosting.crawled(company, url(), content(deadline));
+        em.persist(posting);
+        return posting;
+    }
+
+    private JobPosting imported(Long ownerUserId) {
+        JobPosting posting = JobPosting.importedBy(ownerUserId, company, url(), content(null));
+        em.persist(posting);
+        return posting;
+    }
+
+    private JobPosting posting(PostingContent content) {
+        return persist(JobPosting.crawled(company, url(), content));
+    }
+
+    private <T> T persist(T entity) {
+        em.persist(entity);
+        return entity;
+    }
+
+    private ResultActions filtered(String name, String value) throws Exception {
+        return mockMvc.perform(get(URL).param("query", COMPANY).param(name, value));
+    }
+
+    private static void assertListed(ResultActions result, JobPosting... postings) throws Exception {
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.data.items[*].id",
+                        contains(Stream.of(postings)
+                                .map(posting -> posting.getId().intValue())
+                                .toArray(Integer[]::new))));
+    }
+
+    private String url() {
+        return "https://example.com/jobs/list-" + sequence++;
+    }
+
+    private static PostingContent content(LocalDate deadline) {
+        return content(deadline, null, null, null, null);
+    }
+
+    private static PostingContent content(
+            LocalDate deadline, JobCategory jobCategory, Integer min, Integer max, Region region) {
+        return new PostingContent("회계 담당자", jobCategory, "경력", min, max, deadline, region, null, null);
+    }
+}

@@ -82,7 +82,10 @@ public enum ErrorCode {
 
     // 지원의 문서 (API 명세 5-9, 5-10)
     DOCUMENTS_LOCKED(HttpStatus.CONFLICT, "DOCUMENTS_LOCKED", "지원한 공고라 고칠 수 없어요."),
-    DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요.");
+    DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요."),
+
+    // 공고 (API 명세 2-1)
+    CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요.");
 
     /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
     private static final Set<ErrorCode> COMMON = EnumSet.of(
