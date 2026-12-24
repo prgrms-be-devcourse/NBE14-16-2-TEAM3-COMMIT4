@@ -26,6 +26,14 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
             """)
     List<VersionInfo> findVersions(Long documentId, Long userId);
 
+    /** 문서의 모든 버전과 파일 id. 내 문서인지는 부르는 쪽이 먼저 확인한다. */
+    @Query("""
+            select new com.back.domain.document.repository.VersionFile(v.id, v.storedFile.id)
+            from DocumentVersion v
+            where v.document.id = :documentId
+            """)
+    List<VersionFile> findVersionFiles(Long documentId);
+
     /** 내 문서마다 남아 있는 버전 수. */
     @Query("""
             select v.document.id as documentId, count(v) as count

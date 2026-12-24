@@ -52,6 +52,15 @@ public enum ErrorCode {
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일 하나는 30MB까지 올릴 수 있어요."),
     STORAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "STORAGE_LIMIT_EXCEEDED", "저장 공간 200MB를 넘어서 파일을 올릴 수 없어요."),
 
+    // 문서와 버전 삭제 (API 명세 3-7, 3-8)
+    VERSION_ATTACHED(
+            HttpStatus.CONFLICT, "VERSION_ATTACHED", "지원에 붙인 버전은 지울 수 없어요. 지원에서 다른 버전으로 바꾸거나 지원을 삭제하면 지울 수 있어요."),
+    VERSION_IS_BASE(HttpStatus.CONFLICT, "VERSION_IS_BASE", "베이스 버전은 지울 수 없어요. 다른 버전을 베이스로 정하면 지울 수 있어요."),
+    DOCUMENT_ATTACHED(
+            HttpStatus.CONFLICT,
+            "DOCUMENT_ATTACHED",
+            "지원에 붙인 버전이 있어서 문서를 지울 수 없어요. 지원에서 다른 문서로 바꾸거나 지원을 삭제하면 지울 수 있어요."),
+
     // 지원 (API 명세 5-1)
     ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요.");
 

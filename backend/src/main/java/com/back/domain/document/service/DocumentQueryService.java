@@ -31,8 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>StoredFile 과 DocumentVersion 엔티티를 읽지 않는다. 엔티티를 읽으면 뽑은 글자(extracted_text)까지 따라오므로 필요한 칸만
  * 뽑는 조회를 쓴다.
  *
- * <p>본문 검색이 오래 걸려도 DB 연결을 계속 잡고 있지 않게 DB 조회 하나마다 3초가 넘으면 끊는다. 조회를 여러 번 하는 요청 전체는 3초를
- * 넘을 수 있다.
+ * <p>본문 검색이 오래 걸려도 DB 연결을 계속 잡고 있지 않게 트랜잭션 전체에 3초 제한을 둔다. 조회마다 남은 시간만큼만 기다린다. 다만 남은
+ * 시간이 0.5초보다 적을 때 시작한 조회는 제한 없이 끝까지 돌아서, 전체가 3초를 넘을 수 있다.
  */
 @Service
 @RequiredArgsConstructor
