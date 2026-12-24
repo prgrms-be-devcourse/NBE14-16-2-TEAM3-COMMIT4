@@ -159,6 +159,50 @@ class AnalysisQueryTest {
                 .andExpect(jsonPath("$.data.documents").isEmpty());
     }
 
+    @Test
+    @DisplayName("목록은 내 분석만 최신 순으로 주고, 문서 이름은 이력서, 포트폴리오, 자기소개서 순이다")
+    void list() throws Exception {
+        Long postingId = posting("토스", "Server Developer");
+        Long oldId = done(userId, postingId, null);
+        document(oldId, "PORTFOLIO", fixture.addFile(userId), "포트폴리오 v2");
+        document(oldId, "RESUME", fixture.addFile(userId), "이력서 v3");
+        Long newId = unavailable(postingId, "필수 요건이 없어요.");
+        done(fixture.createUser(), postingId, null);
+
+        search().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].id", Matchers.contains(newId.intValue(), oldId.intValue())))
+                .andExpect(jsonPath("$.data.items[0].status").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.data.items[0].requiredMatchRate").value((Object) null))
+                .andExpect(jsonPath("$.data.items[0].documentLabels").isEmpty())
+                .andExpect(jsonPath("$.data.items[1].postingId").value(postingId))
+                .andExpect(jsonPath("$.data.items[1].companyName").value("토스"))
+                .andExpect(jsonPath("$.data.items[1].postingTitle").value("Server Developer"))
+                .andExpect(jsonPath("$.data.items[1].status").value("DONE"))
+                .andExpect(jsonPath("$.data.items[1].requiredMatchRate").value(75.0))
+                .andExpect(jsonPath("$.data.items[1].verdict").value("GOOD"))
+                .andExpect(jsonPath("$.data.items[1].documentLabels", Matchers.contains("이력서 v3", "포트폴리오 v2")))
+                .andExpect(jsonPath("$.data.items[1].createdAt").value("2026-12-21T10:00:00+09:00"))
+                .andExpect(jsonPath("$.data.nextCursor").value((Object) null))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("분석이 하나도 없으면 빈 목록이다")
+    void emptyList() throws Exception {
+        search().andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.nextCursor").value((Object) null))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    private ResultActions search(String... params) throws Exception {
+        MockHttpServletRequestBuilder request = get("/api/v1/analyses");
+        for (int i = 0; i < params.length; i += 2) {
+            request.param(params[i], params[i + 1]);
+        }
+        return perform(request);
+    }
+
     private ResultActions open(Long analysisId) throws Exception {
         return perform(get("/api/v1/analyses/{analysisId}", analysisId));
     }

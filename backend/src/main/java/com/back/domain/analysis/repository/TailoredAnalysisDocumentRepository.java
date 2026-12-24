@@ -9,4 +9,6 @@ public interface TailoredAnalysisDocumentRepository
         extends JpaRepository<TailoredAnalysisDocument, TailoredAnalysisDocumentId> {
 
     List<TailoredAnalysisDocument> findByAnalysisId(Long analysisId);
+
+    List<TailoredAnalysisDocument> findByAnalysisIdIn(List<Long> analysisIds);
 }
