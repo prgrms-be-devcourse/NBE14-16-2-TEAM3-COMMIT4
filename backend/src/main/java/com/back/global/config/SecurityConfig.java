@@ -76,6 +76,8 @@ public class SecurityConfig {
                         // 공고 목록은 로그인 없이 본다. 내 것을 보는 view(SAVED, RECOMMENDED)는 열지 않는다.
                         .requestMatchers(SecurityConfig::isPublicPostingList)
                         .permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/postings/*")
+                        .permitAll()
                         .anyRequest()
                         .authenticated())
                 .exceptionHandling(handler -> handler.authenticationEntryPoint(securityErrorHandler)

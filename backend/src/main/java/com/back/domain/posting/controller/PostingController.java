@@ -1,5 +1,6 @@
 package com.back.domain.posting.controller;
 
+import com.back.domain.posting.dto.PostingDetailResponse;
 import com.back.domain.posting.dto.PostingListResponse;
 import com.back.domain.posting.dto.PostingSearchRequest;
 import com.back.domain.posting.service.PostingQueryService;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,5 +30,12 @@ public class PostingController {
     public ApiResponse<PostingListResponse> list(
             @AuthenticationPrincipal LoginUser loginUser, @Valid @ParameterObject PostingSearchRequest request) {
         return ApiResponse.ok(postingQueryService.getList(loginUser == null ? null : loginUser.id(), request));
+    }
+
+    @Operation(summary = "공고 상세", description = "로그인하지 않아도 볼 수 있다.")
+    @GetMapping("/postings/{postingId}")
+    public ApiResponse<PostingDetailResponse> detail(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long postingId) {
+        return ApiResponse.ok(postingQueryService.getDetail(loginUser == null ? null : loginUser.id(), postingId));
     }
 }
