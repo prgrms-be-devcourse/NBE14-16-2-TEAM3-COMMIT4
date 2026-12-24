@@ -102,7 +102,7 @@ app:
   posting-import:
     # 한 사람이 하루에 주소로 새로 가져올 수 있는 공고 수
     daily-limit: ${POSTING_IMPORT_DAILY_LIMIT:30}
-    # 이용약관이 자동 읽기를 금지한 것을 확인한 곳. 적은 이름과 그 하위 주소를 읽지 않고, 수집하지 않는 곳의 기록과 같이 고친다
+    # 약관이 금지했거나 읽지 않기로 정한 곳. 적은 이름과 그 하위 주소를 읽지 않고, 수집하지 않는 곳의 기록과 같이 고친다
     blocked-hosts:
       - 3billion.io
       - about.myrealtrip.com
