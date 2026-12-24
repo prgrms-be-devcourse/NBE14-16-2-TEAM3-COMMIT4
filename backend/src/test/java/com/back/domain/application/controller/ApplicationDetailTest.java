@@ -79,6 +79,39 @@ class ApplicationDetailTest {
     }
 
     @Test
+    @DisplayName("일정은 달린 진행 단계 줄에 날짜 순으로 나온다. 같은 날은 시간 순이고 시간이 없는 일정은 뒤에 온다")
+    void schedules() throws Exception {
+        Long applicationId = saveApplicationThroughApi();
+        addScheduleToLatestHistory(applicationId, "ETC", "서류 준비", "2026-12-10", null, null);
+        fixture.attach(applicationId, "RESUME", version("RESUME", "이력서", 1));
+        changeStatus(applicationId, "INTERVIEW");
+        addScheduleToLatestHistory(applicationId, "INTERVIEW", "2차 면접", "2026-12-24", "09:00", null);
+        addScheduleToLatestHistory(applicationId, "ETC", "시간 없음", "2026-12-23", null, null);
+        addScheduleToLatestHistory(applicationId, "INTERVIEW", "1차 면접", "2026-12-23", "14:00", "15:00");
+        Integer codingTestId =
+                addScheduleToLatestHistory(applicationId, "CODING_TEST", "코딩 테스트", "2026-12-23", "09:30", "11:00");
+        addScheduleToLatestHistory(saveApplicationThroughApi(), "ETC", "다른 지원의 일정", "2026-12-23", null, null);
+
+        String response = body(detail(applicationId).andExpect(status().isOk()));
+
+        assertThat(JsonPath.<List<String>>read(response, "$.data.timeline[0].schedules[*].title"))
+                .containsExactly("서류 준비");
+        assertThat(JsonPath.<List<String>>read(response, "$.data.timeline[1].schedules[*].title"))
+                .containsExactly("코딩 테스트", "1차 면접", "시간 없음", "2차 면접");
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.timeline[1].schedules[0]"))
+                .isEqualTo(Map.of(
+                        "id", codingTestId,
+                        "kind", "CODING_TEST",
+                        "title", "코딩 테스트",
+                        "date", "2026-12-23",
+                        "startTime", "09:30",
+                        "endTime", "11:00"));
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.timeline[1].schedules[2]"))
+                .containsEntry("startTime", null)
+                .containsEntry("endTime", null);
+    }
+
+    @Test
     @DisplayName("documentsLocked 는 준비 중이면 false, 아니면 true 다")
     void documentsLocked() throws Exception {
         detail(application("PREPARING"))
@@ -189,6 +222,22 @@ class ApplicationDetailTest {
                         .andExpect(status().isCreated())),
                 "$.data.id");
         return id.longValue();
+    }
+
+    private Integer addScheduleToLatestHistory(
+            Long applicationId, String kind, String title, String date, String startTime, String endTime) {
+        jdbc.update(
+                "insert into schedules (application_id, status_history_id, kind, title, schedule_date, start_time, end_time)"
+                        + " select ?, max(id), ?, ?, ?, ?, ? from application_status_histories where application_id = ?",
+                applicationId,
+                kind,
+                title,
+                date,
+                startTime,
+                endTime,
+                applicationId);
+        return jdbc.queryForObject(
+                "select max(id) from schedules where application_id = ?", Integer.class, applicationId);
     }
 
     private Long postingIdOf(Long applicationId) {

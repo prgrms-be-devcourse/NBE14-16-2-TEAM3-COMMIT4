@@ -10,6 +10,7 @@ import com.back.domain.application.repository.ApplicationRepository;
 import com.back.domain.application.repository.ApplicationStatusHistoryRepository;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.posting.service.PostingQueryService;
+import com.back.domain.schedule.repository.ScheduleRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.util.List;
@@ -28,6 +29,7 @@ public class ApplicationDetailService {
     private final ApplicationStatusHistoryRepository historyRepository;
     private final ApplicationDocumentRepository applicationDocumentRepository;
     private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
+    private final ScheduleRepository scheduleRepository;
     private final PostingQueryService postingQueryService;
 
     public ApplicationDetailResponse getDetail(Long userId, Long applicationId) {
@@ -38,6 +40,7 @@ public class ApplicationDetailService {
                 application,
                 historyRepository.findByApplicationIdOrderById(applicationId),
                 historyRepository.findSubmittedDocuments(applicationId),
+                scheduleRepository.findByApplicationId(applicationId),
                 postingQueryService
                         .summarize(userId, List.of(application.getPosting()))
                         .getFirst(),
