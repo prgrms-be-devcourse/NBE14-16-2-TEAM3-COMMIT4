@@ -57,6 +57,9 @@ class AtsCollectorsTest {
     private PostingCloser closer;
 
     @Autowired
+    private PostingChangeNotifier notifier;
+
+    @Autowired
     private JobPostingRepository jobPostingRepository;
 
     @Autowired
@@ -106,6 +109,7 @@ class AtsCollectorsTest {
                         // 내린 회사는 저장기가 거른다.
                         new PostingSaver(jobPostingRepository, companyRepository, regionRepository, properties, clock),
                         closer,
+                        notifier,
                         new CrawlMetrics(new SimpleMeterRegistry()))
                 .run("all");
         entityManager.flush();
