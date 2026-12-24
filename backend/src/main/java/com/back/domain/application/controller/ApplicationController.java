@@ -1,9 +1,11 @@
 package com.back.domain.application.controller;
 
 import com.back.domain.application.dto.ApplicationCreateRequest;
+import com.back.domain.application.dto.ApplicationDetailResponse;
 import com.back.domain.application.dto.ApplicationDocumentAttachRequest;
 import com.back.domain.application.dto.ApplicationDocumentResponse;
 import com.back.domain.application.dto.ApplicationListResponse;
+import com.back.domain.application.dto.ApplicationStatusUpdateRequest;
 import com.back.domain.application.dto.ApplicationSummaryResponse;
 import com.back.domain.application.dto.ApplicationUpdateRequest;
 import com.back.domain.application.dto.ApplicationVersionUploadRequest;
@@ -12,6 +14,7 @@ import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.service.ApplicationDocumentService;
 import com.back.domain.application.service.ApplicationQueryService;
 import com.back.domain.application.service.ApplicationService;
+import com.back.domain.application.service.ApplicationStatusService;
 import com.back.domain.document.controller.FileResponse;
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
@@ -50,6 +53,7 @@ public class ApplicationController {
     private final ApplicationService applicationService;
     private final ApplicationQueryService applicationQueryService;
     private final ApplicationDocumentService applicationDocumentService;
+    private final ApplicationStatusService applicationStatusService;
 
     @GetMapping("/applications")
     public ApiResponse<ApplicationListResponse> list(
@@ -73,6 +77,15 @@ public class ApplicationController {
             @Valid @RequestBody ApplicationUpdateRequest request) {
         return ApiResponse.ok(
                 applicationService.changeDeadlineAlert(loginUser.id(), applicationId, request.deadlineAlertOn()));
+    }
+
+    @PatchMapping("/applications/{applicationId}/status")
+    public ApiResponse<ApplicationDetailResponse> changeStatus(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long applicationId,
+            @Valid @RequestBody ApplicationStatusUpdateRequest request) {
+        return ApiResponse.ok(applicationStatusService.changeStatus(
+                loginUser.id(), applicationId, request.status(), Boolean.TRUE.equals(request.confirmNoDocuments())));
     }
 
     @PostMapping("/applications")

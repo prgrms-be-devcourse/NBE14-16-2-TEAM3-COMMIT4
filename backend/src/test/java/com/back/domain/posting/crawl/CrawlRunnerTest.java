@@ -1,10 +1,16 @@
 package com.back.domain.posting.crawl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
+import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingContent;
+import com.back.domain.posting.entity.PostingStatus;
 import com.back.domain.posting.entity.RequirementStatus;
 import com.back.domain.posting.entity.SourceType;
+import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
@@ -19,11 +25,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -52,6 +62,12 @@ class CrawlRunnerTest {
 
     @Autowired
     private RegionRepository regionRepository;
+
+    @Autowired
+    private PostingCloser closer;
+
+    @Autowired
+    private CompanyRepository companyRepository;
 
     @Autowired
     private EntityManager entityManager;
@@ -87,8 +103,13 @@ class CrawlRunnerTest {
     }
 
     private CrawlRunner runner(MeterRegistry meters, String contact, boolean enabled, PostingCollector... collectors) {
+        return runner(meters, "", contact, enabled, collectors);
+    }
+
+    private CrawlRunner runner(
+            MeterRegistry meters, String runOnce, String contact, boolean enabled, PostingCollector... collectors) {
         CrawlProperties properties = new CrawlProperties(
-                "",
+                runOnce,
                 contact,
                 Map.of(
                         "fake-site",
@@ -103,6 +124,7 @@ class CrawlRunnerTest {
                 site,
                 new RequestThrottle(() -> 0L, duration -> {}),
                 saver,
+                closer,
                 new CrawlMetrics(meters));
     }
 
@@ -169,6 +191,31 @@ class CrawlRunnerTest {
         assertThat(collected()).extracting(JobPosting::getTitle).containsExactlyInAnyOrder("재무 담당자", "영업 관리");
         assertThat(count("updated")).isEqualTo(1);
         assertThat(count("duplicate")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("내용이 바뀐 공고만 요건을 다시 정리하게 PENDING 으로 되돌린다")
+    void changedBecomesPendingAgain() {
+        crawl();
+        entityManager
+                .createQuery("update JobPosting p set p.requirementStatus = :done"
+                        + " where p.sourceUrl like 'https://jobs.example/%'")
+                .setParameter("done", RequirementStatus.DONE)
+                .executeUpdate();
+        posting("/1", "가나상사", "재무 담당자", "경력 5년 이상", "2027-02-28");
+
+        crawl();
+
+        JobPosting changed = jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl("https://jobs.example/careers/1")
+                .orElseThrow();
+        assertThat(changed.getTitle()).isEqualTo("재무 담당자");
+        assertThat(changed.getDeadline()).isEqualTo(LocalDate.of(2027, 2, 28));
+        assertThat(changed.getRequirementStatus()).isEqualTo(RequirementStatus.PENDING);
+        JobPosting unchanged = jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl("https://jobs.example/careers/2")
+                .orElseThrow();
+        assertThat(unchanged.getRequirementStatus()).isEqualTo(RequirementStatus.DONE);
     }
 
     @Test
@@ -294,6 +341,294 @@ class CrawlRunnerTest {
         assertThat(count("skipped")).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("도는 중에 다시 부르면 건너뛰고, 끝난 뒤에는 다시 돈다")
+    void skipsWhileRunning(CapturedOutput output) {
+        CrawlRunner[] runner = new CrawlRunner[1];
+        AtomicInteger listed = new AtomicInteger();
+        PostingCollector reentrant = new BrokenCollector() {
+            @Override
+            public List<PostingTask> list(CrawlSession session) {
+                if (listed.incrementAndGet() == 1) {
+                    runner[0].run("all");
+                }
+                return List.of();
+            }
+        };
+        runner[0] = runner("team@jobs.example", true, reentrant);
+
+        runner[0].run("all");
+        assertThat(listed).hasValue(1);
+        assertThat(output).contains("이미 수집 중");
+
+        runner[0].run("all");
+        assertThat(listed).hasValue(2);
+    }
+
+    private JobPosting at(String path) {
+        return jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl(FakeSiteCollector.LIST + path)
+                .orElseThrow();
+    }
+
+    private double skippedRemovals() {
+        return registry.find("crawl.removal.skipped").tag("collector", "fake-site").counters().stream()
+                .mapToDouble(Counter::count)
+                .sum();
+    }
+
+    @Test
+    @DisplayName("끝까지 읽은 목록에서 안 보이는 공고만 마감하고 내용은 남긴다")
+    void closesMissing() {
+        crawl();
+        jobPostingRepository.saveAndFlush(JobPosting.crawled(
+                companyRepository.save(new Company("다른상사", null, null)),
+                "https://jobs.example/other/1",
+                new PostingContent("총무", null, null, null, null, null, null, null, "a".repeat(64))));
+        list("/1");
+
+        crawl();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(at("/2").getSourceRemovedAt()).isNotNull();
+        assertThat(at("/2").getTitle()).isEqualTo("영업 관리");
+        assertThat(at("/1").getStatus()).isEqualTo(PostingStatus.OPEN);
+        // 수집기의 주소 앞부분 밖에 있는 공고는 그대로 둔다.
+        assertThat(jobPostingRepository
+                        .findByOwnerUserIdIsNullAndSourceUrl("https://jobs.example/other/1")
+                        .orElseThrow()
+                        .getStatus())
+                .isEqualTo(PostingStatus.OPEN);
+        assertThat(count("removed")).isEqualTo(1);
+        assertThat(skippedRemovals()).isZero();
+    }
+
+    private double skippedBecause(String reason) {
+        return registry.counter("crawl.removal.skipped", "collector", "fake-site", "reason", reason)
+                .count();
+    }
+
+    private void assertNothingClosedAfterSecondRun(String reason) {
+        crawl();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(count("removed")).isZero();
+        assertThat(skippedRemovals()).isEqualTo(1);
+        assertThat(skippedBecause(reason)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("공고 하나라도 실패하면 아무것도 마감하지 않는다")
+    void keepsOpenWhenPostingFails() {
+        crawl();
+        list("/1", "/missing");
+
+        assertNothingClosedAfterSecondRun("incomplete");
+    }
+
+    @Test
+    @DisplayName("목록이 통째로 비면 아무것도 마감하지 않는다")
+    void keepsOpenWhenListEmpty() {
+        crawl();
+        list();
+
+        assertNothingClosedAfterSecondRun("empty_list");
+    }
+
+    @Test
+    @DisplayName("상한에 잘려 다 읽지 못하면 아무것도 마감하지 않는다")
+    void keepsOpenWhenTruncated() {
+        crawl();
+        list(Collections.nCopies(CrawlRunner.MAX_POSTINGS_PER_RUN + 1, "/1").toArray(String[]::new));
+
+        assertNothingClosedAfterSecondRun("incomplete");
+    }
+
+    @Test
+    @DisplayName("접속이 막혀 멈추면 아무것도 마감하지 않는다")
+    void keepsOpenWhenBlocked() {
+        crawl();
+        list("/1");
+        site.status("https://jobs.example/careers/1", 429);
+
+        assertNothingClosedAfterSecondRun("error");
+    }
+
+    @Test
+    @DisplayName("원문 링크가 수집기의 주소 앞부분 밖이면 아무것도 마감하지 않는다")
+    void keepsOpenWhenPrefixDoesNotMatch() {
+        crawl();
+        PostingCollector wrong = new FakeSiteCollector() {
+            @Override
+            public String urlPrefix() {
+                return "https://jobs.example/";
+            }
+
+            @Override
+            public List<PostingTask> list(CrawlSession session) {
+                return List.of(
+                        () -> new CollectedPosting("가나상사", "총무", null, null, null, "https://elsewhere.example/1"));
+            }
+        };
+
+        runner("team@jobs.example", true, wrong).run("all");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(skippedRemovals()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("마감한 공고가 다시 보이면 되살린다. 내용이 그대로면 요건 정리 상태는 그대로다")
+    void reopensWhenSeenAgain() {
+        posting("/2", "다라물산", "영업 관리", "신입", "2099-12-31");
+        crawl();
+        entityManager
+                .createQuery("update JobPosting p set p.requirementStatus = :done")
+                .setParameter("done", RequirementStatus.DONE)
+                .executeUpdate();
+        list("/1");
+        crawl();
+        list("/1", "/2");
+
+        crawl();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at("/2").getSourceRemovedAt()).isNull();
+        assertThat(at("/2").getRequirementStatus()).isEqualTo(RequirementStatus.DONE);
+        assertThat(count("reopened")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("마감일이 지나 닫은 공고의 마감일이 늘어나면 다시 연다")
+    void reopensWhenDeadlineExtended() {
+        posting("/2", "다라물산", "영업 관리", "신입", "2000-01-01");
+        crawl();
+        closer.closeExpired();
+        posting("/2", "다라물산", "영업 관리", "신입", "2099-12-31");
+
+        crawl();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(count("reopened")).isEqualTo(1);
+        assertThat(count("updated")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("다시 보여도 마감일이 지났으면 닫아 두고, 원문이 내려갔다는 표시만 지운다")
+    void staysClosedWhenDeadlinePassed() {
+        posting("/2", "다라물산", "영업 관리", "신입", "2000-01-01");
+        crawl();
+        list("/1");
+        crawl();
+        list("/1", "/2");
+
+        crawl();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(at("/2").getSourceRemovedAt()).isNull();
+        assertThat(count("reopened")).isZero();
+    }
+
+    /** 설정에 없어 꺼져 있는 수집기. 주소 앞부분만 겹쳐 본다. */
+    private static PostingCollector disabledWithPrefix(String prefix) {
+        return new BrokenCollector() {
+            @Override
+            public String key() {
+                return "disabled";
+            }
+
+            @Override
+            public String urlPrefix() {
+                return prefix;
+            }
+        };
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "https://jobs.example/careers/",
+                "https://jobs.example/careers/kr/",
+                "https://JOBS.example/Careers/kr/",
+                "https://jobs.example/",
+                "",
+                " "
+            })
+    @DisplayName("꺼진 수집기라도 주소 앞부분이 겹치거나 비어 있으면 겹친 쪽은 마감하지 않는다")
+    void keepsOpenWhenPrefixesOverlap(String otherPrefix, CapturedOutput output) {
+        crawl();
+        list("/1");
+
+        runner("team@jobs.example", true, new FakeSiteCollector(), disabledWithPrefix(otherPrefix))
+                .run("all");
+        entityManager.flush();
+        entityManager.clear();
+
+        // 빈 값은 그 수집기 혼자만의 잘못이라 다른 수집기의 마감은 막지 않는다.
+        boolean blank = otherPrefix.isBlank();
+        assertThat(at("/2").getStatus()).isEqualTo(blank ? PostingStatus.CLOSED : PostingStatus.OPEN);
+        assertThat(skippedRemovals()).isEqualTo(blank ? 0 : 1);
+        assertThat(skippedBecause("prefix_overlap")).isEqualTo(blank ? 0 : 1);
+        assertThat(output).contains("주소 앞부분").contains("disabled");
+    }
+
+    @Test
+    @DisplayName("자기 주소 앞부분이 비어 있는 수집기는 아무것도 마감하지 않는다")
+    void keepsOpenWhenOwnPrefixBlank() {
+        crawl();
+        list("/1");
+        PostingCollector blank = new FakeSiteCollector() {
+            @Override
+            public String urlPrefix() {
+                return "";
+            }
+        };
+
+        runner("team@jobs.example", true, blank).run("all");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(skippedRemovals()).isEqualTo(1);
+    }
+
+    private void runOnce() {
+        runner(registry, "all", "team@jobs.example", true, new FakeSiteCollector())
+                .run((ApplicationArguments) null);
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    @Test
+    @DisplayName("켤 때 한 번 수집해도 마감일이 지난 공고를 닫는다. 새 공고와 마감일이 당겨진 공고 모두")
+    void runOnceClosesExpired() {
+        crawl();
+        list("/1", "/2", "/3");
+        posting("/2", "다라물산", "영업 관리", "신입", "2000-01-01");
+        posting("/3", "마바유통", "물류 담당자", "신입", "2000-01-01");
+
+        runOnce();
+
+        assertThat(at("/1").getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(at("/3").getStatus()).isEqualTo(PostingStatus.CLOSED);
+    }
+
+    @Test
+    @DisplayName("켤 때 도는 마감 처리가 실패해도 서버는 뜬다")
+    void runOnceSurvivesCloseFailure(CapturedOutput output) {
+        PostingCloser failing = mock(PostingCloser.class);
+        doThrow(new IllegalStateException(BODY)).when(failing).closeExpired();
+        CrawlProperties properties = new CrawlProperties("all", "", Map.of(), List.of(), List.of());
+
+        new CrawlRunner(List.of(), properties, site, null, saver, failing, new CrawlMetrics(registry))
+                .run((ApplicationArguments) null);
+
+        assertThat(output).contains("마감 처리 실패").doesNotContain(BODY);
+    }
+
     private static class BrokenCollector implements PostingCollector {
 
         @Override
@@ -304,6 +639,11 @@ class CrawlRunnerTest {
         @Override
         public Set<String> hosts() {
             return Set.of();
+        }
+
+        @Override
+        public String urlPrefix() {
+            return "https://broken.example/";
         }
 
         @Override

@@ -69,6 +69,14 @@ public class Application {
         this.deadlineAlertOn = true;
     }
 
+    public boolean isDocumentsLocked() {
+        return status != ApplicationStatus.PREPARING;
+    }
+
+    public void changeStatus(ApplicationStatus status) {
+        this.status = status;
+    }
+
     public void changeDeadlineAlert(boolean on) {
         this.deadlineAlertOn = on;
     }
