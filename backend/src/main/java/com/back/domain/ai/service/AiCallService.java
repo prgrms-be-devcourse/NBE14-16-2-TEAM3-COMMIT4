@@ -70,7 +70,7 @@ public class AiCallService {
         long logId = recordStart(request, startedAt);
         try {
             AiReply reply = ask(request);
-            T answer = parse(reply, request.answerType());
+            T answer = parse(reply, request);
             return save(request, logId, startedAt, reply, answer, save);
         } catch (AiCallException e) {
             log.warn("AI 호출 실패: 종류={}, 까닭={}", request.callType(), e.getFailure());
@@ -119,13 +119,15 @@ public class AiCallService {
     }
 
     /** 어떤 예외가 나도 실패 기록이 남고 답의 조각이 새지 않게, 여기서 모두 잡아 까닭만 담은 예외로 바꾼다. */
-    private <T> T parse(AiReply reply, Class<T> answerType) {
+    private <T> T parse(AiReply reply, AiCallRequest<T> request) {
         if (reply == null) {
             throw new AiCallException(AiFailure.INVALID_RESPONSE);
         }
         try {
-            T answer = objectMapper.readValue(reply.json(), answerType);
-            if (answer != null && validator.validate(answer).isEmpty()) {
+            T answer = objectMapper.readValue(reply.json(), request.answerType());
+            if (answer != null
+                    && validator.validate(answer).isEmpty()
+                    && request.accepts().test(answer)) {
                 return answer;
             }
         } catch (RuntimeException e) {

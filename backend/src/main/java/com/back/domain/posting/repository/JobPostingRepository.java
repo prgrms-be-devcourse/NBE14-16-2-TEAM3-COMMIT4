@@ -1,6 +1,9 @@
 package com.back.domain.posting.repository;
 
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingStatus;
+import com.back.domain.posting.entity.RequirementStatus;
+import com.back.domain.posting.entity.SourceType;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -25,6 +28,10 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
 
     /** 수집한 공고(주인 없음) 가운데 같은 주소의 것. */
     Optional<JobPosting> findByOwnerUserIdIsNullAndSourceUrl(String sourceUrl);
+
+    /** 같은 주소를 가져와 이미 요건을 정리한 공고 하나. */
+    Optional<JobPosting> findFirstBySourceTypeAndSourceUrlAndRequirementStatusOrderById(
+            SourceType sourceType, String sourceUrl, RequirementStatus requirementStatus);
 
     /** 그 회사들의 수집 공고. 검사와 삭제 사이에 누가 담지 못하게 잠그고 읽는다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

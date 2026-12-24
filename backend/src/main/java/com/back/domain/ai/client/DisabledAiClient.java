@@ -10,4 +10,9 @@ public class DisabledAiClient implements AiClient {
     public AiReply ask(AiPrompt prompt) {
         throw new AiCallException(AiFailure.NOT_CONFIGURED);
     }
+
+    @Override
+    public boolean isConnected() {
+        return false;
+    }
 }

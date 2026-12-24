@@ -11,4 +11,6 @@ public interface PostingRequirementRepository extends JpaRepository<PostingRequi
     @Query("select r from PostingRequirement r left join fetch r.talentTag"
             + " where r.posting = :posting order by r.sortOrder, r.id")
     List<PostingRequirement> findAllOfPosting(JobPosting posting);
+
+    List<PostingRequirement> findByPostingIdOrderBySortOrderAscIdAsc(Long postingId);
 }
