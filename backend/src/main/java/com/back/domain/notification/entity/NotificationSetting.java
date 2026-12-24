@@ -37,4 +37,9 @@ public class NotificationSetting {
     public static NotificationSetting initial(long userId, boolean recommendAgreed) {
         return new NotificationSetting(userId, true, recommendAgreed);
     }
+
+    public void change(boolean webEnabled, boolean recommendEnabled) {
+        this.webEnabled = webEnabled;
+        this.recommendEnabled = recommendEnabled;
+    }
 }
