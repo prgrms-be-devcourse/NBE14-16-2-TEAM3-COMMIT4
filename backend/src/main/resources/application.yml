@@ -72,7 +72,6 @@ app:
       casetify: { company: 케이스티파이 }
       sendbird: { company: 센드버드, link-prefix: "https://sendbird.com/careers?gh_jid=" }
     lever:
-      # 약관을 사람이 직접 읽기 전에는 켜지 않는다
       zoyi: { company: 채널톡 }
       matchgroup: { company: 매치그룹 }
       hypebeast: { company: 하입비스트 }
