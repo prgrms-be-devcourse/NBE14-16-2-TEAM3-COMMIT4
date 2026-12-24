@@ -49,8 +49,17 @@ public class AiUsageService {
      * @throws BusinessException AI_CONSENT_REQUIRED, DAILY_LIMIT_EXCEEDED, DAILY_AI_CALL_LIMIT_EXCEEDED
      */
     public void checkAvailable(AiCallType callType, Long userId) {
+        checkAvailable(callType, userId, false);
+    }
+
+    /**
+     * {@link #checkAvailable(AiCallType, Long)} 과 같지만, {@code skipDailyLimit} 이 참이면 종류별 하루 한도를 보지 않는다.
+     *
+     * @param skipDailyLimit {@link AiCallRequest#skipDailyLimit()} 과 같은 값
+     */
+    public void checkAvailable(AiCallType callType, Long userId, boolean skipDailyLimit) {
         if (needsCheck(callType, userId)) {
-            requireAvailable(callType, userRepository.findById(userId));
+            requireAvailable(callType, userRepository.findById(userId), skipDailyLimit);
         }
     }
 
@@ -59,9 +68,9 @@ public class AiUsageService {
      * 기록까지 센다.
      */
     @Transactional
-    public void checkAvailableWithLock(AiCallType callType, Long userId) {
+    public void checkAvailableWithLock(AiCallType callType, Long userId, boolean skipDailyLimit) {
         if (needsCheck(callType, userId)) {
-            requireAvailable(callType, userRepository.findWithLockById(userId));
+            requireAvailable(callType, userRepository.findWithLockById(userId), skipDailyLimit);
         }
     }
 
@@ -70,14 +79,14 @@ public class AiUsageService {
         return userId != null && callType != AiCallType.REQUIREMENT;
     }
 
-    private void requireAvailable(AiCallType callType, Optional<User> found) {
+    private void requireAvailable(AiCallType callType, Optional<User> found, boolean skipDailyLimit) {
         // 사용자의 문서가 밖으로 나간다.
         User user = found.filter(candidate -> candidate.getAiConsentAt() != null)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_CONSENT_REQUIRED));
         long userId = user.getId();
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDate today = now.toLocalDate();
-        Integer limit = properties.dailyLimits().get(callType);
+        Integer limit = skipDailyLimit ? null : properties.dailyLimits().get(callType);
         // 서버가 죽어 끝을 적지 못한 줄은 AI 를 기다리는 시간이 지나면 종류별 횟수에서 뺀다. 전체 상한에는 남는다.
         LocalDateTime alive = now.minus(properties.timeout().plusMinutes(1));
         if (limit != null
