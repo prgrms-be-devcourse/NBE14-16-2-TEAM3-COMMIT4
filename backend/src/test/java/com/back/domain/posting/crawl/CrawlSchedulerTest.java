@@ -1,0 +1,139 @@
+package com.back.domain.posting.crawl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.back.support.IntegrationTest;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+
+/** 실행기와 마감 처리는 가짜를 쓰고, 예약 시각 이름표는 실제 Redis 로 확인한다. */
+@IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
+class CrawlSchedulerTest {
+
+    @Autowired
+    private StringRedisTemplate redis;
+
+    private final CrawlRunner runner = mock(CrawlRunner.class);
+    private final PostingCloser closer = mock(PostingCloser.class);
+    private final List<CrawlScheduler> schedulers = new ArrayList<>();
+
+    @BeforeEach
+    void clearSlots() {
+        redis.delete(List.of("crawl:slot:2027-04-01T04", "crawl:slot:2027-04-01T05"));
+    }
+
+    @AfterEach
+    void shutdown() {
+        schedulers.forEach(CrawlScheduler::shutdown);
+    }
+
+    private CrawlScheduler scheduler(StringRedisTemplate template, String now) {
+        Clock clock = Clock.fixed(Instant.parse(now), ZoneId.of("Asia/Seoul"));
+        CrawlScheduler scheduler = new CrawlScheduler(runner, closer, template, clock);
+        schedulers.add(scheduler);
+        return scheduler;
+    }
+
+    // 한국 시간 2027-04-01 04:00
+    private CrawlScheduler scheduler() {
+        return scheduler(redis, "2027-03-31T19:00:00Z");
+    }
+
+    private static void await(Future<?> run) throws Exception {
+        run.get(10, TimeUnit.SECONDS);
+    }
+
+    @Test
+    @DisplayName("수집은 전용 스레드에서 돌아 부른 쪽을 붙잡지 않고, 도는 중에 다시 부르면 건너뛴다")
+    void runsOnOwnThread(CapturedOutput output) throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicReference<Thread> crawlThread = new AtomicReference<>();
+        doAnswer(invocation -> {
+                    crawlThread.set(Thread.currentThread());
+                    release.await(10, TimeUnit.SECONDS);
+                    return null;
+                })
+                .when(runner)
+                .run("all");
+        CrawlScheduler scheduler = scheduler();
+
+        Future<?> first = scheduler.start();
+
+        assertThat(first.isDone()).isFalse();
+        await(scheduler.start());
+        assertThat(output).contains("앞 예약 수집이 끝나지 않아 건너뜀");
+
+        release.countDown();
+        await(first);
+        assertThat(crawlThread.get()).isNotSameAs(Thread.currentThread());
+        verify(runner, times(1)).run("all");
+        verify(closer, times(1)).closeExpired();
+    }
+
+    @Test
+    @DisplayName("서버가 여러 대여도 같은 시각의 예약은 한 번만 돌고, 다음 시각에는 다시 돈다")
+    void oncePerSlot() throws Exception {
+        await(scheduler().start());
+        await(scheduler(redis, "2027-03-31T19:00:59Z").start());
+
+        verify(runner, times(1)).run("all");
+        verify(closer, times(1)).closeExpired();
+        assertThat(redis.getExpire("crawl:slot:2027-04-01T04", TimeUnit.MINUTES))
+                .isBetween(58L, 60L);
+
+        await(scheduler(redis, "2027-03-31T20:00:00Z").start());
+
+        verify(runner, times(2)).run("all");
+    }
+
+    @Test
+    @DisplayName("Redis 에 붙지 못하면 그 회차는 돌지 않고 기록한다")
+    void redisDown(CapturedOutput output) throws Exception {
+        StringRedisTemplate down = mock(StringRedisTemplate.class);
+        when(down.opsForValue()).thenThrow(new RedisConnectionFailureException("down"));
+
+        await(scheduler(down, "2027-03-31T19:00:00Z").start());
+
+        verifyNoInteractions(runner, closer);
+        assertThat(output).contains("예약 수집 건너뜀").contains("RedisConnectionFailureException");
+    }
+
+    @Test
+    @DisplayName("수집이 터져도 마감 처리는 돌고, 마감 처리가 터져도 다음 예약은 돈다")
+    void failureDoesNotStopTheRest(CapturedOutput output) throws Exception {
+        doThrow(new IllegalStateException("본문표시글")).when(runner).run("all");
+        doThrow(new IllegalStateException("본문표시글")).when(closer).closeExpired();
+
+        await(scheduler().start());
+        await(scheduler(redis, "2027-03-31T20:00:00Z").start());
+
+        verify(runner, times(2)).run("all");
+        verify(closer, times(2)).closeExpired();
+        assertThat(output).contains("IllegalStateException").doesNotContain("본문표시글");
+    }
+}
