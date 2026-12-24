@@ -252,7 +252,7 @@ class PostingDetailTest {
     }
 
     @Test
-    @DisplayName("요약의 지역, 기술을 주고, 담은 사람에게는 myApplication 을 준다. 만료되거나 잘못된 토큰은 로그인 전처럼 본다")
+    @DisplayName("요약의 지역, 기술을 주고, 담은 사람에게는 myApplication 을 준다. 만료된 토큰은 401 TOKEN_EXPIRED 이고, 잘못된 토큰은 로그인 전처럼 본다")
     void summaryFields() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "detail-me@example.com");
         Region region = persist(new Region("상세시험지역"));
@@ -272,11 +272,12 @@ class PostingDetailTest {
         // 유효 시간이 1나노초라 만들자마자 만료된다 (만료 시각은 초 아래를 버린다).
         String expired = new JwtProvider(new JwtProperties(jwtProperties.secret(), Duration.ofNanos(1)))
                 .createAccessToken(userId);
-        for (String token : List.of(expired, "broken")) {
-            mockMvc.perform(get(URL, posting.getId()).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.myApplication").value(nullValue()));
-        }
+        mockMvc.perform(get(URL, posting.getId()).header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
+        mockMvc.perform(get(URL, posting.getId()).header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.myApplication").value(nullValue()));
     }
 
     private PostingRequirement requirement(

@@ -60,6 +60,9 @@ public class SecurityConfig {
     private static final RequestMatcher POSTING_LIST =
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/postings");
 
+    private static final RequestMatcher POSTING_DETAIL =
+            PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/postings/*");
+
     private final CorsProperties corsProperties;
     private final SecurityErrorHandler securityErrorHandler;
     private final JwtProvider jwtProvider;
@@ -76,7 +79,7 @@ public class SecurityConfig {
                         // 공고 목록은 로그인 없이 본다. 내 것을 보는 view(SAVED, RECOMMENDED)는 열지 않는다.
                         .requestMatchers(SecurityConfig::isPublicPostingList)
                         .permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/postings/*")
+                        .requestMatchers(SecurityConfig::isPublicPostingDetail)
                         .permitAll()
                         .anyRequest()
                         .authenticated())
@@ -88,13 +91,20 @@ public class SecurityConfig {
 
     private static boolean isPublicPostingList(HttpServletRequest request) {
         // 파라미터는 주소가 맞을 때만 읽는다. multipart 요청에서 읽으면 보안 필터가 본문까지 읽어, 큰 파일 오류가 공통 형식으로 나가지 않는다.
-        // 만료된 토큰은 공개로 보지 않아 401 TOKEN_EXPIRED 가 나간다 (명세 0-1). 프론트가 토큰을 새로 받아 다시 부른다.
-        if (!POSTING_LIST.matches(request)
-                || request.getAttribute(JwtAuthenticationFilter.AUTH_ERROR_ATTRIBUTE) == ErrorCode.TOKEN_EXPIRED) {
+        if (!POSTING_LIST.matches(request) || isTokenExpired(request)) {
             return false;
         }
         String[] views = request.getParameterValues("view");
         return views == null || Arrays.stream(views).allMatch("ALL"::equals);
+    }
+
+    private static boolean isPublicPostingDetail(HttpServletRequest request) {
+        return POSTING_DETAIL.matches(request) && !isTokenExpired(request);
+    }
+
+    // 만료된 토큰은 공개로 보지 않아 401 TOKEN_EXPIRED 가 나간다 (명세 0-1). 프론트가 토큰을 새로 받아 다시 부른다.
+    private static boolean isTokenExpired(HttpServletRequest request) {
+        return request.getAttribute(JwtAuthenticationFilter.AUTH_ERROR_ATTRIBUTE) == ErrorCode.TOKEN_EXPIRED;
     }
 
     @Bean
