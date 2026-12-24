@@ -24,7 +24,6 @@ import java.time.ZoneId;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestComponent;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -65,9 +64,6 @@ public class RequirementOrganizers {
     @Autowired
     private EntityManager entityManager;
 
-    @Autowired
-    private StringRedisTemplate redis;
-
     public RequirementOrganizer organizer(
             AiClient aiClient, boolean realPostingsEnabled, PostingBodyReader bodyReader) {
         return organizer(aiClient, realPostingsEnabled, Integer.MAX_VALUE, bodyReader);
@@ -80,7 +76,7 @@ public class RequirementOrganizers {
                 Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), null, Duration.ofSeconds(5));
         AiCallService aiCallService = new AiCallService(
                 aiClient,
-                new AiUsageService(aiCallLogRepository, userRepository, properties, clock, redis),
+                new AiUsageService(aiCallLogRepository, userRepository, properties, clock),
                 aiCallLogRepository,
                 transaction,
                 objectMapper,
