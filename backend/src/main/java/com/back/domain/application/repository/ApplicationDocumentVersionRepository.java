@@ -41,8 +41,8 @@ public interface ApplicationDocumentVersionRepository extends JpaRepository<Appl
     /** 지원의 공고 안 버전 전부를 종류에 상관없이 한 번에, 최신 버전 순으로. */
     @Query("""
             select new com.back.domain.application.repository.ApplicationVersionChoice(
-                v.applicationDocument.docType, v.id, v.versionNo)
-            from ApplicationDocumentVersion v
+                v.applicationDocument.docType, v.id, v.versionNo, f.extractStatus)
+            from ApplicationDocumentVersion v join v.storedFile f
             where v.applicationDocument.application.id = :applicationId
             order by v.versionNo desc
             """)

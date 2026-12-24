@@ -75,7 +75,7 @@ class AnalysisOptionsTest {
     void baseDocuments() throws Exception {
         Long resumeId = fixture.addDocument(userId, "RESUME", "백엔드 이력서");
         Long baseId = fixture.addVersion(resumeId, 1, null, "글");
-        // 글자를 못 읽은 파일도 지금은 그대로 고를 수 있다.
+        // 글자를 못 읽은 파일은 목록에는 있고 readable 이 false 다.
         Long latestId = fixture.addVersion(resumeId, 2, null, null);
         fixture.setBase(userId, "RESUME", baseId);
         Long newerResumeId = fixture.addDocument(userId, "RESUME", "신입 이력서");
@@ -94,7 +94,7 @@ class AnalysisOptionsTest {
                         "RESUME",
                         List.of(
                                 option("DOCUMENT_VERSION", newerId, "신입 이력서 v1"),
-                                option("DOCUMENT_VERSION", latestId, "백엔드 이력서 v2"),
+                                unreadable("DOCUMENT_VERSION", latestId, "백엔드 이력서 v2"),
                                 option("DOCUMENT_VERSION", baseId, "백엔드 이력서 v1 (베이스)")))
                 .containsEntry("PORTFOLIO", List.of())
                 .containsEntry("COVER_LETTER", List.of());
@@ -126,8 +126,8 @@ class AnalysisOptionsTest {
         Long sourceId = version("RESUME", "백엔드 이력서");
         Long applicationId = fixture.addApplication(userId, postingId);
         Long slotId = fixture.attach(applicationId, "RESUME", sourceId);
-        Long second = fixture.addApplicationVersion(slotId, 2, fixture.addFile(userId));
-        Long third = fixture.addApplicationVersion(slotId, 3, fixture.addFile(userId));
+        Long second = fixture.addApplicationVersion(slotId, 2, readableFile());
+        Long third = fixture.addApplicationVersion(slotId, 3, readableFile());
         Map<String, Object> latest = option("APPLICATION_VERSION", third, "백엔드 이력서 v1에서 시작, 공고 안 v3");
 
         for (ResultActions result : List.of(options("applicationId", applicationId.toString()), options())) {
@@ -210,12 +210,48 @@ class AnalysisOptionsTest {
         options().andExpect(status().isOk());
     }
 
+    @Test
+    @DisplayName("글자를 못 읽은 파일은 처음 값으로 넣지 않는다. 다른 버전이나 베이스로 바꿔 넣지도 않는다")
+    void unreadableDefaults() throws Exception {
+        Long basePortfolioId = fixture.addVersion(fixture.addDocument(userId, "PORTFOLIO", "포트폴리오"), 1, null, null);
+        fixture.setBase(userId, "PORTFOLIO", basePortfolioId);
+        fixture.setBase(userId, "RESUME", version("RESUME", "베이스 이력서"));
+        Long sourceId = version("RESUME", "토스용 이력서");
+        Long applicationId = fixture.addApplication(userId, postingId);
+        Long slotId = fixture.attach(applicationId, "RESUME", sourceId);
+        Long unreadableId = fixture.addApplicationVersion(slotId, 2, fixture.addFile(userId));
+
+        String response = body(options().andExpect(status().isOk()));
+
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.defaults"))
+                .containsEntry("RESUME", null)
+                .containsEntry("PORTFOLIO", null);
+        assertThat(JsonPath.<List<Object>>read(response, "$.data.choices.RESUME"))
+                .contains(unreadable("APPLICATION_VERSION", unreadableId, "토스용 이력서 v1에서 시작, 공고 안 v2"));
+        assertThat(JsonPath.<List<Object>>read(response, "$.data.choices.PORTFOLIO"))
+                .containsExactly(unreadable("DOCUMENT_VERSION", basePortfolioId, "포트폴리오 v1 (베이스)"));
+    }
+
+    private Long readableFile() {
+        Long fileId = fixture.addFile(userId);
+        jdbc.update("update stored_files set extract_status = 'SUCCESS', extracted_text = '글' where id = ?", fileId);
+        return fileId;
+    }
+
     private Long version(String docType, String name) {
         return fixture.addVersion(fixture.addDocument(userId, docType, name), 1, null, "글");
     }
 
     private static Map<String, Object> option(String source, Long versionId, String label) {
-        return Map.of("source", source, "versionId", versionId.intValue(), "label", label);
+        return option(source, versionId, label, true);
+    }
+
+    private static Map<String, Object> unreadable(String source, Long versionId, String label) {
+        return option(source, versionId, label, false);
+    }
+
+    private static Map<String, Object> option(String source, Long versionId, String label, boolean readable) {
+        return Map.of("source", source, "versionId", versionId.intValue(), "label", label, "readable", readable);
     }
 
     private ResultActions options(String... params) throws Exception {

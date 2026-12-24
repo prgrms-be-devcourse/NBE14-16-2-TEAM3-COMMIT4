@@ -8,8 +8,12 @@ import java.util.List;
 public record AnalysisOptionsResponse(
         Long postingId, Defaults defaults, Choices choices, AiUsage usage, boolean aiConsentRequired) {
 
-    /** 고를 수 있는 문서 버전. 내 문서의 버전과 공고 안 버전은 id 가 겹칠 수 있어 source 와 함께 쓴다. */
-    public record Option(Source source, Long versionId, String label) {}
+    /**
+     * 목록에 보여 줄 문서 버전. 내 문서의 버전과 공고 안 버전은 id 가 겹칠 수 있어 source 와 함께 쓴다.
+     *
+     * @param readable 파일에서 글자를 읽었는지. false 면 분석 대상으로 고를 수 없다.
+     */
+    public record Option(Source source, Long versionId, String label, boolean readable) {}
 
     public enum Source {
         DOCUMENT_VERSION,

@@ -14,6 +14,7 @@ import com.back.domain.application.repository.ApplicationVersionChoice;
 import com.back.domain.document.entity.BaseDocument;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.DocumentVersion;
+import com.back.domain.document.entity.ExtractStatus;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.VersionChoice;
@@ -73,6 +74,8 @@ public class AnalysisOptionsService {
         }
         baseVersionIds.forEach((docType, versionId) -> defaults.put(docType, documentOptions.get(versionId)));
         application.ifPresent(found -> addApplicationDocuments(found.getId(), documentOptions, choices, defaults));
+        // 글자를 못 읽은 파일은 처음 값으로 넣지 않는다. 다른 버전으로 바꿔 넣으면 붙인 것과 다른 문서가 나간다.
+        defaults.values().removeIf(option -> !option.readable());
         // 공고 안 버전이 먼저 오고 내 문서의 버전이 뒤에 온다.
         versions.forEach(version -> add(choices, version.docType(), documentOptions.get(version.versionId())));
 
@@ -124,7 +127,8 @@ public class AnalysisOptionsService {
                     Source.APPLICATION_VERSION,
                     version.versionId(),
                     "%s v%d에서 시작, 공고 안 v%d"
-                            .formatted(source.getDocument().getName(), source.getVersionNo(), version.versionNo()));
+                            .formatted(source.getDocument().getName(), source.getVersionNo(), version.versionNo()),
+                    version.extractStatus() == ExtractStatus.SUCCESS);
             if (!choices.containsKey(version.docType())) {
                 defaults.put(version.docType(), option);
             }
@@ -141,6 +145,7 @@ public class AnalysisOptionsService {
         if (version.versionId().equals(baseVersionIds.get(version.docType()))) {
             label += " (베이스)";
         }
-        return new Option(Source.DOCUMENT_VERSION, version.versionId(), label);
+        return new Option(
+                Source.DOCUMENT_VERSION, version.versionId(), label, version.extractStatus() == ExtractStatus.SUCCESS);
     }
 }
