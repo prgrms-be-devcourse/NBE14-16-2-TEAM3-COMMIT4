@@ -280,7 +280,10 @@ class PublicJobsCollector implements PostingCollector {
             if (found.isEmpty() || found.stream().anyMatch(Optional::isEmpty)) {
                 return null;
             }
-            return found.stream().map(Optional::get).min(Comparator.naturalOrder()).get();
+            return found.stream()
+                    .map(Optional::get)
+                    .min(Comparator.naturalOrder())
+                    .get();
         }
 
         // 값의 정확한 모양은 실제 응답으로 확인하지 못해 앞부분만 본다.

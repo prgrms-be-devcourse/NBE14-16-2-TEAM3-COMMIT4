@@ -145,7 +145,10 @@ class CollectedRequirementTest {
                 aiClient,
                 false,
                 new PostingBodyReader(
-                        List.of(collector), properties, site, new RequestThrottle(() -> 0L, duration -> {}),
+                        List.of(collector),
+                        properties,
+                        site,
+                        new RequestThrottle(() -> 0L, duration -> {}),
                         redis,
                         Clock.system(ZoneId.of("Asia/Seoul"))));
     }

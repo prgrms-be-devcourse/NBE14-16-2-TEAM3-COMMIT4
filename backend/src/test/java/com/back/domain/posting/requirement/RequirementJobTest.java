@@ -146,7 +146,10 @@ class RequirementJobTest {
         assertThat(targets(new ScriptedAiClient(), false, Integer.MAX_VALUE))
                 .contains(test, imported)
                 .doesNotContain(real);
-        assertThat(targets(new ScriptedAiClient(), true, Integer.MAX_VALUE)).contains(test, imported, real);
+        Long publicPosting = fixture.crawled("https://job.alio.go.kr/recruitview.do?idx=" + System.nanoTime());
+        assertThat(targets(new ScriptedAiClient(), true, Integer.MAX_VALUE))
+                .contains(test, imported, publicPosting)
+                .doesNotContain(real);
     }
 
     @Test

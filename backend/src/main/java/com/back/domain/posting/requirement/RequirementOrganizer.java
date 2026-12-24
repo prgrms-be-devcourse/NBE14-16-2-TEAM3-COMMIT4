@@ -144,8 +144,8 @@ public class RequirementOrganizer {
         }
         boolean capFull = collectedCapReached();
         return jobPostingRepository.findRequirementTargets().stream()
-                .filter(target ->
-                        target.getOwnerUserId() != null || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
+                .filter(target -> target.getOwnerUserId() != null
+                        || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
                 .map(JobPostingRepository.RequirementTarget::getId)
                 .toList();
     }
@@ -158,7 +158,9 @@ public class RequirementOrganizer {
         if (target.sourceType() == SourceType.USER && transaction.execute(status -> copyFromSameUrl(target))) {
             return Outcome.DONE;
         }
-        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl(), target.ownerUserId()) || failedTooOften(target)) {
+        if (!aiClient.isConnected()
+                || !properties.allows(target.sourceUrl(), target.ownerUserId())
+                || failedTooOften(target)) {
             return Outcome.SKIPPED;
         }
         // 상한이 찼으면 원문을 열지 않는다. 상한을 지키는 확인은 부르기 직전에 다시 한다.
@@ -242,9 +244,8 @@ public class RequirementOrganizer {
 
     private Outcome ask(Target target, String body) {
         // 가져온 공고의 제목, 회사 이름, 마감일은 사용자가 고칠 수 있다. 요건은 다른 사용자에게 복사되므로 보내지 않는다.
-        String content = target.sourceType() == SourceType.USER
-                ? body
-                : ContactRemover.remove(target.title() + "\n" + body);
+        String content =
+                target.sourceType() == SourceType.USER ? body : ContactRemover.remove(target.title() + "\n" + body);
         AiCallRequest<RequirementAnswer> request = new AiCallRequest<>(
                 AiCallType.REQUIREMENT,
                 target.ownerUserId(),

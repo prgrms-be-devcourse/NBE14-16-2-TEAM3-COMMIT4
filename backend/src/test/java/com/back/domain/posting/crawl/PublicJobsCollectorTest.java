@@ -415,7 +415,11 @@ class PublicJobsCollectorTest {
     private Optional<String> readBody(int number) {
         PublicJobsCollector collector = new PublicJobsCollector(SERVICE_KEY, json);
         CrawlSession session = new CrawlSession(
-                site, new RequestThrottle(() -> 0L, duration -> {}), collector.hosts(), collector.apiHosts(), "team@x.test");
+                site,
+                new RequestThrottle(() -> 0L, duration -> {}),
+                collector.hosts(),
+                collector.apiHosts(),
+                "team@x.test");
         return collector.readBody(session, PREFIX + number);
     }
 
@@ -505,4 +509,3 @@ class PublicJobsCollectorTest {
                 .containsExactlyElementsOf("null".equals(expected) ? List.of() : List.of(expected));
     }
 }
-

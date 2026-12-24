@@ -98,9 +98,10 @@ public class PostingSaver {
 
     /** 수집처가 알려 준 학력은 AI 없이 필수 요건 한 줄로 둔다. 달라졌으면 그 줄을 바꾼다. */
     private void syncEducation(JobPosting posting, Education education) {
-        List<PostingRequirement> current = requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
-                .filter(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER)
-                .toList();
+        List<PostingRequirement> current =
+                requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
+                        .filter(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER)
+                        .toList();
         Education before = current.isEmpty() ? null : current.getFirst().getMinEducation();
         if (before == education) {
             return;

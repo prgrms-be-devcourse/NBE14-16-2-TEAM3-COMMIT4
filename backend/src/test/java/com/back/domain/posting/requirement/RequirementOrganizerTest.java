@@ -161,11 +161,13 @@ class RequirementOrganizerTest {
         assertThat(organizers.organizer(aiClient, false, reader).organize(postingId))
                 .isEqualTo(Outcome.DONE);
 
-        assertThat(aiClient.prompts()).singleElement().satisfies(prompt -> assertThat(prompt.content())
-                .doesNotContain("홍길동", "김영희", "최민수", "박철수", "이영수", "정하늘")
-                .doesNotContain("123-4567", "1588", "555-6666", "1234 5678", "9999", "@", "hong", "inst.")
-                .contains("총무 담당자", "사서 자격증 소지자", "2026.01.02 ~ 2026.12.31 근무 가능자")
-                .contains("경력 3년 이상 팀장 경력 우대, 담당 업무 경험자"));
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.content())
+                        .doesNotContain("홍길동", "김영희", "최민수", "박철수", "이영수", "정하늘")
+                        .doesNotContain("123-4567", "1588", "555-6666", "1234 5678", "9999", "@", "hong", "inst.")
+                        .contains("총무 담당자", "사서 자격증 소지자", "2026.01.02 ~ 2026.12.31 근무 가능자")
+                        .contains("경력 3년 이상 팀장 경력 우대, 담당 업무 경험자"));
     }
 
     @ParameterizedTest
