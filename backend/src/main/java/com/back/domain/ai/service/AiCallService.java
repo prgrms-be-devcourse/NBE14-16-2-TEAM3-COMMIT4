@@ -172,10 +172,12 @@ public class AiCallService {
 
     /**
      * 그라파나에서 볼 숫자. {@code ai.call.duration} 하나로 호출 수, 실패 수, 걸린 시간을 보고 토큰은 따로 센다. 이름표에는 사용자,
-     * 문서, 공고를 가리키는 값을 넣지 않는다. 모델 이름은 값의 범위가 정해지지 않아 호출 기록에만 남긴다. 토큰 수를 모르면 세지 않는다.
+     * 문서, 공고를 가리키는 값을 넣지 않는다. 토큰 수를 모르면 세지 않는다.
      */
     private void measure(AiCall call, String result, String reason, Integer inputTokens, Integer outputTokens) {
-        Tags tags = Tags.of("type", call.callType().name(), "result", result, "reason", reason);
+        // 모델 이름은 AiMeterConfig 가 정해진 갈래로 묶는다.
+        String model = call.model() == null ? "none" : call.model();
+        Tags tags = Tags.of("type", call.callType().name(), "result", result, "reason", reason, "model", model);
         // 숫자는 곁가지다. 남기지 못해도 저장한 결과나 실패 까닭을 바꾸지 않는다.
         try {
             meterRegistry.timer("ai.call.duration", tags).record(Duration.between(call.startedAt(), call.finishedAt()));

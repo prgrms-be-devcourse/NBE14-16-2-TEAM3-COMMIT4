@@ -137,8 +137,8 @@ class AiCallServiceTest {
         AiCallLog success = onlyLog();
 
         assertThat(timer("success", "none").count()).isEqualTo(1);
-        // 모델 이름은 값의 범위가 정해지지 않아 이름표에 넣지 않는다. 호출 기록에는 남는다.
-        assertThat(timer("success", "none").getId().getTag("model")).isNull();
+        // 갈래로 묶는 일은 AiMeterConfig 가 한다.
+        assertThat(timer("success", "none").getId().getTag("model")).isEqualTo(ScriptedAiClient.MODEL);
         assertThat(tokens("input", "success"))
                 .isEqualTo(success.getInputTokens().doubleValue());
         assertThat(tokens("output", "success"))
