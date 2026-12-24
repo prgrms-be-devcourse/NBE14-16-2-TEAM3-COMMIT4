@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+
+import { toListQuery } from "./search-params";
+
+const query = (address: string) => toListQuery(new URLSearchParams(address)).toString();
+
+describe("주소의 조건을 목록 API 쿼리로 바꾼다", () => {
+  it("조건이 없으면 빈 쿼리다", () => {
+    expect(query("")).toBe("");
+  });
+
+  it("검색어와 고른 조건을 API 이름으로 옮긴다", () => {
+    expect(
+      query("q=백엔드&career=NEW&career=Y1_3&region=1&skill=3&skill=4&job=DATA&closed=1"),
+    ).toBe(
+      new URLSearchParams(
+        "query=백엔드&careerRanges=NEW&careerRanges=Y1_3&regionIds=1&skillIds=3&skillIds=4&jobCategories=DATA&hideClosed=false",
+      ).toString(),
+    );
+  });
+
+  it("검색어는 앞뒤 빈칸을 빼고, 한 글자면 보내지 않는다", () => {
+    expect(query("q=%20a%20")).toBe("");
+    expect(query("q=%20ab%20")).toBe("query=ab");
+  });
+
+  it("검색어는 100글자까지만 보낸다", () => {
+    expect(toListQuery(new URLSearchParams({ q: "a".repeat(101) })).get("query")).toHaveLength(100);
+  });
+
+  it("로그인 전이므로 주소에 view 가 있어도 보내지 않는다", () => {
+    expect(query("view=saved")).toBe("");
+    expect(query("view=RECOMMENDED")).toBe("");
+  });
+
+  it("서버가 400 을 주는 값은 버린다", () => {
+    expect(query("career=ABC&region=x&skill=-1&job=NOPE")).toBe("");
+  });
+});
