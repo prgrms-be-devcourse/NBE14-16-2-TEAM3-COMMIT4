@@ -179,7 +179,37 @@ class PostingSeederTest {
         assertSeedExists("source_url like '%seed-06' and region_id = (select id from regions where name = '서울')");
     }
 
-    /** 기준 데이터 목록이 아직 없어서 시험에 쓸 이름만 넣는다. 이미 있으면 그대로 쓴다. */
+    @Test
+    @DisplayName("시험용 공고의 기술 이름은 처음 값의 같은 이름에 모두 이어진다")
+    void linksEverySeedSkill() {
+        seeder.seed();
+
+        assertThat(jdbcTemplate.queryForList(
+                        "select distinct s.name from job_posting_skills ps join skills s on s.id = ps.skill_id"
+                                + " join job_postings p on p.id = ps.posting_id"
+                                + " where p.source_url like 'https://example.com/jobs/seed-%'",
+                        String.class))
+                .containsExactlyInAnyOrder(
+                        "Java",
+                        "Spring Boot",
+                        "MySQL",
+                        "Docker",
+                        "Kubernetes",
+                        "React",
+                        "TypeScript",
+                        "SQL",
+                        "Python",
+                        "AWS",
+                        "Kotlin",
+                        "Swift",
+                        "Excel",
+                        "Photoshop",
+                        "Illustrator",
+                        "Figma",
+                        "AutoCAD");
+    }
+
+    /** 이 시험이 잇는 이름을 넣는다. 처음 값으로 이미 있으면 그대로 쓴다. */
     private void insertReferenceNames() {
         jdbcTemplate.update("insert ignore into skills (name) values ('Excel')");
         jdbcTemplate.update("insert ignore into regions (name) values ('서울')");
