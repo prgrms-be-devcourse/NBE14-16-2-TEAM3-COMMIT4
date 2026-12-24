@@ -102,6 +102,8 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // 기본 512MB 로는 전체 테스트에서 메모리가 모자란다
+    maxHeapSize = "1g"
 }
 
 spotless {
