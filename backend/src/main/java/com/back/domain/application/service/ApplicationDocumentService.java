@@ -5,7 +5,6 @@ import com.back.domain.application.dto.ApplicationVersionUploadResponse;
 import com.back.domain.application.entity.Application;
 import com.back.domain.application.entity.ApplicationDocument;
 import com.back.domain.application.entity.ApplicationDocumentVersion;
-import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.repository.ApplicationDocumentRepository;
 import com.back.domain.application.repository.ApplicationDocumentVersionRepository;
 import com.back.domain.application.repository.ApplicationRepository;
@@ -116,7 +115,7 @@ public class ApplicationDocumentService {
         Application application = applicationRepository
                 .findByIdAndUserId(applicationId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (application.getStatus() != ApplicationStatus.PREPARING) {
+        if (application.isDocumentsLocked()) {
             throw new BusinessException(ErrorCode.DOCUMENTS_LOCKED);
         }
         return application;

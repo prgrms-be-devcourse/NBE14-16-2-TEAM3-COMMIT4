@@ -80,6 +80,9 @@ public enum ErrorCode {
     // 지원 (API 명세 5-1)
     ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요."),
 
+    // 지원 상태 (API 명세 5-6)
+    SAME_STATUS(HttpStatus.CONFLICT, "SAME_STATUS", "이미 그 상태예요."),
+
     // 지원의 문서 (API 명세 5-9, 5-10)
     DOCUMENTS_LOCKED(HttpStatus.CONFLICT, "DOCUMENTS_LOCKED", "지원한 공고라 고칠 수 없어요."),
     DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요.");
