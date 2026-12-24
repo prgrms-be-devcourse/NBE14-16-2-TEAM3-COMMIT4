@@ -7,6 +7,7 @@ import com.back.domain.posting.dto.PostingListResponse;
 import com.back.domain.posting.dto.PostingSearchRequest;
 import com.back.domain.posting.dto.PostingSummaryResponse;
 import com.back.domain.posting.dto.PostingSummaryResponse.MyApplication;
+import com.back.domain.posting.dto.PostingSummaryResponse.Recommendation;
 import com.back.domain.posting.dto.PostingView;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingRequirement;
@@ -14,6 +15,7 @@ import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingQueryRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.repository.PostingRequirementSkillRepository;
+import com.back.domain.recommendation.repository.RecommendationScoreRepository;
 import com.back.domain.reference.dto.ReferenceResponse;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -34,6 +36,7 @@ public class PostingQueryService {
 
     private final PostingQueryRepository postingQueryRepository;
     private final CareerProfileRepository careerProfileRepository;
+    private final RecommendationScoreRepository recommendationScoreRepository;
     private final JobPostingRepository jobPostingRepository;
     private final PostingRequirementRepository postingRequirementRepository;
     private final PostingRequirementSkillRepository postingRequirementSkillRepository;
@@ -67,11 +70,13 @@ public class PostingQueryService {
         LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
         Map<Long, List<ReferenceResponse>> skills = skillsOf(postings);
         Map<Long, MyApplication> applications = applicationsOf(userId, postings);
+        Map<Long, Recommendation> recommendations = recommendationsOf(userId, postings);
         return postings.stream()
                 .map(posting -> PostingSummaryResponse.of(
                         posting,
                         skills.getOrDefault(posting.getId(), List.of()),
                         applications.get(posting.getId()),
+                        recommendations.get(posting.getId()),
                         now))
                 .toList();
     }
@@ -114,6 +119,14 @@ public class PostingQueryService {
         return postingQueryRepository.findApplications(userId, postings).stream()
                 .collect(
                         Collectors.toMap(application -> application.getPosting().getId(), MyApplication::from));
+    }
+
+    private Map<Long, Recommendation> recommendationsOf(Long userId, List<JobPosting> postings) {
+        if (userId == null) {
+            return Map.of();
+        }
+        return recommendationScoreRepository.findByUserIdAndPostingInAndTotalScoreIsNotNull(userId, postings).stream()
+                .collect(Collectors.toMap(score -> score.getPosting().getId(), Recommendation::from));
     }
 
     private Map<Long, List<ReferenceResponse>> skillsOf(List<JobPosting> postings) {

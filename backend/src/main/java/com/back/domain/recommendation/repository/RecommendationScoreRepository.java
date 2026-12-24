@@ -1,12 +1,18 @@
 package com.back.domain.recommendation.repository;
 
+import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.recommendation.entity.RecommendationScore;
 import com.back.domain.recommendation.entity.RecommendationScoreId;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface RecommendationScoreRepository extends JpaRepository<RecommendationScore, RecommendationScoreId> {
+
+    /** 이 공고들 가운데 점수가 있는 줄. */
+    List<RecommendationScore> findByUserIdAndPostingInAndTotalScoreIsNotNull(
+            long userId, Collection<JobPosting> postings);
 
     @Query("select s.posting.id from RecommendationScore s where s.userId = :userId")
     List<Long> findPostingIds(long userId);
