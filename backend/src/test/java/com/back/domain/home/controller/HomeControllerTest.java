@@ -238,19 +238,72 @@ class HomeControllerTest {
     }
 
     @Test
-    @DisplayName("닉네임을 준다")
-    void nickname() throws Exception {
-        assertThat(home().<String>read("$.data.nickname")).isEqualTo("문서테스트");
+    @DisplayName("문서와 지원이 없으면 첫 방문이고, 시작 안내의 네 단계가 모두 남아 있다")
+    void firstVisit() throws Exception {
+        DocumentContext home = home();
+
+        assertThat(home.<String>read("$.data.nickname")).isEqualTo("문서테스트");
+        assertThat(home.<Boolean>read("$.data.isFirstVisit")).isTrue();
+        assertThat(home.<Boolean>read("$.data.onboarding.show")).isTrue();
+        assertThat(home.<Integer>read("$.data.onboarding.doneCount")).isZero();
+        assertThat(home.<List<String>>read("$.data.onboarding.steps[*].key"))
+                .containsExactly("UPLOAD_RESUME", "CAREER_PROFILE", "SAVE_POSTING", "ADD_SCHEDULE");
+        assertThat(home.<List<Boolean>>read("$.data.onboarding.steps[*].done")).containsOnly(false);
+        assertThat(home.<List<String>>read("$.data.onboarding.steps[*].blockedReason"))
+                .containsExactly(null, null, null, "NO_SAVED_POSTING");
     }
 
     @Test
-    @DisplayName("다른 사용자의 일정과 지원은 나오지 않는다")
+    @DisplayName("문서나 지원 가운데 하나만 있으면 시작 안내는 보이고, 이력서가 아닌 문서는 이력서 단계를 채우지 않는다")
+    void onboardingWithOneOfTwo() throws Exception {
+        fixture.addDocument(userId, "PORTFOLIO", "포트폴리오");
+
+        DocumentContext withDocument = home();
+        savedPosting(userId, "토스", "서버", null);
+        jdbc.update("delete from documents where user_id = ?", userId);
+        DocumentContext withApplication = home();
+
+        for (DocumentContext home : List.of(withDocument, withApplication)) {
+            assertThat(home.<Boolean>read("$.data.isFirstVisit")).isFalse();
+            assertThat(home.<Boolean>read("$.data.onboarding.show")).isTrue();
+        }
+        assertThat(withDocument.<List<Boolean>>read("$.data.onboarding.steps[*].done"))
+                .containsExactly(false, false, false, false);
+        assertThat(withApplication.<List<Boolean>>read("$.data.onboarding.steps[*].done"))
+                .containsExactly(false, false, true, false);
+        assertThat(withApplication.<List<String>>read("$.data.onboarding.steps[*].blockedReason"))
+                .containsOnlyNulls();
+    }
+
+    @Test
+    @DisplayName("이력서, 커리어 프로필, 담은 공고, 일정이 있으면 네 단계가 끝나고 시작 안내를 감춘다")
+    void onboardingDone() throws Exception {
+        fixture.addDocument(userId, "RESUME", "이력서");
+        fillProfile();
+        Long applicationId = savedPosting(userId, "토스", "서버", null);
+        addSchedule(applicationId, "지난 면접", today.minusDays(30), null);
+
+        DocumentContext home = home();
+
+        assertThat(home.<Boolean>read("$.data.onboarding.show")).isFalse();
+        assertThat(home.<Integer>read("$.data.onboarding.doneCount")).isEqualTo(4);
+        assertThat(home.<List<Boolean>>read("$.data.onboarding.steps[*].done")).containsOnly(true);
+    }
+
+    @Test
+    @DisplayName("다른 사용자의 일정, 지원, 문서, 프로필은 나오지 않는다")
     void othersDataNeverLeaks() throws Exception {
         Long otherId = fixture.createUser();
         Long othersApplicationId = savedPosting(otherId, "당근", "백엔드", today.plusDays(1));
         addSchedule(othersApplicationId, "당근 면접", today, "23:59");
+        fixture.addDocument(otherId, "RESUME", "남의 이력서");
+        jdbc.update("insert into career_profiles (user_id, career_years) values (?, 3)", otherId);
+        fillProfile();
         DocumentContext home = home();
 
+        assertThat(home.<Boolean>read("$.data.isFirstVisit")).isTrue();
+        assertThat(home.<List<Boolean>>read("$.data.onboarding.steps[*].done"))
+                .containsExactly(false, true, false, false);
         assertThat(home.<Integer>read("$.data.headline.weekCount")).isZero();
         assertThat(home.<List<Object>>read("$.data.upcoming")).isEmpty();
         assertThat(home.<Integer>read("$.data.summary.preparingCount")).isZero();
@@ -280,6 +333,12 @@ class HomeControllerTest {
 
     private void setStatus(Long applicationId, String status) {
         jdbc.update("update applications set status = ? where id = ?", status, applicationId);
+    }
+
+    private void fillProfile() {
+        jdbc.update("insert into career_profiles (user_id, career_years) values (?, 0)", userId);
+        jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", userId);
+        jdbc.update("insert into career_profile_skills (user_id, skill_id) select ?, min(id) from skills", userId);
     }
 
     private Long postingIdOf(Long applicationId) {

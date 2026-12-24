@@ -13,7 +13,9 @@ import java.util.Map;
 
 public record HomeResponse(
         String nickname,
+        boolean isFirstVisit,
         Headline headline,
+        Onboarding onboarding,
         Summary summary,
         List<Day> week,
         List<UpcomingItem> upcoming,
@@ -31,6 +33,21 @@ public record HomeResponse(
         public static NextItem from(Event event) {
             return new NextItem(event.type(), event.date(), event.startTime(), event.title(), event.applicationId());
         }
+    }
+
+    public record Onboarding(boolean show, List<Step> steps, int doneCount) {}
+
+    public record Step(StepKey key, boolean done, BlockedReason blockedReason) {}
+
+    public enum StepKey {
+        UPLOAD_RESUME,
+        CAREER_PROFILE,
+        SAVE_POSTING,
+        ADD_SCHEDULE
+    }
+
+    public enum BlockedReason {
+        NO_SAVED_POSTING
     }
 
     public record Summary(

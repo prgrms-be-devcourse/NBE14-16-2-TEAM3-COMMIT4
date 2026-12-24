@@ -2,11 +2,18 @@ package com.back.domain.home.service;
 
 import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.service.ApplicationQueryService;
+import com.back.domain.career.service.CareerProfileService;
+import com.back.domain.document.entity.DocType;
+import com.back.domain.document.repository.DocumentRepository;
 import com.back.domain.home.dto.HomeResponse;
+import com.back.domain.home.dto.HomeResponse.BlockedReason;
 import com.back.domain.home.dto.HomeResponse.Day;
 import com.back.domain.home.dto.HomeResponse.DayItem;
 import com.back.domain.home.dto.HomeResponse.Headline;
 import com.back.domain.home.dto.HomeResponse.NextItem;
+import com.back.domain.home.dto.HomeResponse.Onboarding;
+import com.back.domain.home.dto.HomeResponse.Step;
+import com.back.domain.home.dto.HomeResponse.StepKey;
 import com.back.domain.home.dto.HomeResponse.Summary;
 import com.back.domain.home.dto.HomeResponse.UpcomingItem;
 import com.back.domain.posting.dto.PostingView;
@@ -47,6 +54,8 @@ public class HomeService {
 
     private final ApplicationQueryService applicationQueryService;
     private final UserRepository userRepository;
+    private final DocumentRepository documentRepository;
+    private final CareerProfileService careerProfileService;
     private final ScheduleRepository scheduleRepository;
     private final PostingQueryRepository postingQueryRepository;
     private final Clock clock;
@@ -70,9 +79,16 @@ public class HomeService {
                 .sorted(CalendarService.BY_TIME)
                 .toList();
         Map<ApplicationStatus, Long> statusCounts = applicationQueryService.countByStatus(userId);
+        Set<DocType> documentTypes = documentRepository.countByType(userId).stream()
+                .map(DocumentRepository.TypeCount::getDocType)
+                .collect(Collectors.toSet());
+        boolean hasApplication = statusCounts.values().stream().anyMatch(count -> count > 0);
+        boolean profileFilled = careerProfileService.isFilled(userId);
         return new HomeResponse(
                 user.getNickname(),
+                documentTypes.isEmpty() && !hasApplication,
                 headline(events, now),
+                onboarding(userId, documentTypes, profileFilled, hasApplication),
                 summary(statusCounts, schedules, deadlines),
                 week(today, events, deadlines),
                 events.stream().limit(UPCOMING_LIMIT).map(UpcomingItem::from).toList(),
@@ -95,6 +111,20 @@ public class HomeService {
                                                 : event.title()))
                                 .toList()))
                 .toList();
+    }
+
+    private Onboarding onboarding(
+            Long userId, Set<DocType> documentTypes, boolean profileFilled, boolean hasApplication) {
+        List<Step> steps = List.of(
+                new Step(StepKey.UPLOAD_RESUME, documentTypes.contains(DocType.RESUME), null),
+                new Step(StepKey.CAREER_PROFILE, profileFilled, null),
+                new Step(StepKey.SAVE_POSTING, hasApplication, null),
+                new Step(
+                        StepKey.ADD_SCHEDULE,
+                        scheduleRepository.existsByApplicationUserId(userId),
+                        hasApplication ? null : BlockedReason.NO_SAVED_POSTING));
+        return new Onboarding(documentTypes.isEmpty() || !hasApplication, steps, (int)
+                steps.stream().filter(Step::done).count());
     }
 
     private static Summary summary(
