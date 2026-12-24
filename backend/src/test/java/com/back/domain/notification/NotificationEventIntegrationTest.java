@@ -30,7 +30,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,6 +41,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** 다른 도메인처럼 이벤트를 내보내고 알림이 저장되는지 본다. 커밋과 롤백을 직접 봐야 해서 테스트에 @Transactional 을 붙이지 않는다. */
 @IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
 class NotificationEventIntegrationTest {
 
     @Autowired
@@ -198,6 +202,17 @@ class NotificationEventIntegrationTest {
         publishInTransaction(new PostingsRecommended(userId, 1, List.of("트립온")));
 
         assertThat(countInDb()).isZero();
+    }
+
+    @Test
+    @DisplayName("알림 설정이 없는 회원이면 저장하지 않고 경고를 남긴다. 내보낸 쪽은 실패하지 않는다")
+    void withoutSetting(CapturedOutput output) {
+        jdbc.update("delete from notification_settings where user_id = ?", userId);
+
+        publishInTransaction(postingChangedEvent());
+
+        assertThat(countInDb()).isZero();
+        assertThat(output).contains("알림 설정이 없는 회원", "type=PostingChanged, userId=" + userId);
     }
 
     @Test
