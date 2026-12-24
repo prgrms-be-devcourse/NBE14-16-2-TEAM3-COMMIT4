@@ -12,7 +12,7 @@ public interface ApplicationDocumentRepository extends JpaRepository<Application
 
     Optional<ApplicationDocument> findByApplicationIdAndDocType(Long applicationId, DocType docType);
 
-    @EntityGraph(attributePaths = "sourceVersion")
+    @EntityGraph(attributePaths = "sourceVersion.document")
     List<ApplicationDocument> findByApplicationId(Long applicationId);
 
     @Query("""

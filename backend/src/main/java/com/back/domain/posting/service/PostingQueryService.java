@@ -41,26 +41,31 @@ public class PostingQueryService {
             return recommended(userId);
         }
         int size = request.size();
-        LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
-        LocalDate today = now.toLocalDate();
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
 
         List<JobPosting> found = postingQueryRepository.findPage(userId, request, today, cursor, size + 1);
         boolean hasNext = found.size() > size;
         List<JobPosting> page = hasNext ? found.subList(0, size) : found;
 
-        Map<Long, List<ReferenceResponse>> skills = skillsOf(page);
-        Map<Long, MyApplication> applications = applicationsOf(userId, page);
         return new PostingListResponse(
-                page.stream()
-                        .map(posting -> PostingSummaryResponse.of(
-                                posting,
-                                skills.getOrDefault(posting.getId(), List.of()),
-                                applications.get(posting.getId()),
-                                now))
-                        .toList(),
+                summarize(userId, page),
                 hasNext ? PostingCursor.after(page.getLast()) : null,
                 hasNext,
                 postingQueryRepository.count(userId, request, today));
+    }
+
+    /** userId 는 로그인하지 않았으면 null 이다. */
+    public List<PostingSummaryResponse> summarize(Long userId, List<JobPosting> postings) {
+        LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
+        Map<Long, List<ReferenceResponse>> skills = skillsOf(postings);
+        Map<Long, MyApplication> applications = applicationsOf(userId, postings);
+        return postings.stream()
+                .map(posting -> PostingSummaryResponse.of(
+                        posting,
+                        skills.getOrDefault(posting.getId(), List.of()),
+                        applications.get(posting.getId()),
+                        now))
+                .toList();
     }
 
     /** 추천 점수를 아직 계산하지 않아 커리어 정보가 있으면 빈 목록이다. */
