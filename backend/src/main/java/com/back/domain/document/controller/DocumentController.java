@@ -1,5 +1,6 @@
 package com.back.domain.document.controller;
 
+import com.back.domain.document.dto.BaseDocumentResponse;
 import com.back.domain.document.dto.DocumentDeleteResponse;
 import com.back.domain.document.dto.DocumentDetailResponse;
 import com.back.domain.document.dto.DocumentListResponse;
@@ -10,6 +11,7 @@ import com.back.domain.document.dto.StorageResponse;
 import com.back.domain.document.dto.VersionUploadRequest;
 import com.back.domain.document.dto.VersionUploadResponse;
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.service.BaseDocumentService;
 import com.back.domain.document.service.DocumentDeleteService;
 import com.back.domain.document.service.DocumentQueryService;
 import com.back.domain.document.service.DocumentService;
@@ -20,6 +22,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
@@ -48,6 +51,7 @@ public class DocumentController {
     private final DocumentService documentService;
     private final DocumentQueryService documentQueryService;
     private final DocumentDeleteService documentDeleteService;
+    private final BaseDocumentService baseDocumentService;
 
     @GetMapping("/documents")
     public ApiResponse<DocumentListResponse> list(
@@ -108,6 +112,11 @@ public class DocumentController {
     public void deleteVersion(
             @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long documentId, @PathVariable Long versionId) {
         documentDeleteService.deleteVersion(loginUser.id(), documentId, versionId);
+    }
+
+    @GetMapping("/base-documents")
+    public ApiResponse<Map<DocType, BaseDocumentResponse>> baseDocuments(@AuthenticationPrincipal LoginUser loginUser) {
+        return ApiResponse.ok(baseDocumentService.getAll(loginUser.id()));
     }
 
     @GetMapping("/document-versions/{versionId}/file")
