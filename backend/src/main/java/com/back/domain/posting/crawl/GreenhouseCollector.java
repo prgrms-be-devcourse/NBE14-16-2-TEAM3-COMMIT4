@@ -40,6 +40,7 @@ class GreenhouseCollector extends AtsCollector {
         JsonNode total = body.path("meta").path("total");
         // 같은 공고가 두 번 오면 총 개수가 맞아도 빠진 것이 있다.
         long distinct = jobs.stream().map(Job::url).distinct().count();
-        return tasks(session, jobs, total.isIntegralNumber() && total.asInt() == jobs.size() && distinct == jobs.size());
+        return tasks(
+                session, jobs, total.isIntegralNumber() && total.asInt() == jobs.size() && distinct == jobs.size());
     }
 }

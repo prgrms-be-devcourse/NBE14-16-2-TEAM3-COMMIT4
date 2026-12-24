@@ -101,8 +101,7 @@ public class PostingSaver {
         Region before = posting.getRegion();
         Long afterId = content.region() == null ? null : content.region().getId();
         return !Objects.equals(posting.getTitle(), content.title())
-                || (posting.getExperience() != null
-                        && !Objects.equals(posting.getExperience(), content.experience()))
+                || (posting.getExperience() != null && !Objects.equals(posting.getExperience(), content.experience()))
                 || !Objects.equals(posting.getDeadline(), content.deadline())
                 || (before != null && !before.getId().equals(afterId));
     }

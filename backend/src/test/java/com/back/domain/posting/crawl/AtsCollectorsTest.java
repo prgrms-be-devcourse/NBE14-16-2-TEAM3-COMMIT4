@@ -183,8 +183,7 @@ class AtsCollectorsTest {
         String link = "https://www.coupang.jobs/en/jobs/?gh_jid=";
         String jobs = IntStream.range(0, 667)
                 .mapToObj(i -> """
-                        {"title":"지어낸 직무","location":{"name":"%s"},"absolute_url":"%s%d"}"""
-                        .formatted(i < 356 ? "Seoul, South Korea" : "Taipei, Taiwan", link, i))
+                        {"title":"지어낸 직무","location":{"name":"%s"},"absolute_url":"%s%d"}""".formatted(i < 356 ? "Seoul, South Korea" : "Taipei, Taiwan", link, i))
                 .collect(Collectors.joining(","));
         site.put(
                 "https://boards-api.greenhouse.io/v1/boards/coupang/jobs",
