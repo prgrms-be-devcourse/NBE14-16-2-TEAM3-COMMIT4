@@ -107,7 +107,7 @@ class TakedownServiceTest {
     }
 
     @Test
-    @DisplayName("담은 사람이 없는 공고는 지우고, 있는 공고는 회사 이름과 제목만 남긴다")
+    @DisplayName("담은 사람이 없는 공고는 지우고, 있는 공고는 회사 이름, 제목, 마감일만 남긴다")
     void deletesOrClears() {
         Company target = company("시험상사");
         JobPosting kept = posting(target, "1", "회계 담당자");
@@ -138,7 +138,7 @@ class TakedownServiceTest {
         assertThat(List.of(kept)).allSatisfy(posting -> {
             assertThat(posting.getExperience()).isNull();
             assertThat(posting.getMinCareerYears()).isNull();
-            assertThat(posting.getDeadline()).isNull();
+            assertThat(posting.getDeadline()).isEqualTo(LocalDate.of(2027, 1, 31));
             assertThat(posting.getRegion()).isNull();
         });
         assertThat(recommendations(kept)).isZero();
@@ -237,6 +237,7 @@ class TakedownServiceTest {
 
         assertThat(kept.getCompany().getName()).isEqualTo("비공개");
         assertThat(kept.getTitle()).isEqualTo("비공개 회계 담당자");
+        assertThat(kept.getDeadline()).isEqualTo(LocalDate.of(2027, 1, 31));
         assertThat(companyRepository.findFirstByNameOrderById("시험상사")).isEmpty();
     }
 }

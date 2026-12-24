@@ -183,7 +183,7 @@ public class JobPosting {
     private static final String TAKEN_DOWN_PREFIX = "removed:";
 
     /**
-     * 회사 요청으로 내린다. 회사 이름과 제목만 남기고 지역, 경력, 마감일, 링크를 지운다. 이미 담거나 분석한 사람에게만 보여야 하며 목록,
+     * 회사 요청으로 내린다. 회사 이름, 제목, 마감일만 남기고 지역, 경력, 링크를 지운다. 이미 담거나 분석한 사람에게만 보여야 하며 목록,
      * 검색, 추천에서는 {@link #isTakenDown()} 인 공고를 뺀다.
      *
      * <p>사용자가 가져온 공고는 대상이 아니다.
@@ -196,7 +196,6 @@ public class JobPosting {
         this.experience = null;
         this.minCareerYears = null;
         this.maxCareerYears = null;
-        this.deadline = null;
         this.region = null;
         this.description = null;
         this.contentHash = null;

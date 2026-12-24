@@ -24,7 +24,7 @@ public class TakedownService {
      * 내림 처리 결과.
      *
      * @param deleted 담거나 분석한 사람이 없어 지운 공고 수
-     * @param cleared 회사 이름과 제목만 남긴 공고 수
+     * @param cleared 회사 이름, 제목, 마감일만 남긴 공고 수
      */
     public record Result(int deleted, int cleared) {}
 
