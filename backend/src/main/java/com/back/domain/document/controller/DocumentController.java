@@ -19,11 +19,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
-import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
-import org.springframework.http.ContentDisposition;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -113,15 +110,6 @@ public class DocumentController {
     @GetMapping("/document-versions/{versionId}/file")
     public ResponseEntity<Resource> download(
             @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long versionId) {
-        DocumentService.DownloadFile file = documentService.download(loginUser.id(), versionId);
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(file.mimeType()))
-                .header(
-                        HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment()
-                                .filename(file.fileName(), StandardCharsets.UTF_8)
-                                .build()
-                                .toString())
-                .body(file.content());
+        return FileResponse.of(documentService.download(loginUser.id(), versionId));
     }
 }
