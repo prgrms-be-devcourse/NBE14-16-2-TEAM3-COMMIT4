@@ -14,6 +14,10 @@ spring:
     hikari:
       # DB 의 시각은 모두 한국 시간이다. DB 서버의 시간대와 상관없이 연결마다 고정한다 (CURRENT_TIMESTAMP 가 이 값을 따른다).
       connection-init-sql: SET time_zone = '+09:00'
+  data:
+    redis:
+      # Redis 가 끊기면 명령마다 이만큼 기다린다. 정하지 않으면 60초라, Redis 를 여러 번 부르는 요청이 몇 분씩 멈춘다.
+      timeout: 2s
   jpa:
     open-in-view: false
     hibernate:
