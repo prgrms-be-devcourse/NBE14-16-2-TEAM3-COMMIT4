@@ -19,6 +19,7 @@ import com.back.domain.posting.entity.PostingStatus;
 import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.DateExpression;
 import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -59,6 +60,9 @@ public class PostingQueryRepository {
     }
 
     public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to, Set<PostingView> views) {
+        DateExpression<LocalDate> removedOn =
+                Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);
+        BooleanExpression listed = notTakenDown().and(removedOn.isNull().or(removedOn.goe(jobPosting.deadline)));
         return queryFactory
                 .select(Projections.constructor(
                         PostingDeadline.class,
@@ -82,8 +86,8 @@ public class PostingQueryRepository {
                                 .map(view -> switch (view) {
                                     case SAVED -> application.isNotNull();
                                     case RECOMMENDED ->
-                                        recommendationScore.recommended.isTrue().and(notTakenDown());
-                                    case ALL -> notTakenDown();
+                                        recommendationScore.recommended.isTrue().and(listed);
+                                    case ALL -> listed;
                                 })
                                 .toArray(BooleanExpression[]::new)))
                 .orderBy(jobPosting.id.asc())

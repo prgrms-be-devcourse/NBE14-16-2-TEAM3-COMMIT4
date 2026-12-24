@@ -127,6 +127,31 @@ class CalendarControllerTest {
     }
 
     @Test
+    @DisplayName("원문이 마감일 전에 내려간 공고는 담은 사람의 MY 에만 나온다. 마감일이 지나 닫힌 공고는 모두 나온다")
+    void removedBeforeDeadline() throws Exception {
+        Integer removedId = unsavedPosting("토스", "서버", "2001-05-10");
+        jdbc.update("update job_postings set source_removed_at = '2001-05-09 23:59:59' where id = ?", removedId);
+        Integer expiredId = unsavedPosting("당근", "백엔드", "2001-05-11");
+        Integer removedLaterId = unsavedPosting("카카오", "데이터", "2001-05-12");
+        jdbc.update("update job_postings set source_removed_at = '2001-05-20 09:00:00' where id = ?", removedLaterId);
+        for (Integer postingId : List.of(removedId, expiredId, removedLaterId)) {
+            jdbc.update("update job_postings set status = 'CLOSED' where id = ?", postingId);
+            addScore(userId, postingId, true);
+        }
+
+        for (String layer : List.of("RECOMMENDED", "ALL")) {
+            assertThat(events("2001-05-01", "2001-05-31", layer))
+                    .extracting("postingId")
+                    .containsExactly(expiredId, removedLaterId);
+        }
+
+        save(removedId);
+        assertThat(events("2001-05-01", "2001-05-31", "MY"))
+                .extracting("postingId")
+                .containsExactly(removedId);
+    }
+
+    @Test
     @DisplayName("같은 공고가 켜 둔 여러 층에 걸리면 MY, RECOMMENDED, ALL 순서로 먼저 해당하는 하나만 나온다")
     void oneLayerPerPosting() throws Exception {
         Integer savedId = unsavedPosting("토스", "서버", "2031-05-10");
