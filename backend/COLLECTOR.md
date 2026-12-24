@@ -27,6 +27,7 @@ robots.txt가 없는 곳(404)은 막지 않은 것으로 보고 모읍니다. �
 ## 공공기관 채용정보(`public-jobs`)
 `app.crawl.collectors.public-jobs.enabled=true`, `CRAWL_CONTACT`, `DATA_GO_KR_SERVICE_KEY`(공공데이터포털의 Decoding 키)가 모두 있어야 돕니다. 목록 API 만 부르며 한 번에 50건씩이라 2,000건이면 40번입니다(개발계정 하루 1,000번).
 화면에는 원문 링크 옆에 "출처: 공공데이터포털(재정경제부)"를 적습니다. 원문 링크는 `https://job.alio.go.kr/`로 시작합니다.
+공공데이터포털은 등록되지 않은 키에 403 JSON 을 줍니다. 403 이 나오면 키부터 확인합니다.
 
 ## 그린하우스, 레버(`greenhouse-이름표`, `lever-이름표`)
 코드를 만들지 않고 `application.yml`의 `app.crawl.greenhouse.<이름표>` 또는 `app.crawl.lever.<이름표>`에 `company`(회사 이름)를 더합니다. 이름표는 그 회사 채용 주소에 있는 영문 이름입니다. 켜는 것은 `app.crawl.collectors.greenhouse-<이름표>.enabled=true`처럼 회사마다 따로입니다.
