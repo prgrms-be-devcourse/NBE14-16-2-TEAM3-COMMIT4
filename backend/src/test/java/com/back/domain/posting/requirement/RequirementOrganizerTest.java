@@ -153,6 +153,8 @@ class RequirementOrganizerTest {
                 ○ 채용 문의 박철수 ☎ 1588-1234
                 ○ 이영수 대리(031)555-6666, 010 1234 5678(정하늘), +82-10-9999-8888
                 ○ 지원서 hr@inst.go.kr
+                ○ 담당자 남궁민수
+                ○ 문의 선우하늘.
                 ○ 2026.01.02 ~ 2026.12.31 근무 가능자
                 ○ 경력 3년 이상 팀장 경력 우대, 담당 업무 경험자
                 """));
@@ -164,7 +166,7 @@ class RequirementOrganizerTest {
         assertThat(aiClient.prompts())
                 .singleElement()
                 .satisfies(prompt -> assertThat(prompt.content())
-                        .doesNotContain("홍길동", "김영희", "최민수", "박철수", "이영수", "정하늘")
+                        .doesNotContain("홍길동", "김영희", "최민수", "박철수", "이영수", "정하늘", "남궁민수", "선우하늘")
                         .doesNotContain("123-4567", "1588", "555-6666", "1234 5678", "9999", "@", "hong", "inst.")
                         .contains("총무 담당자", "사서 자격증 소지자", "2026.01.02 ~ 2026.12.31 근무 가능자")
                         .contains("경력 3년 이상 팀장 경력 우대, 담당 업무 경험자"));

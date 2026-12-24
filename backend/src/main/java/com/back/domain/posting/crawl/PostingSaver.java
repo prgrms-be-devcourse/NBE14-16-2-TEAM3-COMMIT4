@@ -115,10 +115,11 @@ public class PostingSaver {
 
     /** 수집처가 알려 준 학력은 AI 없이 필수 요건 한 줄로 둔다. 달라졌으면 그 줄을 바꾼다. */
     private void syncEducation(JobPosting posting, Education education) {
-        List<PostingRequirement> current =
-                requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
-                        .filter(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER)
-                        .toList();
+        List<PostingRequirement> rows =
+                requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId());
+        List<PostingRequirement> current = rows.stream()
+                .filter(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER)
+                .toList();
         Education before = current.isEmpty() ? null : current.getFirst().getMinEducation();
         if (before == education) {
             return;
@@ -126,6 +127,10 @@ public class PostingSaver {
         requirementRepository.deleteAll(current);
         if (education != null) {
             requirementRepository.save(PostingRequirement.collectedEducation(posting, education));
+            // AI 가 먼저 정리한 공고는 학력 기준이 두 번 세어지지 않게 AI 쪽을 비운다.
+            rows.stream()
+                    .filter(row -> row.getSortOrder() != PostingRequirement.COLLECTED_EDUCATION_ORDER)
+                    .forEach(PostingRequirement::clearMinEducation);
         }
         jobPostingRepository.deleteRecommendations(posting.getId());
     }

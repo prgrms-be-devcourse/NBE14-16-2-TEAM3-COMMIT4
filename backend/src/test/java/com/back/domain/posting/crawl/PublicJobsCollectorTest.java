@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.entity.PostingStatus;
+import com.back.domain.posting.entity.RequirementKind;
+import com.back.domain.reference.entity.Education;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.support.TestcontainersConfiguration;
@@ -501,6 +503,18 @@ class PublicJobsCollectorTest {
 
         crawlWithEducation("학력무관,고졸");
         assertThat(requirementsOf(1)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AI 정리가 먼저 된 공고에 학력을 채우면 AI 가 낸 학력 기준은 비워 두 번 세지 않는다")
+    void educationAfterOrganizing() {
+        crawlWithEducation("");
+        entityManager.persist(new PostingRequirement(
+                at(1), RequirementKind.REQUIRED, "대학 졸업", null, null, null, Education.BACHELOR, 0));
+
+        crawlWithEducation("고졸");
+
+        assertThat(requirementsOf(1)).containsExactly("REQUIRED|학력: 고졸 이상|HIGH", "REQUIRED|대학 졸업|null");
     }
 
     @ParameterizedTest
