@@ -1,7 +1,9 @@
 package com.back.domain.analysis.controller;
 
+import com.back.domain.analysis.dto.AnalysisOptionsResponse;
 import com.back.domain.analysis.dto.AnalysisResultResponse;
 import com.back.domain.analysis.dto.AnalysisSummaryResponse;
+import com.back.domain.analysis.service.AnalysisOptionsService;
 import com.back.domain.analysis.service.AnalysisQueryService;
 import com.back.global.response.ApiResponse;
 import com.back.global.response.CursorPageResponse;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AnalysisController {
 
     private final AnalysisQueryService queryService;
+    private final AnalysisOptionsService optionsService;
 
     @GetMapping
     public ApiResponse<CursorPageResponse<AnalysisSummaryResponse>> list(
@@ -31,6 +34,12 @@ public class AnalysisController {
             @RequestParam(required = false) Long cursor,
             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
         return ApiResponse.ok(queryService.getList(loginUser.id(), postingId, applicationId, cursor, size));
+    }
+
+    @GetMapping("/options")
+    public ApiResponse<AnalysisOptionsResponse> options(
+            @AuthenticationPrincipal LoginUser loginUser, @RequestParam long postingId) {
+        return ApiResponse.ok(optionsService.getOptions(loginUser.id(), postingId));
     }
 
     @GetMapping("/{analysisId}")
