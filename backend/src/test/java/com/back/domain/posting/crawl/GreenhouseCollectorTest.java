@@ -228,6 +228,17 @@ class GreenhouseCollectorTest {
     }
 
     @Test
+    @DisplayName("한국으로 알아보지 못해 뺀 근무지를 회차마다 한 번, 겹치지 않게 로그에 남긴다")
+    void logsDroppedLocations(CapturedOutput output) {
+        jobs(job(1, "Yeouido"), job(2, "Yeouido"), job(3, "Tokyo,\nJapan"), job(4, "Seoul"), job(5, "가".repeat(80)));
+
+        crawl();
+
+        assertThat(output.getAll())
+                .containsOnlyOnce("kinds=3 locations=[Tokyo, Japan | Yeouido | " + "가".repeat(50) + "]");
+    }
+
+    @Test
     @DisplayName("목록 모양이 아니면 마감하지 않는다")
     void keepsOpenWhenShapeIsUnknown() {
         jobs(job(1, "Seoul"));

@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -18,12 +19,17 @@ import tools.jackson.databind.ObjectMapper;
  * 여러 회사가 함께 쓰는 채용 시스템의 공개 API. 회사 하나가 수집기 하나라서 켜기, 실패, 마감이 회사별로 나뉜다. 키가 없는 곳이라
  * robots.txt 를 확인한다.
  *
- * <p>회사 이름은 설정의 것을 쓴다. 응답의 본문과 담당자 정보는 읽지 않고, 예외에도 응답 글을 넣지 않는다.
+ * <p>회사 이름은 설정의 것을 쓴다. 응답의 본문과 담당자 정보는 읽지 않고, 예외에도 응답 글을 넣지 않는다. 로그에 남기는 응답 글은 한국이 아니라고
+ * 보고 뺀 근무지뿐이다.
  */
+@Slf4j
 abstract class AtsCollector implements PostingCollector {
 
     // 한국 공고만 세므로 회사 하나가 넘길 일이 없는 값
     private static final int MAX_POSTINGS = 1000;
+    // 로그 한 줄에 적는 뺀 근무지의 개수와 길이
+    private static final int MAX_LOGGED_LOCATIONS = 50;
+    private static final int MAX_LOGGED_LENGTH = 50;
 
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
@@ -97,10 +103,16 @@ abstract class AtsCollector implements PostingCollector {
     List<PostingTask> tasks(CrawlSession session, List<Job> jobs, boolean complete) {
         // 근무지를 알 수 없는 공고는 해외인지 가릴 수 없다. 그대로 거르면 있던 공고가 사라진 것으로 보인다.
         complete &= jobs.stream().allMatch(Job::locationKnown);
-        List<PostingTask> tasks = new ArrayList<>(jobs.stream()
-                .filter(job -> job.korean() || KoreanLocations.isKorean(job.locations()))
-                .<PostingTask>map(job -> () -> posting(job))
-                .toList());
+        List<PostingTask> tasks = new ArrayList<>();
+        List<Job> dropped = new ArrayList<>();
+        for (Job job : jobs) {
+            if (job.korean() || KoreanLocations.isKorean(job.locations())) {
+                tasks.add(() -> posting(job));
+            } else if (!job.foreign()) {
+                dropped.add(job);
+            }
+        }
+        logDropped(dropped);
         if (!complete) {
             tasks.add(() -> {
                 throw new IllegalStateException("목록을 다 받지 못함");
@@ -109,6 +121,26 @@ abstract class AtsCollector implements PostingCollector {
             session.markNoneToCollect();
         }
         return tasks;
+    }
+
+    /** 모르는 한국 지명이면 지명 표(KoreanLocations)에 더할 수 있게 남긴다. 해외 지명과 가릴 수 없어 함께 적힌다. */
+    private void logDropped(List<Job> dropped) {
+        List<String> locations = dropped.stream()
+                .flatMap(job -> job.locations().stream())
+                // 줄바꿈 같은 글자로 로그의 줄이 나뉘지 않게 한다.
+                .map(location -> location.replaceAll("[\\s\\p{C}]+", " ").strip())
+                .filter(location -> !location.isEmpty())
+                .map(location -> location.substring(0, Math.min(location.length(), MAX_LOGGED_LENGTH)))
+                .distinct()
+                .sorted()
+                .toList();
+        if (!locations.isEmpty()) {
+            log.info(
+                    "한국이 아니라고 보고 뺀 근무지 collector={} kinds={} locations=[{}]",
+                    key,
+                    locations.size(),
+                    String.join(" | ", locations.subList(0, Math.min(locations.size(), MAX_LOGGED_LOCATIONS))));
+        }
     }
 
     private CollectedPosting posting(Job job) {

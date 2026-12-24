@@ -143,6 +143,8 @@ class LeverCollectorTest {
         assertThat(posting.getRegion().getName()).isEqualTo("서울");
         assertThat(posting.getDeadline()).isNull();
         assertThat(posting.getDescription()).isNull();
+        // 나라 칸이 다른 나라인 공고의 근무지는 적지 않는다.
+        assertThat(output.getAll()).contains("kinds=1 locations=[Hong Kong]");
         assertThat(output.getAll()).contains("수집 끝").doesNotContain("본문표시글");
     }
 
