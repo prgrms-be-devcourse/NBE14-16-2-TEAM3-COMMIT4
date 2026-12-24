@@ -6,7 +6,7 @@ export function SiteHeader() {
     <header className="topbar">
       <div className="topbar-inner">
         <Link href="/" className="logo">
-          <i aria-hidden="true">핏</i>서류핏
+          <i aria-hidden="true">최</i>최최종
         </Link>
       </div>
     </header>

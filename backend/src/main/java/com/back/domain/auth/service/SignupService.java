@@ -78,7 +78,7 @@ public class SignupService {
         String code = String.format("%06d", secureRandom.nextInt(CODE_BOUND));
         try {
             emailCodeRepository.save(email, code, CODE_TTL);
-            emailSender.sendSignupCode(email, code);
+            emailSender.sendSignupCode(email, code, CODE_TTL);
         } catch (RuntimeException e) {
             // 메일을 못 보냈으면 대기 표시를 지워 바로 다시 받을 수 있게 한다. 저장한 코드는 받은 사람이 없으니 그대로 둬도 된다.
             emailCodeRepository.clearCooldown(email);

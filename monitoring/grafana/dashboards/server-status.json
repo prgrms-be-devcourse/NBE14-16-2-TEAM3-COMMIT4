@@ -1,6 +1,7 @@
 {
   "uid": "server-status",
   "title": "서버 상태",
+  "description": "최최종 백엔드의 서버 상태",
   "timezone": "browser",
   "refresh": "10s",
   "schemaVersion": 39,

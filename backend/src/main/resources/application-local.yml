@@ -13,6 +13,10 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  mail:
+    # 비어 있으면 메일을 보내지 않고 인증 코드와 링크를 서버 로그에 남긴다
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
   jpa:
     show-sql: true
 

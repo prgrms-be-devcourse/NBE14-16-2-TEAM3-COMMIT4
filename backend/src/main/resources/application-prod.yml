@@ -9,6 +9,10 @@ spring:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
+  mail:
+    # 인증 메일을 보내는 Gmail 주소와 앱 비밀번호. 빠뜨리면 앱이 켜지지 않는다.
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
 
 app:
   # 메일 링크에 넣을 프론트 주소 (예: https://example.com). 빠뜨리면 앱이 켜지지 않는다.
