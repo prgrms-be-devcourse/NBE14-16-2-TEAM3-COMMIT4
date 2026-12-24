@@ -12,6 +12,7 @@ import { fetchPostings, retryServerError } from "../_lib/api";
 import { toListQuery } from "../_lib/search-params";
 import type { PostingList } from "../_lib/types";
 import { Lock } from "./icons";
+import { JobFilters } from "./job-filters";
 import { JobRow } from "./job-row";
 import { LoadFailed, Loading } from "./load-state";
 import { SearchBox } from "./search-box";
@@ -57,7 +58,7 @@ export function JobList() {
 
       <SearchBox value={new URLSearchParams(address).get("q") ?? ""} onSearch={search} />
 
-      <div className="row wrap filter-bar">
+      <JobFilters query={query} change={change}>
         <div className="segmented">
           <button type="button" className="is-on" aria-pressed="true">
             전체
@@ -70,7 +71,7 @@ export function JobList() {
             담은 공고 <Lock />
           </button>
         </div>
-      </div>
+      </JobFilters>
 
       <Results list={list} keyword={keyword} />
     </>

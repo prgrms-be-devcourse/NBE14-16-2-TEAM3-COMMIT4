@@ -142,3 +142,108 @@ describe("공고 목록: 검색", () => {
     expect(box.value).toBe("");
   });
 });
+
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+const pick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
+
+/** 마지막으로 목록을 부른 조건 */
+const lastList = (calls: string[]) =>
+  new URLSearchParams(
+    calls
+      .filter((call) => call.startsWith("/postings"))
+      .at(-1)
+      ?.split("?")[1] ?? "",
+  );
+
+describe("공고 목록: 조건", () => {
+  it("경력, 지역, 기술, 직무를 고르면 그 조건으로 부르고 칩을 보여 준다", async () => {
+    const calls = server();
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+
+    press(/^경력/);
+    pick("신입");
+    press(/^지역/);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "서울" }));
+    press(/^기술/);
+    await screen.findByRole("checkbox", { name: "Java" });
+    pick("Java");
+    press(/^직무/);
+    pick("백엔드");
+
+    await vi.waitFor(() => expect(lastList(calls).get("jobCategories")).toBe("BACKEND"));
+    expect(lastList(calls).get("careerRanges")).toBe("NEW");
+    expect(lastList(calls).get("regionIds")).toBe("1");
+    expect(lastList(calls).get("skillIds")).toBe("3");
+    for (const name of ["경력 신입", "지역 서울", "기술 Java", "직무 백엔드"]) {
+      expect(screen.getByRole("button", { name: `${name} 빼기` })).toBeTruthy();
+    }
+  });
+
+  it("기술은 검색해서 찾는다", async () => {
+    const calls = server();
+    renderPage(<JobList />);
+    press(/^기술/);
+    await screen.findByRole("checkbox", { name: "Java" });
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "기술 검색" }), {
+      target: { value: "Kot" },
+    });
+
+    await vi.waitFor(() => expect(screen.queryByRole("checkbox", { name: "Java" })).toBeNull());
+    expect(await screen.findByRole("checkbox", { name: "Kotlin" })).toBeTruthy();
+    expect(calls).toContain("/skills?query=Kot");
+  });
+
+  it("칩 하나를 빼거나 모두 지운다. 검색어는 남는다", async () => {
+    address.query = "q=서버&career=NEW&career=Y1_3&job=DATA";
+    const calls = server();
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+
+    press("경력 신입 빼기");
+    await vi.waitFor(() => expect(lastList(calls).getAll("careerRanges")).toEqual(["Y1_3"]));
+
+    press("모두 지우기");
+    await vi.waitFor(() => expect(lastList(calls).toString()).toBe("query=%EC%84%9C%EB%B2%84"));
+    expect(screen.queryByRole("button", { name: /빼기$/ })).toBeNull();
+  });
+
+  it("마감 공고 숨기기를 끄고 다시 켠다", async () => {
+    const calls = server();
+    renderPage(<JobList />);
+    const toggle = screen.getByRole("switch", { name: "마감 공고 숨기기" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(toggle);
+    await vi.waitFor(() => expect(lastList(calls).get("hideClosed")).toBe("false"));
+
+    fireEvent.click(toggle);
+    await vi.waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    expect(address.query).toBe("");
+  });
+
+  it("조건에 맞는 공고가 없으면 알리고 모두 지울 수 있다", async () => {
+    address.query = "career=NEW";
+    server((url) => ok(page(url.searchParams.has("careerRanges") ? [] : [1])));
+    renderPage(<JobList />);
+    expect(await screen.findByText("조건에 맞는 공고가 없어요")).toBeTruthy();
+
+    press("모두 지우기");
+
+    expect(await screen.findByText("공고 1")).toBeTruthy();
+  });
+
+  it("펼친 메뉴는 Esc 와 바깥 누르기로 닫힌다", () => {
+    server();
+    renderPage(<JobList />);
+    press(/^경력/);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("checkbox", { name: "신입" })).toBeNull();
+
+    press(/^경력/);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("checkbox", { name: "신입" })).toBeNull();
+  });
+});

@@ -1,5 +1,5 @@
 import { ApiError, apiFetch } from "../../../lib/api/client";
-import type { PostingDetail, PostingList } from "./types";
+import type { PostingDetail, PostingList, Reference } from "./types";
 
 export function fetchPostings(query: URLSearchParams, cursor: string, signal: AbortSignal) {
   const params = new URLSearchParams(query);
@@ -18,4 +18,14 @@ export function fetchPosting(id: string, signal: AbortSignal) {
 export function retryServerError(failureCount: number, error: Error) {
   const clientError = error instanceof ApiError && error.status >= 400 && error.status < 500;
   return !clientError && failureCount < 1;
+}
+
+export function fetchRegions(signal: AbortSignal) {
+  return apiFetch<Reference[]>("/regions", { signal });
+}
+
+/** 검색어가 없으면 전부 준다. 서버는 스킬의 다른 이름으로도 찾는다. */
+export function fetchSkills(keyword: string, signal: AbortSignal) {
+  const search = keyword ? `?${new URLSearchParams({ query: keyword })}` : "";
+  return apiFetch<Reference[]>(`/skills${search}`, { signal });
 }
