@@ -8,6 +8,8 @@ import com.back.domain.schedule.dto.CalendarResponse;
 import com.back.domain.schedule.dto.CalendarResponse.Event;
 import com.back.domain.schedule.entity.Schedule;
 import com.back.domain.schedule.repository.ScheduleRepository;
+import com.back.global.exception.BusinessException;
+import com.back.global.exception.ErrorCode;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class CalendarService {
 
+    private static final int MAX_DAYS = 62;
     private static final Comparator<Event> BY_TIME = Comparator.comparing(Event::date)
             .thenComparing(Event::startTime, Comparator.nullsLast(Comparator.naturalOrder()));
 
@@ -30,6 +33,9 @@ public class CalendarService {
     private final PostingQueryRepository postingQueryRepository;
 
     public CalendarResponse getEvents(Long userId, LocalDate from, LocalDate to, Set<CalendarLayer> layers) {
+        if (to.isBefore(from) || to.isAfter(from.plusDays(MAX_DAYS - 1))) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "시작일부터 최대 " + MAX_DAYS + "일까지 조회할 수 있습니다.");
+        }
         List<Schedule> schedules =
                 layers.contains(CalendarLayer.MY) ? scheduleRepository.findBetween(userId, from, to) : List.of();
         Set<PostingView> views =

@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -216,6 +218,30 @@ class CalendarControllerTest {
         assertThat(events("2031-05-10", "2031-05-12", "MY,ALL"))
                 .extracting("title")
                 .containsExactly("일정 2031-05-10", "회사 마감 2031-05-10", "일정 2031-05-12", "회사 마감 2031-05-12");
+    }
+
+    @ParameterizedTest(name = "{0} ~ {1}, {2} => {3}")
+    @DisplayName("기간은 62일까지고, 날짜나 layers 가 잘못되면 400을 준다")
+    @CsvSource({
+        "2031-05-01, 2031-07-01, MY, 200",
+        "2031-05-01, 2031-07-02, MY, 400",
+        "2031-05-01, 2031-05-01, MY, 200",
+        "2031-05-02, 2031-05-01, MY, 400",
+        ", 2031-05-01, MY, 400",
+        "2031-05-01, , MY, 400",
+        "2031-13-01, 2031-05-01, MY, 400",
+        "2031-05-01, 2031-05-31, OTHER, 400"
+    })
+    void validation(String from, String to, String layers, int expected) throws Exception {
+        MockHttpServletRequestBuilder request = get("/api/v1/calendar").param("layers", layers);
+        if (from != null) {
+            request.param("from", from);
+        }
+        if (to != null) {
+            request.param("to", to);
+        }
+
+        perform(request).andExpect(status().is(expected));
     }
 
     @Test
