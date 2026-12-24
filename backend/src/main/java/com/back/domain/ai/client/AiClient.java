@@ -13,4 +13,9 @@ public interface AiClient {
      * @throws AiCallException 답을 받지 못했거나, AI 가 거절했거나, 답이 잘렸을 때
      */
     AiReply ask(AiPrompt prompt);
+
+    /** 물어볼 AI 서비스가 있는지. 없으면 뒤에서 도는 작업은 부르지 않는다. */
+    default boolean isConnected() {
+        return true;
+    }
 }

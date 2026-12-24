@@ -2,6 +2,7 @@ package com.back.domain.reference.repository;
 
 import com.back.domain.reference.entity.Skill;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,4 +21,14 @@ public interface SkillRepository extends JpaRepository<Skill, Long> {
                     ORDER BY s.name
                     """, nativeQuery = true)
     List<Skill> search(@Param("keyword") String keyword);
+
+    /** 이름이나 다른 이름이 똑같은 스킬 하나. 이름이 맞는 것이 먼저다. */
+    @Query(value = """
+                    SELECT * FROM skills s
+                    WHERE s.name = :name
+                       OR s.id IN (SELECT a.skill_id FROM skill_aliases a WHERE a.alias = :name)
+                    ORDER BY s.name = :name DESC, s.id
+                    LIMIT 1
+                    """, nativeQuery = true)
+    Optional<Skill> findByNameOrAlias(@Param("name") String name);
 }

@@ -6,3 +6,8 @@ app:
     allowed-origins: http://localhost:3000
   jwt:
     secret: test-only-jwt-secret-for-integration-tests
+  ai:
+    # 개발자 컴퓨터에 키가 있어도 테스트는 AI 를 부르지 않는다.
+    gemini:
+      api-key: ""
+    real-postings-enabled: false
