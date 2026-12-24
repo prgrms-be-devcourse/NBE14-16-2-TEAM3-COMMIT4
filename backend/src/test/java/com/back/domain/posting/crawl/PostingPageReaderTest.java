@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 class PostingPageReaderTest {
 
     private static final String URL = "https://jobs.example/1";
-    private static final String PAGE = "<meta property='og:title' content='백엔드 개발자'><main>본문</main>";
+    private static final String PAGE = "<meta property='og:title' content='백엔드 개발자'><main>주요업무 자격요건</main>";
 
     private final FakeSite site = new FakeSite();
     private final RequestThrottle throttle = new RequestThrottle(() -> 0L, duration -> {});
@@ -182,6 +182,14 @@ class PostingPageReaderTest {
         site.put(URL, 200, "text/html; charset=-x", null, "<meta charset='utf-8'>" + PAGE);
 
         assertThat(reader().read(URI.create(URL)).content().title()).isEqualTo("백엔드 개발자");
+    }
+
+    @Test
+    @DisplayName("열리지만 채용 공고가 아닌 페이지는 POSTING_NOT_FOUND")
+    void notAPosting() {
+        site.html(URL, "<title>회사 소개</title><main>우리 회사를 소개합니다</main>");
+
+        assertFails(URL, ErrorCode.POSTING_NOT_FOUND);
     }
 
     private void assertFails(String url, ErrorCode errorCode) {

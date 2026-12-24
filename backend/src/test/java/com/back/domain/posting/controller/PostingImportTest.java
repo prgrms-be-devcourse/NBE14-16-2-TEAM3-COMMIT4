@@ -66,7 +66,9 @@ class PostingImportTest extends PostingImportTestBase {
     @Test
     @DisplayName("본문이 비면 NULL 로 두고 요건 정리를 하지 않게 FAILED 로 둔다")
     void emptyBody() throws Exception {
-        html(url("/jobs/1"), "<title>제목만</title><body></body>");
+        html(url("/jobs/1"), """
+                <script type="application/ld+json">{"@type":"JobPosting","title":"제목만"}</script><body></body>
+                """);
 
         add(userId, url("/jobs/1")).andExpect(status().isCreated());
 
