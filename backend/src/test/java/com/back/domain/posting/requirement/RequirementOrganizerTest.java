@@ -84,9 +84,7 @@ class RequirementOrganizerTest {
 
         assertThat(fixture.status(postingId)).isEqualTo("DONE");
         assertThat(fixture.requirements(postingId))
-                .containsExactly(
-                        "REQUIRED|컴활 자격|컴퓨터활용능력 2급|ANY|3|BACHELOR|-",
-                        "TALENT|함께 일하는 태도|-|-|-|-|협업");
+                .containsExactly("REQUIRED|컴활 자격|컴퓨터활용능력 2급|ANY|3|BACHELOR|-", "TALENT|함께 일하는 태도|-|-|-|-|협업");
         assertThat(fixture.career(postingId)).isEqualTo("3/-");
         assertThat(fixture.calls(postingId)).containsExactly("SUCCESS:-:" + userId + ":0");
         assertThat(aiClient.prompts()).singleElement().satisfies(prompt -> {
@@ -137,7 +135,9 @@ class RequirementOrganizerTest {
     @DisplayName("AI 가 실패하면 FAILED 로 남고 다시 정리할 수 있다")
     void failsAndRetries() {
         Long postingId = fixture.imported(userId, URL, BODY);
-        aiClient.fail(AiFailure.PROVIDER_ERROR).reply("{\"requirements\": null}").reply(EMPTY);
+        aiClient.fail(AiFailure.PROVIDER_ERROR)
+                .reply("{\"requirements\": null}")
+                .reply(EMPTY);
 
         assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
         assertThat(fixture.status(postingId)).isEqualTo("FAILED");
@@ -219,7 +219,9 @@ class RequirementOrganizerTest {
         // 연결이 없고 실제 공고를 꺼 두어도 복사는 AI 를 부르지 않으므로 된다.
         assertThat(organizer(new DisabledAiClient(), false).organize(second)).isEqualTo(Outcome.DONE);
 
-        assertThat(fixture.requirements(second)).isEqualTo(fixture.requirements(first)).hasSize(2);
+        assertThat(fixture.requirements(second))
+                .isEqualTo(fixture.requirements(first))
+                .hasSize(2);
         assertThat(fixture.career(second)).isEqualTo("1/-");
         assertThat(fixture.calls(second)).isEmpty();
         assertThat(aiClient.prompts()).hasSize(1);

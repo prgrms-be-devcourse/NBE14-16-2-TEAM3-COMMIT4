@@ -158,9 +158,8 @@ public class RequirementOrganizer {
             // 그 사람의 하루 상한. 상태를 그대로 두어 다음에 다시 잡히게 한다.
             return Outcome.SKIPPED;
         } catch (AiCallException e) {
-            transaction.executeWithoutResult(status -> jobPostingRepository
-                    .findById(target.id())
-                    .ifPresent(JobPosting::requirementsFailed));
+            transaction.executeWithoutResult(
+                    status -> jobPostingRepository.findById(target.id()).ifPresent(JobPosting::requirementsFailed));
             return e.getFailure() == AiFailure.RATE_LIMITED || e.getFailure() == AiFailure.INTERRUPTED
                     ? Outcome.STOP
                     : Outcome.FAILED;
@@ -191,8 +190,8 @@ public class RequirementOrganizer {
                     years != null && years >= 0 && years <= 60 ? years : null,
                     item.minEducation(),
                     order++));
-            skills.forEach((skill, minScore) -> requirementSkillRepository.save(
-                    new PostingRequirementSkill(requirement, skill, minScore)));
+            skills.forEach((skill, minScore) ->
+                    requirementSkillRepository.save(new PostingRequirementSkill(requirement, skill, minScore)));
         }
         posting.requirementsOrganized(answer.minCareerYears(), answer.maxCareerYears());
     }
@@ -209,10 +208,8 @@ public class RequirementOrganizer {
             }
             skillRepository.findByNameOrAlias(ref.name().strip()).ifPresent(skill -> {
                 Integer score = ref.minScore();
-                boolean valid = score != null
-                        && skill.getMaxScore() != null
-                        && score >= 0
-                        && score <= skill.getMaxScore();
+                boolean valid =
+                        score != null && skill.getMaxScore() != null && score >= 0 && score <= skill.getMaxScore();
                 if (!skills.containsKey(skill) || valid) {
                     skills.put(skill, valid ? score : null);
                 }
@@ -232,8 +229,7 @@ public class RequirementOrganizer {
         }
         JobPosting posting = entityManager.find(JobPosting.class, target.id(), LockModeType.PESSIMISTIC_WRITE);
         clear(target.id());
-        for (PostingRequirement from :
-                requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(source.getId())) {
+        for (PostingRequirement from : requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(source.getId())) {
             PostingRequirement requirement = requirementRepository.save(new PostingRequirement(
                     posting,
                     from.getKind(),
@@ -243,8 +239,10 @@ public class RequirementOrganizer {
                     from.getMinCareerYears(),
                     from.getMinEducation(),
                     from.getSortOrder()));
-            requirementSkillRepository.findByRequirementId(from.getId()).forEach(skill -> requirementSkillRepository
-                    .save(new PostingRequirementSkill(requirement, skill.getSkill(), skill.getMinScore())));
+            requirementSkillRepository
+                    .findByRequirementId(from.getId())
+                    .forEach(skill -> requirementSkillRepository.save(
+                            new PostingRequirementSkill(requirement, skill.getSkill(), skill.getMinScore())));
         }
         posting.requirementsOrganized(source.getMinCareerYears(), source.getMaxCareerYears());
         return true;

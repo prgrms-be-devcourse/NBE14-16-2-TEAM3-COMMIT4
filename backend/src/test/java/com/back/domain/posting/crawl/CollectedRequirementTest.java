@@ -44,8 +44,7 @@ class CollectedRequirementTest {
     /** 지어낸 원문에 심는 표식. */
     private static final String MARK = "원문표식문장";
 
-    private static final String BODY =
-            MARK + " 우리 팀은 분기마다 비품과 계약을 챙길 총무 담당자를 찾고 있으며 꼼꼼한 분이면 좋겠습니다 " + MARK;
+    private static final String BODY = MARK + " 우리 팀은 분기마다 비품과 계약을 챙길 총무 담당자를 찾고 있으며 꼼꼼한 분이면 좋겠습니다 " + MARK;
     private static final String GOOD = "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"총무 업무 경험\"}]}";
 
     @Autowired
@@ -85,7 +84,8 @@ class CollectedRequirementTest {
 
         @Override
         public Optional<String> readBody(CrawlSession session, String url) {
-            String text = session.get(URI.create(url)).html().select(".description").text();
+            String text =
+                    session.get(URI.create(url)).html().select(".description").text();
             if (broken) {
                 throw new IllegalStateException("읽다가 깨짐: " + text);
             }
@@ -122,11 +122,7 @@ class CollectedRequirementTest {
                 aiClient,
                 false,
                 new PostingBodyReader(
-                        List.of(collector),
-                        properties,
-                        site,
-                        new RequestThrottle(() -> 0L, duration -> {}),
-                        redis));
+                        List.of(collector), properties, site, new RequestThrottle(() -> 0L, duration -> {}), redis));
     }
 
     private Outcome organize() {
@@ -156,8 +152,9 @@ class CollectedRequirementTest {
             case "SHAPE" -> aiClient.reply("{\"requirements\": \"" + BODY + "\"}");
             case "COPY" -> aiClient.reply(requirement(BODY.substring(MARK.length(), MARK.length() + 45)));
             case "CONTACT" -> aiClient.reply(requirement("문의는 hr@jobs.example 로"));
-            default -> aiClient.reply("{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"" + MARK
-                    + "\", \"skills\": 1}]}");
+            default ->
+                aiClient.reply(
+                        "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"" + MARK + "\", \"skills\": 1}]}");
         }
 
         assertThat(organize()).isEqualTo(Outcome.FAILED);

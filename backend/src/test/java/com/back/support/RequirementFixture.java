@@ -60,8 +60,7 @@ public class RequirementFixture {
     }
 
     public String status(Long postingId) {
-        return jdbc.queryForObject(
-                "select requirement_status from job_postings where id = ?", String.class, postingId);
+        return jdbc.queryForObject("select requirement_status from job_postings where id = ?", String.class, postingId);
     }
 
     /** "종류|문장|스킬,스킬|판정|연차|학력|꼬리표" 한 줄씩. */

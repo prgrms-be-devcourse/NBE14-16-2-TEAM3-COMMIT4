@@ -1,7 +1,6 @@
 package com.back.domain.posting.crawl;
 
 import com.back.domain.posting.crawl.CrawlException.Reason;
-import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -66,7 +65,10 @@ public class PostingBodyReader {
             log.warn("원문을 읽지 못함 collector={} {}", collector.key(), e.getMessage());
         } catch (RuntimeException e) {
             // 읽다 난 예외의 메시지에는 본문 조각이 섞일 수 있어 종류만 남긴다.
-            log.warn("원문을 읽지 못함 collector={} error={}", collector.key(), e.getClass().getName());
+            log.warn(
+                    "원문을 읽지 못함 collector={} error={}",
+                    collector.key(),
+                    e.getClass().getName());
         }
         redis.opsForValue().increment(failures);
         redis.expire(failures, PAUSE);
