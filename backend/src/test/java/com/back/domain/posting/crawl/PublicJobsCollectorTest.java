@@ -49,6 +49,9 @@ class PublicJobsCollectorTest {
     private PostingCloser closer;
 
     @Autowired
+    private PostingChangeNotifier notifier;
+
+    @Autowired
     private JobPostingRepository jobPostingRepository;
 
     @Autowired
@@ -108,6 +111,7 @@ class PublicJobsCollectorTest {
                 new RequestThrottle(() -> 0L, duration -> {}),
                 saver,
                 closer,
+                notifier,
                 new CrawlMetrics(registry));
     }
 

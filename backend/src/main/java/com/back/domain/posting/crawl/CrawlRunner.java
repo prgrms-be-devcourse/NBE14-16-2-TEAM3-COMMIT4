@@ -40,6 +40,7 @@ public class CrawlRunner implements ApplicationRunner {
     private final RequestThrottle throttle;
     private final PostingSaver saver;
     private final PostingCloser closer;
+    private final PostingChangeNotifier notifier;
     private final CrawlMetrics metrics;
     // 주소 앞부분이 비었거나 겹쳐 사라진 공고를 마감하지 않는 수집기 이름
     private final Set<String> unsafePrefixes;
@@ -53,6 +54,7 @@ public class CrawlRunner implements ApplicationRunner {
             RequestThrottle throttle,
             PostingSaver saver,
             PostingCloser closer,
+            PostingChangeNotifier notifier,
             CrawlMetrics metrics) {
         // 이름이 겹치면 여기서 멈춘다.
         this.collectors = collectors.stream().collect(Collectors.toMap(PostingCollector::key, Function.identity()));
@@ -61,6 +63,7 @@ public class CrawlRunner implements ApplicationRunner {
         this.throttle = throttle;
         this.saver = saver;
         this.closer = closer;
+        this.notifier = notifier;
         this.metrics = metrics;
         this.unsafePrefixes = unsafePrefixes(this.collectors);
     }
@@ -206,6 +209,10 @@ public class CrawlRunner implements ApplicationRunner {
                 CollectedPosting posting = task.read();
                 metrics.posting(key, PostingResult.FETCHED);
                 PostingSaver.Saved saved = saver.save(posting);
+                if (saved.changedPostingId() != null) {
+                    // 저장이 커밋된 뒤에 부른다.
+                    notifier.notifyHolders(saved.changedPostingId());
+                }
                 metrics.posting(key, PostingResult.valueOf(saved.result().name()));
                 if (saved.reopened()) {
                     metrics.posting(key, PostingResult.REOPENED);
