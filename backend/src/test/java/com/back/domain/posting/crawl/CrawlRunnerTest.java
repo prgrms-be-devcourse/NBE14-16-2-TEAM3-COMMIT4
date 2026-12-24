@@ -173,8 +173,8 @@ class CrawlRunnerTest {
     }
 
     @Test
-    @DisplayName("내용이 바뀌어도 요건 정리 상태는 그대로 둔다. 본문이 없어 다시 정리할 것이 없다")
-    void changedKeepsRequirementStatus() {
+    @DisplayName("내용이 바뀐 공고만 요건을 다시 정리하게 PENDING 으로 되돌린다")
+    void changedBecomesPendingAgain() {
         crawl();
         entityManager
                 .createQuery("update JobPosting p set p.requirementStatus = :done"
@@ -190,7 +190,11 @@ class CrawlRunnerTest {
                 .orElseThrow();
         assertThat(changed.getTitle()).isEqualTo("재무 담당자");
         assertThat(changed.getDeadline()).isEqualTo(LocalDate.of(2027, 2, 28));
-        assertThat(changed.getRequirementStatus()).isEqualTo(RequirementStatus.DONE);
+        assertThat(changed.getRequirementStatus()).isEqualTo(RequirementStatus.PENDING);
+        JobPosting unchanged = jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl("https://jobs.example/careers/2")
+                .orElseThrow();
+        assertThat(unchanged.getRequirementStatus()).isEqualTo(RequirementStatus.DONE);
     }
 
     @Test
