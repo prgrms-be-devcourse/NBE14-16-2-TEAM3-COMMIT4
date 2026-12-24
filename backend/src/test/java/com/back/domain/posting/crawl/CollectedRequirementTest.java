@@ -1,0 +1,254 @@
+package com.back.domain.posting.crawl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.back.domain.ai.client.AiFailure;
+import com.back.domain.posting.requirement.RequirementOrganizer;
+import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
+import com.back.support.IntegrationTest;
+import com.back.support.RequirementFixture;
+import com.back.support.RequirementOrganizers;
+import com.back.support.ScriptedAiClient;
+import jakarta.persistence.EntityManager;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.connection.DataType;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** 수집한 공고의 원문을 다시 읽어 정리한다. 원문은 DB, Redis, 로그 어디에도 남으면 안 된다. */
+@IntegrationTest
+@Import(RequirementOrganizers.class)
+@ExtendWith(OutputCaptureExtension.class)
+class CollectedRequirementTest {
+
+    /** 지어낸 원문에 심는 표식. */
+    private static final String MARK = "원문표식문장";
+
+    private static final String BODY =
+            MARK + " 우리 팀은 분기마다 비품과 계약을 챙길 총무 담당자를 찾고 있으며 꼼꼼한 분이면 좋겠습니다 " + MARK;
+    private static final String GOOD = "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"총무 업무 경험\"}]}";
+
+    @Autowired
+    private RequirementOrganizers organizers;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private TransactionTemplate transaction;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Autowired
+    private LoggingSystem loggingSystem;
+
+    private final FakeSite site = new FakeSite();
+    private final ScriptedAiClient aiClient = new ScriptedAiClient();
+    private final String path = "/careers/" + UUID.randomUUID();
+    private final String url = "https://jobs.example" + path;
+    private RequirementFixture fixture;
+    private Long postingId;
+
+    /** 본문까지 읽는 본보기 수집기. */
+    private static class BodyCollector extends FakeSiteCollector {
+
+        private boolean broken;
+
+        @Override
+        public String urlPrefix() {
+            return "https://jobs.example/careers/";
+        }
+
+        @Override
+        public Optional<String> readBody(CrawlSession session, String url) {
+            String text = session.get(URI.create(url)).html().select(".description").text();
+            if (broken) {
+                throw new IllegalStateException("읽다가 깨짐: " + text);
+            }
+            return Optional.of(text);
+        }
+    }
+
+    private final BodyCollector collector = new BodyCollector();
+
+    @BeforeEach
+    void setUp() {
+        loggingSystem.setLogLevel(LoggingSystem.ROOT_LOGGER_NAME, LogLevel.DEBUG);
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        postingId = fixture.crawled(url);
+        site.html(url, "<div class='description'>" + BODY + "</div>");
+        forgetPauses();
+    }
+
+    @AfterEach
+    void cleanUp() {
+        loggingSystem.setLogLevel(LoggingSystem.ROOT_LOGGER_NAME, LogLevel.INFO);
+        fixture.cleanUp();
+        forgetPauses();
+    }
+
+    private void forgetPauses() {
+        redis.delete(redis.keys("requirement:*"));
+    }
+
+    private RequirementOrganizer organizer(boolean enabled, String contact, List<String> blocked) {
+        CrawlProperties properties = new CrawlProperties(
+                "", contact, Map.of("fake-site", new CrawlProperties.Collector(enabled)), blocked, List.of());
+        return organizers.organizer(
+                aiClient,
+                false,
+                new PostingBodyReader(
+                        List.of(collector),
+                        properties,
+                        site,
+                        new RequestThrottle(() -> 0L, duration -> {}),
+                        redis));
+    }
+
+    private Outcome organize() {
+        return organizer(true, "team@jobs.example", List.of()).organize(postingId);
+    }
+
+    @Test
+    @DisplayName("원문을 다시 읽어 요건만 저장하고 원문은 어디에도 남기지 않는다")
+    void organizesWithoutKeepingBody(CapturedOutput output) {
+        aiClient.reply(GOOD);
+
+        assertThat(organize()).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId)).containsExactly("REQUIRED|총무 업무 경험|-|-|-|-|-");
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.content()).contains(MARK));
+        assertNoBodyLeft(output);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"AI", "SHAPE", "COPY", "CONTACT", "SAVE"})
+    @DisplayName("AI 쪽에서 실패해도 원문이 남지 않는다")
+    void aiFailuresKeepNothing(String kind, CapturedOutput output) {
+        switch (kind) {
+            case "AI" -> aiClient.fail(AiFailure.PROVIDER_ERROR);
+            case "SHAPE" -> aiClient.reply("{\"requirements\": \"" + BODY + "\"}");
+            case "COPY" -> aiClient.reply(requirement(BODY.substring(MARK.length(), MARK.length() + 45)));
+            case "CONTACT" -> aiClient.reply(requirement("문의는 hr@jobs.example 로"));
+            default -> aiClient.reply("{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"" + MARK
+                    + "\", \"skills\": 1}]}");
+        }
+
+        assertThat(organize()).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.status(postingId)).isEqualTo("FAILED");
+        assertThat(fixture.requirements(postingId)).isEmpty();
+        assertNoBodyLeft(output);
+    }
+
+    private static String requirement(String content) {
+        return "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"" + content + "\"}]}";
+    }
+
+    @Test
+    @DisplayName("원문을 읽다 깨지면 호출 없이 그대로 두고, 세 번이면 하루를 쉰다")
+    void readFailuresBackOff(CapturedOutput output) {
+        collector.broken = true;
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(organize()).isEqualTo(Outcome.SKIPPED);
+        }
+
+        assertThat(site.requested.stream().filter(url::equals)).hasSize(3);
+        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+        assertThat(fixture.calls(postingId)).isEmpty();
+        assertThat(aiClient.prompts()).isEmpty();
+        assertNoBodyLeft(output);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {403, 429})
+    @DisplayName("사이트가 막으면 그 수집기를 하루 쉰다")
+    void blockedSite(int status) {
+        site.status(url, status);
+
+        organize();
+        organize();
+
+        assertThat(site.requested.stream().filter(url::equals)).hasSize(1);
+        assertThat(redis.getExpire("requirement:blocked:fake-site")).isPositive();
+    }
+
+    @Test
+    @DisplayName("꺼진 수집기, 연락처 없음, 차단한 회사, 본문을 못 읽는 수집기는 요청하지 않는다")
+    void notRead() {
+        assertThat(organizer(false, "team@jobs.example", List.of()).organize(postingId))
+                .isEqualTo(Outcome.SKIPPED);
+        assertThat(organizer(true, " ", List.of()).organize(postingId)).isEqualTo(Outcome.SKIPPED);
+        assertThat(organizer(true, "team@jobs.example", List.of("시험회사")).organize(postingId))
+                .isEqualTo(Outcome.SKIPPED);
+        assertThat(new FakeSiteCollector().urlPrefix()).isEmpty();
+
+        assertThat(site.requested).isEmpty();
+        assertThat(aiClient.prompts()).isEmpty();
+    }
+
+    private void assertNoBodyLeft(CapturedOutput output) {
+        // DEBUG 까지 모였는지 먼저 본다.
+        assertThat(output.getAll()).contains(" DEBUG ").doesNotContain(MARK);
+        List<String> columns = jdbcTemplate.queryForList(
+                "select concat(table_name, '.', column_name) from information_schema.columns"
+                        + " where table_schema = database() and data_type like '%char%' or table_schema = database()"
+                        + " and data_type like '%text%'",
+                String.class);
+        assertThat(columns).contains("job_postings.description", "posting_requirements.content");
+        for (String column : columns) {
+            String[] name = column.split("\\.");
+            assertThat(jdbcTemplate.queryForObject(
+                            "select count(*) from `" + name[0] + "` where `" + name[1] + "` like ?",
+                            Integer.class,
+                            "%" + MARK + "%"))
+                    .as(column)
+                    .isZero();
+        }
+        assertThat(redisDump()).doesNotContain(MARK);
+    }
+
+    private String redisDump() {
+        List<Object> dump = new ArrayList<>();
+        for (String key : Objects.requireNonNull(redis.keys("*"))) {
+            dump.add(key);
+            DataType type = redis.type(key);
+            switch (type) {
+                case STRING -> dump.add(redis.opsForValue().get(key));
+                case HASH -> dump.add(redis.opsForHash().entries(key));
+                case SET -> dump.add(redis.opsForSet().members(key));
+                case ZSET -> dump.add(redis.opsForZSet().range(key, 0, -1));
+                case LIST -> dump.add(redis.opsForList().range(key, 0, -1));
+                default -> throw new AssertionError("모르는 종류: " + type);
+            }
+        }
+        return dump.toString();
+    }
+}
