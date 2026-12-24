@@ -252,13 +252,14 @@ class RequirementOrganizerTest {
                 ○ 토익 800(필수)
                 ○ 개발 팀장 경력 3년
                 ○ 고객 문의 응대.
+                ○ 유사 업무 담당자 우대
                 """).organize(postingId);
 
         assertThat(aiClient.prompts())
                 .singleElement()
                 .satisfies(prompt -> assertThat(prompt.content())
                         .doesNotContain("홍길동", "1234", "5678")
-                        .contains("지원자격: 간호사 면허 필수", "토익 800(필수)", "개발 팀장 경력 3년", "고객 문의 응대"));
+                        .contains("지원자격: 간호사 면허 필수", "토익 800(필수)", "개발 팀장 경력 3년", "고객 문의 응대", "담당자 우대"));
     }
 
     @Test
@@ -286,7 +287,7 @@ class RequirementOrganizerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"개발 팀장 경력 3년", "토익 800(필수)", "3\u20135년 경력", "고객 문의 응대"})
+    @ValueSource(strings = {"개발 팀장 경력 3년", "토익 800(필수)", "3\u20135년 경력", "고객 문의 응대", "유사 업무 담당자 우대"})
     @DisplayName("이름이나 연락처가 아닌 요건은 저장한다")
     void keepsOrdinaryAnswer(String content) {
         Long postingId = fixture.imported(userId, URL, BODY);

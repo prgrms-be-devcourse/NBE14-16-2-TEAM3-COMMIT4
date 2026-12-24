@@ -6,6 +6,8 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -55,6 +57,14 @@ public class PostingBodyReader {
         }
         String reads = redis.opsForValue().get(readsKey(collector));
         return reads != null && Long.parseLong(reads) >= collector.dailyBodyReads();
+    }
+
+    /** 오늘 읽기 한도가 다 찬 수집기의 원문 주소 앞부분. */
+    public Set<String> exhaustedPrefixes() {
+        return collectors.stream()
+                .map(PostingCollector::urlPrefix)
+                .filter(this::exhausted)
+                .collect(Collectors.toSet());
     }
 
     private PostingCollector collectorOf(String sourceUrl) {

@@ -146,11 +146,13 @@ public class RequirementOrganizer {
             return List.of();
         }
         boolean capFull = collectedCapReached();
+        Set<String> exhausted = bodyReader.exhaustedPrefixes();
         return jobPostingRepository.findRequirementTargets().stream()
                 .filter(target -> target.getOwnerUserId() != null
                         || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
                 // 원문 읽기 한도가 찬 수집처의 공고는 다음 날까지 고르지 않는다.
-                .filter(target -> target.getOwnerUserId() != null || !bodyReader.exhausted(target.getSourceUrl()))
+                .filter(target -> target.getOwnerUserId() != null
+                        || exhausted.stream().noneMatch(target.getSourceUrl()::startsWith))
                 .map(JobPostingRepository.RequirementTarget::getId)
                 .toList();
     }
