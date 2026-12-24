@@ -84,7 +84,7 @@ function SourceSection({
     return null;
   }
   return (
-    <section>
+    <section className="col">
       <h3>원문</h3>
       {!hasDescription && <p>자세한 내용은 회사 채용 페이지에서 볼 수 있어요</p>}
       {link && (

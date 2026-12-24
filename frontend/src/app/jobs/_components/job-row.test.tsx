@@ -38,4 +38,13 @@ describe("공고 카드", () => {
     expect(card).toContain('<span class="status tone-accent">지원 완료</span>');
     expect(card).not.toContain("공고 담기");
   });
+
+  it("첫 글자는 앞의 괄호 표시를 건너뛴다", () => {
+    const tile = (name: string) =>
+      html({ company: { id: 1, name, logoUrl: null, companySize: null } });
+    for (const name of ["(주)채움", "[시험] 채움", "㈜채움"]) {
+      expect(tile(name)).toContain(">채</span>");
+    }
+    expect(tile("(주)")).toContain(">(</span>");
+  });
 });

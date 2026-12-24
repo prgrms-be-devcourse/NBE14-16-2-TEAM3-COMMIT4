@@ -7,6 +7,10 @@ import { BookmarkIcon, Lock } from "./icons";
 import styles from "./job-row.module.css";
 import { MyStatus } from "./my-status";
 
+// 로고 자리에 넣을 글자. "(주)", "[시험]" 같은 앞의 표시는 건너뛴다.
+const initial = (name: string) =>
+  Array.from(name.replace(/^\s*(\([^)]*\)|\[[^\]]*\]|㈜)\s*/, "") || name)[0];
+
 /** 공고 목록의 카드 한 줄 */
 export function JobRow({ posting, now }: { posting: PostingSummary; now: Date }) {
   const { id, company, title, skills, isNew, myApplication } = posting;
@@ -15,7 +19,7 @@ export function JobRow({ posting, now }: { posting: PostingSummary; now: Date })
   return (
     <article className="job-row">
       <span className="logo-tile" style={{ width: 46, height: 46 }} aria-hidden="true">
-        {Array.from(company.name)[0]}
+        {initial(company.name)}
       </span>
       <div className={styles.info}>
         <div className="company">
@@ -27,7 +31,7 @@ export function JobRow({ posting, now }: { posting: PostingSummary; now: Date })
         </Link>
         <div className="meta">{metaLine(posting)}</div>
       </div>
-      <div className="tags">
+      <div className={`tags ${styles.tags}`}>
         {skills.map((skill) => (
           <span key={skill.id} className="tag">
             {skill.name}
