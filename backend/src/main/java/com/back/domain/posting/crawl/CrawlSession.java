@@ -33,6 +33,7 @@ public class CrawlSession {
     private final Set<String> apiHosts;
     private final String userAgent;
     private final Map<String, BaseRobotRules> robots = new HashMap<>();
+    private boolean noneToCollect;
 
     CrawlSession(PageFetcher fetcher, RequestThrottle throttle, Set<String> hosts, String contact) {
         this(fetcher, throttle, hosts, Set.of(), contact);
@@ -46,6 +47,15 @@ public class CrawlSession {
         this.hosts = Set.copyOf(hosts);
         this.apiHosts = Set.copyOf(apiHosts);
         this.userAgent = "ChoichoijongBot (+" + contact + ")";
+    }
+
+    /** 목록을 온전히 읽었고 공고도 있었지만 담을 것이 하나도 없었다고 적는다. 빈 목록과 달리 남은 공고를 마감해도 된다. */
+    void markNoneToCollect() {
+        noneToCollect = true;
+    }
+
+    boolean noneToCollect() {
+        return noneToCollect;
     }
 
     public Page get(URI uri) {

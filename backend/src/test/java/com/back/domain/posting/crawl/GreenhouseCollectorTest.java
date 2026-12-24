@@ -196,6 +196,38 @@ class GreenhouseCollectorTest {
     }
 
     @Test
+    @DisplayName("목록을 온전히 읽었는데 한국 공고만 없으면 남은 공고를 마감한다")
+    void closesWhenNoKoreanPostingIsLeft() {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+
+        jobs(job(3, "Tokyo, Japan"));
+        crawl();
+
+        assertThat(collected())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("1", PostingStatus.CLOSED, "2", PostingStatus.CLOSED));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("한국 공고가 없어 보여도 목록이 온전하지 않거나 읽지 못하면 마감하지 않는다")
+    @ValueSource(strings = {"total", "repeated", "unknownLocation", "failed"})
+    void keepsOpenWhenForeignOnlyListIsNotWhole(String broken) {
+        jobs(job(1, "Seoul"));
+        crawl();
+
+        Map<String, Object> foreign = job(3, "Tokyo, Japan");
+        switch (broken) {
+            case "total" -> list(2, List.of(foreign));
+            case "repeated" -> jobs(foreign, foreign);
+            case "unknownLocation" -> jobs(foreign, job(4, ""));
+            default -> site.status(LIST, 500);
+        }
+        crawl();
+
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @Test
     @DisplayName("목록 모양이 아니면 마감하지 않는다")
     void keepsOpenWhenShapeIsUnknown() {
         jobs(job(1, "Seoul"));

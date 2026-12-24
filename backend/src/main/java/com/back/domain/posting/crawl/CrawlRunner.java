@@ -234,7 +234,7 @@ public class CrawlRunner implements ApplicationRunner {
                 log.warn("공고 하나 실패 collector={} error={}", key, e.getClass().getName());
             }
         }
-        if (tasks.isEmpty()) {
+        if (tasks.isEmpty() && !session.noneToCollect()) {
             metrics.removalSkipped(key, SkipReason.EMPTY_LIST);
         } else if (!allSeen || failed > 0 || attempted < tasks.size()) {
             metrics.removalSkipped(key, SkipReason.INCOMPLETE);

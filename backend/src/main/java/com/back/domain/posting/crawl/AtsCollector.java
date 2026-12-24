@@ -94,7 +94,7 @@ abstract class AtsCollector implements PostingCollector {
      *
      * @param complete 목록을 빠짐없이 받았는지. 아니면 실패 하나를 남겨 사라진 공고를 판단하지 않게 한다
      */
-    List<PostingTask> tasks(List<Job> jobs, boolean complete) {
+    List<PostingTask> tasks(CrawlSession session, List<Job> jobs, boolean complete) {
         // 근무지를 알 수 없는 공고는 해외인지 가릴 수 없다. 그대로 거르면 있던 공고가 사라진 것으로 보인다.
         complete &= jobs.stream().allMatch(Job::locationKnown);
         List<PostingTask> tasks = new ArrayList<>(jobs.stream()
@@ -105,6 +105,8 @@ abstract class AtsCollector implements PostingCollector {
             tasks.add(() -> {
                 throw new IllegalStateException("목록을 다 받지 못함");
             });
+        } else if (tasks.isEmpty() && !jobs.isEmpty()) {
+            session.markNoneToCollect();
         }
         return tasks;
     }

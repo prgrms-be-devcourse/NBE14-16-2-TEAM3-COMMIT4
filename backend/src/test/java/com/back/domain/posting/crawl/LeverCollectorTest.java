@@ -147,6 +147,18 @@ class LeverCollectorTest {
     }
 
     @Test
+    @DisplayName("목록을 온전히 읽었는데 한국 공고만 없으면 남은 공고를 마감한다")
+    void closesWhenNoKoreanPostingIsLeft() {
+        page(0, seoul(1, 1));
+        crawl();
+
+        page(0, List.of(job(2, "JP", "Tokyo")));
+        crawl();
+
+        assertThat(collected()).containsExactlyEntriesOf(Map.of("1", PostingStatus.CLOSED));
+    }
+
+    @Test
     @DisplayName("여러 쪽을 한 건씩 겹쳐 끝까지 읽고, 사라진 공고를 마감한다")
     void readsEveryPage() {
         page(0, seoul(1, 50));
