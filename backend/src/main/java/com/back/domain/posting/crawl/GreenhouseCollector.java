@@ -31,10 +31,13 @@ class GreenhouseCollector extends AtsCollector {
                     text(item.path("title")),
                     text(item.path("absolute_url")),
                     false,
+                    false,
                     List.of(text(item.path("location").path("name"))),
                     text(item.path("application_deadline"))));
         }
         JsonNode total = body.path("meta").path("total");
-        return tasks(jobs, total.isIntegralNumber() && total.asInt() == jobs.size());
+        // 같은 공고가 두 번 오면 총 개수가 맞아도 빠진 것이 있다.
+        long distinct = jobs.stream().map(Job::url).distinct().count();
+        return tasks(jobs, total.isIntegralNumber() && total.asInt() == jobs.size() && distinct == jobs.size());
     }
 }

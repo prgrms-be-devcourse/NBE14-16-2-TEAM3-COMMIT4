@@ -18,6 +18,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -196,11 +198,74 @@ class LeverCollectorTest {
         page(0, seoul(1, 2));
         crawl();
 
-        List<Map<String, Object>> withoutId = seoul(1, 2);
-        withoutId.forEach(job -> job.remove("id"));
-        page(0, withoutId);
+        Map<String, Object> withoutId = job(1, "KR", "Seoul");
+        withoutId.remove("id");
+        page(0, List.of(withoutId));
         crawl();
 
-        assertThat(collected()).containsEntry("1", PostingStatus.OPEN).containsEntry("2", PostingStatus.OPEN);
+        assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("나라 칸과 근무지가 모두 없는 공고가 있으면 마감을 미룬다")
+    void keepsOpenWhenLocationIsMissing() {
+        page(0, seoul(1, 2));
+        crawl();
+
+        List<Map<String, Object>> second = seoul(1, 2);
+        second.get(1).remove("country");
+        second.get(1).remove("categories");
+        page(0, second);
+        crawl();
+
+        assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("한 쪽에 같은 공고가 두 번 오면 마감하지 않는다")
+    void keepsOpenWhenPostingIsRepeated() {
+        page(0, seoul(1, 2));
+        crawl();
+
+        page(0, List.of(job(1, "KR", "Seoul"), job(1, "KR", "Seoul")));
+        crawl();
+
+        assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("겹쳐 받은 자리가 아닌 곳에서 같은 공고가 다시 오면 마감하지 않는다")
+    void keepsOpenWhenPostingIsRepeatedAcrossPages() {
+        page(0, seoul(1, 50));
+        page(49, seoul(50, 52));
+        crawl();
+
+        page(49, List.of(job(50, "KR", "Seoul"), job(10, "KR", "Seoul"), job(52, "KR", "Seoul")));
+        crawl();
+
+        assertThat(collected()).containsEntry("51", PostingStatus.OPEN);
+    }
+
+    @ParameterizedTest
+    @DisplayName("이 회사의 주소가 아닌 링크는 저장하지 않고, 그 회차는 마감하지 않는다")
+    @ValueSource(
+            strings = {
+                "https://evil.example/madeup/9",
+                "https://jobs.lever.co/othercompany/9",
+                "https://jobs.lever.co/madeup/../othercompany/9",
+                "https://jobs.lever.co/madeup/%2e%2e/othercompany/9"
+            })
+    void rejectsForeignLink(String link) {
+        page(0, seoul(1, 2));
+        crawl();
+        long before = jobPostingRepository.count();
+
+        Map<String, Object> foreign = job(9, "KR", "Seoul");
+        foreign.put("hostedUrl", link);
+        page(0, List.of(job(1, "KR", "Seoul"), foreign));
+        crawl();
+
+        assertThat(jobPostingRepository.count()).isEqualTo(before);
+        assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
     }
 }

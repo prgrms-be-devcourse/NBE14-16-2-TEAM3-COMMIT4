@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -228,5 +229,90 @@ class GreenhouseCollectorTest {
         crawl();
 
         assertThat(site.requested).containsExactly("https://boards-api.greenhouse.io/robots.txt");
+    }
+
+    @Test
+    @DisplayName("근무지를 알 수 없는 공고가 있으면 해외로 보지 않고 마감을 미룬다")
+    void keepsOpenWhenLocationIsMissing() {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+
+        Map<String, Object> changed = job(1, "Seoul");
+        changed.put("title", "바뀐 직무");
+        Map<String, Object> unknown = job(2, "Seoul");
+        unknown.put("location", Map.of());
+        jobs(changed, unknown);
+        crawl();
+
+        assertThat(at(1).getTitle()).isEqualTo("바뀐 직무");
+        assertThat(at(2).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("같은 공고가 두 번 와서 총 개수가 맞아 보여도 마감하지 않는다")
+    void keepsOpenWhenPostingIsRepeated() {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+
+        jobs(job(1, "Seoul"), job(1, "Seoul"));
+        crawl();
+
+        assertThat(at(2).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @ParameterizedTest
+    @DisplayName("이 회사의 주소가 아닌 링크는 저장하지 않고, 그 회차는 마감하지 않는다")
+    @ValueSource(
+            strings = {
+                "https://evil.example?gh_jid=9",
+                "https://careers.madeup.example.evil.example?gh_jid=9",
+                "https://careers.madeup.example/other?gh_jid=9",
+                "http://careers.madeup.example?gh_jid=9"
+            })
+    void rejectsForeignLink(String link) {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+        long before = jobPostingRepository.count();
+
+        Map<String, Object> foreign = job(9, "Seoul");
+        foreign.put("absolute_url", link);
+        jobs(job(1, "Seoul"), foreign);
+        crawl();
+
+        assertThat(jobPostingRepository.count()).isEqualTo(before);
+        assertThat(at(2).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("광역시·도 이름만 적힌 근무지도 한국으로 본다")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "광주광역시|전남광주",
+                "Gwangju|전남광주",
+                "Gangwon-do|강원",
+                "충청북도|충북",
+                "Chungcheongnam-do|충남",
+                "전북특별자치도|전북",
+                "North Gyeongsang|경북",
+                "경남|경남",
+                "Pyongyang, North Korea; Seoul|서울"
+            })
+    void provinces(String location, String region) {
+        jobs(job(1, location));
+
+        crawl();
+
+        assertThat(at(1).getRegion().getName()).isEqualTo(region);
+    }
+
+    @Test
+    @DisplayName("북한 근무지는 한국으로 보지 않는다")
+    void skipsNorthKorea() {
+        jobs(job(1, "Pyongyang, North Korea"), job(2, "Seoul"));
+
+        crawl();
+
+        assertThat(collected()).containsOnlyKeys("2");
     }
 }

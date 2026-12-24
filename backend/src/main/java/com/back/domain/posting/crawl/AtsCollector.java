@@ -6,7 +6,9 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -83,6 +85,8 @@ abstract class AtsCollector implements PostingCollector {
      * @param complete 목록을 빠짐없이 받았는지. 아니면 실패 하나를 남겨 사라진 공고를 판단하지 않게 한다
      */
     List<PostingTask> tasks(List<Job> jobs, boolean complete) {
+        // 근무지를 알 수 없는 공고는 해외인지 가릴 수 없다. 그대로 거르면 있던 공고가 사라진 것으로 보인다.
+        complete &= jobs.stream().allMatch(Job::locationKnown);
         List<PostingTask> tasks = new ArrayList<>(jobs.stream()
                 .filter(job -> job.korean() || KoreanLocations.isKorean(job.locations()))
                 .<PostingTask>map(job -> () -> posting(job))
@@ -96,6 +100,9 @@ abstract class AtsCollector implements PostingCollector {
     }
 
     private CollectedPosting posting(Job job) {
+        if (!isOwnLink(job.url())) {
+            throw new IllegalStateException("이 회사의 주소가 아님");
+        }
         return new CollectedPosting(
                 companyName,
                 job.title(),
@@ -106,13 +113,28 @@ abstract class AtsCollector implements PostingCollector {
                 null);
     }
 
+    /** 원문 링크가 이 회사의 앞부분 아래인지. 틀은 https 만 보므로 남의 주소는 여기서 거른다. */
+    private boolean isOwnLink(String url) {
+        return PostingSaver.normalize(url)
+                .filter(link -> link.toLowerCase(Locale.ROOT).startsWith(linkPrefix.toLowerCase(Locale.ROOT)))
+                // '..' 로 앞부분을 벗어나는 주소(%2e 로 적은 것도)
+                .filter(link ->
+                        Arrays.stream(URI.create(link).getPath().split("/")).noneMatch(part -> part.equals("..")))
+                .isPresent();
+    }
+
     /**
      * 응답 항목 가운데 쓰는 값만.
      *
      * @param korean 시스템의 나라 칸이 한국인지
+     * @param foreign 시스템의 나라 칸에 다른 나라가 적혀 있는지
      * @param deadlineText 마감 시각. 없으면 빈 글자
      */
-    record Job(String title, String url, boolean korean, List<String> locations, String deadlineText) {
+    record Job(String title, String url, boolean korean, boolean foreign, List<String> locations, String deadlineText) {
+
+        boolean locationKnown() {
+            return korean || foreign || locations.stream().anyMatch(location -> !location.isEmpty());
+        }
 
         LocalDate deadline() {
             return deadlineText.isEmpty()

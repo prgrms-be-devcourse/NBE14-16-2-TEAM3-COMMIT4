@@ -34,6 +34,8 @@ class LeverCollector extends AtsCollector {
         boolean complete = false;
         // 번호가 없으면 서로 다른 공고를 가릴 수도, 겹친 것을 볼 수도 없다.
         boolean unnumbered = false;
+        // 겹쳐 받은 한 건 말고 같은 번호가 또 오면 그만큼 못 받은 것이 있다.
+        boolean repeated = false;
         String lastId = null;
         int skip = 0;
         for (int page = 0; page < MAX_PAGES; page++) {
@@ -44,13 +46,14 @@ class LeverCollector extends AtsCollector {
             }
             boolean shifted =
                     lastId != null && !lastId.equals(text(items.path(0).path("id")));
-            for (JsonNode item : items) {
-                lastId = text(item.path("id"));
+            // 두 번째 쪽부터 첫 항목은 앞 쪽에서 이미 받은 것이다.
+            for (int i = page > 0 && !shifted ? 1 : 0; i < items.size(); i++) {
+                lastId = text(items.get(i).path("id"));
                 unnumbered |= lastId.isEmpty();
-                jobs.put(lastId.isEmpty() ? "?" + jobs.size() : lastId, job(item));
+                repeated |= jobs.put(lastId.isEmpty() ? "?" + jobs.size() : lastId, job(items.get(i))) != null;
             }
             if (shifted || items.size() < PAGE_SIZE) {
-                complete = !shifted && !unnumbered;
+                complete = !shifted && !unnumbered && !repeated;
                 break;
             }
             skip += PAGE_SIZE - 1;
@@ -64,10 +67,13 @@ class LeverCollector extends AtsCollector {
         locations.add(text(categories.path("location")));
         categories.path("allLocations").forEach(location -> locations.add(text(location)));
         // 나라 칸은 비어 있는 공고도 있어서 근무지 글자도 함께 본다.
+        String country = text(item.path("country"));
+        boolean korean = country.equalsIgnoreCase("KR");
         return new Job(
                 text(item.path("text")),
                 text(item.path("hostedUrl")),
-                text(item.path("country")).equalsIgnoreCase("KR"),
+                korean,
+                !korean && !country.isEmpty(),
                 locations,
                 "");
     }
