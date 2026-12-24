@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -12,7 +13,9 @@ import static org.mockito.Mockito.when;
 import com.back.support.IntegrationTest;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -29,6 +32,8 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.support.CronExpression;
 
 /** 실행기와 마감 처리는 가짜를 쓰고, 예약 시각 이름표는 실제 Redis 로 확인한다. */
 @IntegrationTest
@@ -93,6 +98,23 @@ class CrawlSchedulerTest {
         assertThat(crawlThread.get()).isNotSameAs(Thread.currentThread());
         verify(runner, times(1)).run("all");
         verify(closer, times(1)).closeExpired();
+    }
+
+    @Test
+    @DisplayName("예약은 한국 시간 새벽 4시에 하루 한 번이고, 수집을 시작한다")
+    void scheduledAtFourInKorea() throws Exception {
+        Scheduled scheduled =
+                CrawlScheduler.class.getDeclaredMethod("runOnSchedule").getAnnotation(Scheduled.class);
+        CronExpression cron = CronExpression.parse(scheduled.cron());
+        ZonedDateTime first = cron.next(ZonedDateTime.of(2027, 4, 1, 0, 0, 0, 0, ZoneId.of(scheduled.zone())));
+
+        assertThat(scheduled.zone()).isEqualTo("Asia/Seoul");
+        assertThat(first.toLocalDateTime()).isEqualTo(LocalDateTime.of(2027, 4, 1, 4, 0));
+        assertThat(cron.next(first).toLocalDateTime()).isEqualTo(LocalDateTime.of(2027, 4, 2, 4, 0));
+
+        scheduler().runOnSchedule();
+
+        verify(runner, timeout(10_000)).run("all");
     }
 
     @Test

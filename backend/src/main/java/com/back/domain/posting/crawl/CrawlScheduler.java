@@ -12,6 +12,7 @@ import java.util.concurrent.Future;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
@@ -47,6 +48,12 @@ public class CrawlScheduler {
         String slot = LocalDateTime.now(clock).format(SLOT);
         current = executor.submit(() -> runOnce(slot));
         return current;
+    }
+
+    // test 프로필에서는 예약을 켜지 않는다(SchedulingConfig).
+    @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Seoul")
+    void runOnSchedule() {
+        start();
     }
 
     @PreDestroy
