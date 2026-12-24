@@ -16,7 +16,11 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.JobPostingSkill;
 import com.back.domain.posting.entity.PostingStatus;
 import com.querydsl.core.BooleanBuilder;
+import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.CaseBuilder;
+import com.querydsl.core.types.dsl.DateExpression;
+import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.LocalDate;
@@ -40,9 +44,43 @@ public class PostingQueryRepository {
                 .leftJoin(jobPosting.region, region)
                 .fetchJoin()
                 .where(filters(userId, search, today), after(cursor))
-                .orderBy(jobPosting.deadline.asc().nullsLast(), jobPosting.id.asc())
+                .orderBy(search.hideClosed() ? openOrder() : openFirstOrder(today))
                 .limit(limit)
                 .fetch();
+    }
+
+    private static OrderSpecifier<?>[] openOrder() {
+        return new OrderSpecifier<?>[] {jobPosting.deadline.asc().nullsLast(), jobPosting.id.asc()};
+    }
+
+    /** 접수 중은 마감 빠른 순, 그 뒤에 마감된 것은 최근에 마감된 순. */
+    private static OrderSpecifier<?>[] openFirstOrder(LocalDate today) {
+        BooleanExpression open = stillOpen(today);
+        return new OrderSpecifier<?>[] {
+            new CaseBuilder().when(open).then(0).otherwise(1).asc(),
+            new CaseBuilder()
+                    .when(open)
+                    .then(jobPosting.deadline)
+                    .otherwise(Expressions.nullExpression())
+                    .asc()
+                    .nullsLast(),
+            // MySQL 은 DESC 에서 NULL 이 뒤다.
+            closedOn(today).desc(),
+            jobPosting.id.asc()
+        };
+    }
+
+    /** 마감된 공고의 마감된 날. 지난 마감일과 원문이 내려간 날 가운데 이른 것이고, 둘 다 없으면 NULL 이다. */
+    private static DateExpression<LocalDate> closedOn(LocalDate today) {
+        DateExpression<LocalDate> removedOn =
+                Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);
+        return new CaseBuilder()
+                .when(jobPosting
+                        .deadline
+                        .lt(today)
+                        .and(jobPosting.sourceRemovedAt.isNull().or(removedOn.goe(jobPosting.deadline))))
+                .then(jobPosting.deadline)
+                .otherwise(removedOn);
     }
 
     public long count(Long userId, PostingSearchRequest search, LocalDate today) {

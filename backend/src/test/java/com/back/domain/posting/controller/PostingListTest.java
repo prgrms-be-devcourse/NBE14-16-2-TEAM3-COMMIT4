@@ -216,7 +216,16 @@ class PostingListTest {
         jdbc.update("update job_postings set status = 'CLOSED' where id = ?", closed.getId());
 
         assertListed(filtered("size", "50"), dueToday, open);
-        assertListed(filtered("hideClosed", "false"), past, dueToday, closed, open);
+        // 접수 중이 앞이다. 마감된 것 가운데 닫힌 날을 모르는 것은 뒤다.
+        assertListed(filtered("hideClosed", "false"), dueToday, open, past, closed);
+    }
+
+    @Test
+    @DisplayName("hideClosed=false 면 접수 중이 마감 빠른 순으로 앞, 마감된 것이 최근에 마감된 순으로 뒤다")
+    void closedLast() throws Exception {
+        List<JobPosting> expected = mixedPostings();
+
+        assertListed(filtered("hideClosed", "false"), expected.toArray(JobPosting[]::new));
     }
 
     @Test
@@ -438,6 +447,48 @@ class PostingListTest {
                             .andExpect(jsonPath("$.data.totalCount").value(1)),
                     crawled);
         }
+    }
+
+    /** 접수 중 5개, 마감된 9개. 돌려주는 순서가 hideClosed=false 의 순서다. */
+    private List<JobPosting> mixedPostings() {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        // 만드는 순서(id)는 기대하는 순서와 다르게 섞는다.
+        JobPosting unknown1 = crawled(null);
+        JobPosting open1 = crawled(null);
+        JobPosting expired10 = crawled(today.minusDays(10));
+        JobPosting later = crawled(today.plusDays(5));
+        JobPosting removedNoDeadline = crawled(null);
+        JobPosting expired1 = crawled(today.minusDays(1));
+        JobPosting today1 = crawled(today);
+        JobPosting removedEarly = crawled(today.plusDays(30));
+        JobPosting removedAfterDeadline = crawled(today.minusDays(20));
+        JobPosting today2 = crawled(today);
+        JobPosting removedBeforeDeadline = crawled(today.minusDays(2));
+        JobPosting expired1Again = crawled(today.minusDays(1));
+        JobPosting open2 = crawled(null);
+        JobPosting unknown2 = crawled(today.plusDays(3));
+
+        // expired1, expired1Again 은 마감일이 지났지만 아직 OPEN 이다.
+        close(expired10, null);
+        close(removedNoDeadline, today.minusDays(3));
+        close(removedEarly, today.minusDays(5));
+        close(removedAfterDeadline, today);
+        close(removedBeforeDeadline, today.minusDays(7));
+        close(unknown1, null);
+        close(unknown2, null);
+        em.clear();
+
+        return List.of(
+                today1, today2, later, open1, open2, expired1, expired1Again, removedNoDeadline, removedEarly,
+                removedBeforeDeadline, expired10, removedAfterDeadline, unknown1, unknown2);
+    }
+
+    private void close(JobPosting posting, LocalDate removedOn) {
+        em.flush();
+        jdbc.update(
+                "update job_postings set status = 'CLOSED', source_removed_at = ? where id = ?",
+                removedOn == null ? null : removedOn.atTime(4, 0),
+                posting.getId());
     }
 
     private static RequestPostProcessor login(Long userId) {
