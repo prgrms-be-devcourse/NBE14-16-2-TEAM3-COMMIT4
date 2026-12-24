@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -31,6 +32,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -53,6 +55,9 @@ class CareerProfileControllerTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     private final String suffix = UUID.randomUUID().toString();
     private final List<Long> skillIds = new ArrayList<>();
@@ -408,6 +413,37 @@ class CareerProfileControllerTest {
         }
 
         assertThat(statuses).hasSize(count * 30).containsOnly(200);
+    }
+
+    @Test
+    @DisplayName("로그인 응답의 careerProfileFilled 는 관심 직무, 연차, 스킬이 모두 있을 때만 true 다")
+    void careerProfileFilled() throws Exception {
+        String email = "filled-" + suffix + "@example.com";
+        jdbc.update(
+                "update users set email = ?, password_hash = ? where id = ?",
+                email,
+                passwordEncoder.encode("Passw0rd!"),
+                userId);
+        String skill = "[{\"id\": %d}]".formatted(java);
+
+        assertFilledOnLogin(email, false);
+        save(userId, request("[]", "2", skill, "[]")).andExpect(status().isOk());
+        assertFilledOnLogin(email, false);
+        save(userId, request("[\"BACKEND\"]", "null", skill, "[]")).andExpect(status().isOk());
+        assertFilledOnLogin(email, false);
+        save(userId, request("[\"BACKEND\"]", "2", "[]", "[]")).andExpect(status().isOk());
+        assertFilledOnLogin(email, false);
+        // 신입(0년)도 연차를 적은 것이다.
+        save(userId, request("[\"BACKEND\"]", "0", skill, "[]")).andExpect(status().isOk());
+        assertFilledOnLogin(email, true);
+    }
+
+    private void assertFilledOnLogin(String email, boolean expected) throws Exception {
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"%s\", \"password\": \"Passw0rd!\"}".formatted(email)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.careerProfileFilled").value(expected));
     }
 
     private ResultActions load(Long id) throws Exception {

@@ -9,6 +9,7 @@ import com.back.domain.auth.service.AuthService;
 import com.back.domain.auth.service.AuthService.IssuedTokens;
 import com.back.domain.auth.service.AuthService.LoginResult;
 import com.back.domain.auth.service.SignupService;
+import com.back.domain.career.service.CareerProfileService;
 import com.back.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ public class AuthController {
     private final AuthService authService;
     private final SignupService signupService;
     private final RefreshTokenCookie refreshTokenCookie;
+    private final CareerProfileService careerProfileService;
 
     /** 1-1. 공개. 가입 이메일로 6자리 코드를 보낸다. */
     @PostMapping("/email-codes")
@@ -55,8 +57,9 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
         LoginResult result = authService.login(request.email(), request.password());
-        // TODO: 커리어 프로필(C 담당)이 생기면 넣었는지 확인한다. 그때까지는 늘 false 라 프론트가 시작하기를 띄운다.
-        LoginResponse body = LoginResponse.of(result.tokens().accessToken(), result.user(), false);
+        boolean careerProfileFilled =
+                careerProfileService.isFilled(result.user().getId());
+        LoginResponse body = LoginResponse.of(result.tokens().accessToken(), result.user(), careerProfileFilled);
         return ResponseEntity.ok()
                 .header(
                         HttpHeaders.SET_COOKIE,
