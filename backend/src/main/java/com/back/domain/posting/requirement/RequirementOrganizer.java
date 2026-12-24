@@ -133,8 +133,8 @@ public class RequirementOrganizer {
         if (!aiClient.isConnected() || !properties.allows(target.sourceUrl()) || failedTooOften(target)) {
             return Outcome.SKIPPED;
         }
-        // 주인 없는 호출은 사용자 상한에 걸리지 않아 서버 전체로 막는다. 넘은 공고는 그대로 두어 다음 날 정리한다.
-        if (target.ownerUserId() == null && collectedCallsToday() >= properties.collectedDailyCap()) {
+        // 상한이 찼으면 원문을 열지 않는다. 상한을 지키는 확인은 부르기 직전에 다시 한다.
+        if (target.ownerUserId() == null && collectedCapReached()) {
             return Outcome.SKIPPED;
         }
         // 저장된 본문이 없는 수집 공고는 원문을 다시 읽는다. 읽은 글은 이 메서드 밖에 남기지 않는다.
@@ -158,9 +158,26 @@ public class RequirementOrganizer {
         return failures != null && Integer.parseInt(failures) >= MAX_FAILURES;
     }
 
-    private long collectedCallsToday() {
+    // 주인 없는 호출은 사용자 상한에 걸리지 않아 서버 전체로 막는다. 넘은 공고는 그대로 두어 다음 날 정리한다.
+    private boolean collectedCapReached() {
         return aiCallLogRepository.countByUserIdIsNullAndCallTypeAndStartedAtGreaterThanEqual(
-                AiCallType.REQUIREMENT, LocalDate.now(clock).atStartOfDay());
+                        AiCallType.REQUIREMENT, LocalDate.now(clock).atStartOfDay())
+                >= properties.collectedDailyCap();
+    }
+
+    /** 부르기 전 기록을 남기는 트랜잭션 안에서 부른다. 잠금을 잡고 세어야 여러 서버가 함께 마지막 자리를 쓰지 않는다. */
+    private void takeCollectedSlot(Target target) {
+        if (target.ownerUserId() != null) {
+            return;
+        }
+        aiCallLogRepository.lockServerWideCount();
+        if (collectedCapReached()) {
+            throw new CapReached();
+        }
+    }
+
+    private static final class CapReached extends RuntimeException {
+        private static final long serialVersionUID = 1L;
     }
 
     private Target target(long postingId) {
@@ -194,12 +211,14 @@ public class RequirementOrganizer {
                 RequirementAnswer.class,
                 answer -> answer.isRewrittenFrom(content));
         try {
-            aiCallService.call(request, answer -> {
+            aiCallService.call(request, () -> takeCollectedSlot(target), answer -> {
                 save(target, answer);
                 return AiSaved.notCounted(null);
             });
             redis.delete(target.failuresKey());
             return Outcome.DONE;
+        } catch (CapReached e) {
+            return Outcome.SKIPPED;
         } catch (AiCallException e) {
             boolean busy = e.getFailure() == AiFailure.RATE_LIMITED;
             boolean current = transaction.execute(status -> markFailed(target));

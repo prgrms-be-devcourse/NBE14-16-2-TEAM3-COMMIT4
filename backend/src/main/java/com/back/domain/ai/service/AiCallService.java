@@ -63,11 +63,19 @@ public class AiCallService {
      * @throws AiCallException 불렀지만 실패했을 때. 실패 기록이 남고 횟수는 쓰지 않는다
      */
     public <T, R> R call(AiCallRequest<T> request, Function<? super T, AiSaved<R>> save) {
+        return call(request, () -> {}, save);
+    }
+
+    /**
+     * {@link #call(AiCallRequest, Function)} 과 같지만, 부르기 전 기록을 남기는 트랜잭션의 맨 처음에 {@code beforeStart} 를 실행한다.
+     * 확인과 기록이 한 번에 되어야 하는 상한에 쓴다. 여기서 예외를 던지면 부르지 않고 기록도 없다.
+     */
+    public <T, R> R call(AiCallRequest<T> request, Runnable beforeStart, Function<? super T, AiSaved<R>> save) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("AI 는 트랜잭션 밖에서 불러야 합니다.");
         }
         LocalDateTime startedAt = LocalDateTime.now(clock);
-        long logId = recordStart(request, startedAt);
+        long logId = recordStart(request, startedAt, beforeStart);
         try {
             AiReply reply = ask(request);
             T answer = parse(reply, request);
@@ -84,8 +92,9 @@ public class AiCallService {
     }
 
     /** 횟수를 확인하고 부르기 전 기록을 남긴다. 사용자 행 잠금은 이 짧은 트랜잭션에서만 잡는다. 남기지 못하면 부르지 않는다. */
-    private long recordStart(AiCallRequest<?> request, LocalDateTime startedAt) {
+    private long recordStart(AiCallRequest<?> request, LocalDateTime startedAt, Runnable beforeStart) {
         return transaction.execute(status -> {
+            beforeStart.run();
             aiUsageService.checkAvailableWithLock(request.callType(), request.userId());
             return aiCallLogRepository
                     .save(AiCallLog.started(call(request, null, startedAt, startedAt)))

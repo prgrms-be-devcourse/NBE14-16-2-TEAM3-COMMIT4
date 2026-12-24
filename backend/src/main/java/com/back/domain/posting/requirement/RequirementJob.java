@@ -4,6 +4,7 @@ import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -11,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -23,10 +25,17 @@ public class RequirementJob {
 
     // 한 회차에 해 보는 공고 수. 건너뛴 공고는 세지 않는다.
     private static final int BATCH = 20;
-    // 서버가 여러 대면 이름표를 먼저 쓴 서버만 돈다. 그래서 같은 공고를 두 번 부르지 않고 하루 상한도 함께 넘지 않는다.
+    // 서버가 여러 대면 이름표를 먼저 쓴 서버만 돌아 같은 공고를 두 번 부르는 낭비를 줄인다. 하루 상한은 DB 가 지킨다.
     private static final String ROUND = "requirement:round";
     // 공고 하나를 다루는 시간보다 길다. 공고마다 늘리고, 서버가 죽으면 이만큼 뒤에 다른 서버가 돈다.
     private static final Duration ROUND_TTL = Duration.ofMinutes(10);
+    // 확인과 연장·해제 사이에 이름표가 넘어가지 않게 Redis 안에서 한 번에 한다.
+    private static final RedisScript<Long> EXTEND = RedisScript.of(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) end"
+                    + " return 0",
+            Long.class);
+    private static final RedisScript<Long> RELEASE = RedisScript.of(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0", Long.class);
 
     private final JobPostingRepository jobPostingRepository;
     private final RequirementOrganizer organizer;
@@ -64,21 +73,22 @@ public class RequirementJob {
             return;
         }
         try {
-            organizeTargets();
+            organizeTargets(mine);
         } finally {
-            if (mine.equals(redis.opsForValue().get(ROUND))) {
-                redis.delete(ROUND);
-            }
+            redis.execute(RELEASE, List.of(ROUND), mine);
         }
     }
 
-    private void organizeTargets() {
+    private void organizeTargets(String mine) {
         int attempted = 0;
         for (Long postingId : jobPostingRepository.findRequirementTargetIds()) {
             if (attempted >= BATCH || Thread.currentThread().isInterrupted()) {
                 return;
             }
-            redis.expire(ROUND, ROUND_TTL);
+            // 이름표를 잃었으면 다른 서버가 돌고 있을 수 있어 그만둔다.
+            if (redis.execute(EXTEND, List.of(ROUND), mine, String.valueOf(ROUND_TTL.toMillis())) != 1) {
+                return;
+            }
             Outcome outcome;
             try {
                 outcome = organizer.organize(postingId);

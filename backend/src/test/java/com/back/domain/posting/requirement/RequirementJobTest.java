@@ -17,8 +17,16 @@ import com.back.support.RequirementFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -55,6 +63,7 @@ class RequirementJobTest {
 
     @AfterEach
     void cleanUp() {
+        redis.delete("requirement:round");
         if (fixture != null) {
             fixture.cleanUp();
         }
@@ -124,6 +133,85 @@ class RequirementJobTest {
         when(next.organize(anyLong())).thenReturn(Outcome.SKIPPED);
         new RequirementJob(repository, next, redis).runRound();
         verify(next, times(2)).organize(anyLong());
+    }
+
+    private int collectedToday() {
+        return jdbcTemplate.queryForObject(
+                "select count(*) from ai_call_logs where user_id is null and call_type = 'REQUIREMENT'"
+                        + " and started_at >= current_date",
+                Integer.class);
+    }
+
+    @Test
+    @DisplayName("원문을 읽는 사이 회차 잠금이 다른 서버로 넘어가도 하루 상한을 넘겨 부르지 않는다")
+    void capHoldsWhenTheRoundLockIsLost() {
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        Long first = posting("PENDING");
+        Long second = posting("PENDING");
+        JobPostingRepository repository = mock(JobPostingRepository.class);
+        when(repository.findRequirementTargetIds()).thenReturn(List.of(first, second));
+        ScriptedAiClient aiClient = new ScriptedAiClient();
+        aiClient.reply("{\"requirements\": []}").reply("{\"requirements\": []}");
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        RequirementOrganizer organizer = organizers.organizer(aiClient, false, collectedToday() + 1, reader);
+        AtomicBoolean taken = new AtomicBoolean();
+        when(reader.read(anyLong(), anyString(), anyString())).thenAnswer(call -> {
+            if (taken.compareAndSet(false, true)) {
+                redis.delete("requirement:round");
+                new RequirementJob(repository, organizer, redis).runRound();
+            }
+            return Optional.of("지어낸 원문");
+        });
+
+        new RequirementJob(repository, organizer, redis).runRound();
+
+        assertThat(aiClient.prompts()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("원문을 함께 읽은 두 서버가 마지막 한 자리에 같이 들어와도 한 번만 부른다")
+    void lastSlotIsTakenOnce() throws Exception {
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        for (int round = 0; round < 5; round++) {
+            List<Long> ids = List.of(posting("PENDING"), posting("PENDING"));
+            ScriptedAiClient aiClient = new ScriptedAiClient();
+            aiClient.reply("{\"requirements\": []}").reply("{\"requirements\": []}");
+            CyclicBarrier bothRead = new CyclicBarrier(2);
+            PostingBodyReader reader = mock(PostingBodyReader.class);
+            when(reader.read(anyLong(), anyString(), anyString())).thenAnswer(call -> {
+                bothRead.await(5, TimeUnit.SECONDS);
+                return Optional.of("지어낸 원문");
+            });
+            RequirementOrganizer organizer = organizers.organizer(aiClient, false, collectedToday() + 1, reader);
+
+            try (ExecutorService servers = Executors.newFixedThreadPool(2)) {
+                List<Future<Outcome>> outcomes = servers.invokeAll(ids.stream()
+                        .<Callable<Outcome>>map(id -> () -> organizer.organize(id))
+                        .toList());
+
+                assertThat(List.of(outcomes.get(0).get(), outcomes.get(1).get()))
+                        .containsExactlyInAnyOrder(Outcome.DONE, Outcome.SKIPPED);
+            }
+            assertThat(aiClient.prompts()).hasSize(1);
+        }
+    }
+
+    @Test
+    @DisplayName("회차 잠금을 잃은 서버는 멈추고, 남의 잠금을 늘리거나 풀지 않는다")
+    void leavesAnotherServersLock() {
+        JobPostingRepository repository = mock(JobPostingRepository.class);
+        when(repository.findRequirementTargetIds()).thenReturn(List.of(1L, 2L));
+        RequirementOrganizer organizer = mock(RequirementOrganizer.class);
+        when(organizer.organize(1L)).thenAnswer(call -> {
+            redis.opsForValue().set("requirement:round", "other-server", Duration.ofSeconds(30));
+            return Outcome.DONE;
+        });
+
+        new RequirementJob(repository, organizer, redis).runRound();
+
+        verify(organizer, times(1)).organize(anyLong());
+        assertThat(redis.opsForValue().get("requirement:round")).isEqualTo("other-server");
+        assertThat(redis.getExpire("requirement:round")).isLessThanOrEqualTo(30);
     }
 
     @Test
