@@ -105,29 +105,94 @@ class PostingListTest {
         JobPosting soon3 = crawled(today.plusDays(1));
         JobPosting open3 = crawled(null);
 
+        assertThat(readAll(2, true, 7))
+                .containsExactlyElementsOf(idsOf(List.of(soon1, soon2, soon3, later, open1, open2, open3)));
+    }
+
+    @Test
+    @DisplayName("hideClosed=false 는 접수 중과 마감을 넘나들며 겹치거나 빠짐 없이 이어 받는다")
+    void pagesWithClosed() throws Exception {
+        List<JobPosting> expected = mixedPostings();
+
+        // 1개씩이면 모든 자리에서, 5개씩이면 접수 중의 마지막에서 한 쪽이 끝난다.
+        for (int size : List.of(1, 2, 5)) {
+            assertThat(readAll(size, false, expected.size())).containsExactlyElementsOf(idsOf(expected));
+        }
+    }
+
+    @Test
+    @DisplayName("배포 전의 커서는 200 이고 남은 공고를 빠뜨리지 않는다")
+    void oldCursorWithClosed() throws Exception {
+        List<JobPosting> all = mixedPostings();
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+
+        // 예전 순서에서 지난 마감일 공고까지 받은 화면: 접수 중 전체부터 다시 받는다.
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("hideClosed", "false")
+                        .param("cursor", today.minusDays(10) + "_0")),
+                all.toArray(JobPosting[]::new));
+        // 예전 순서에서 상시 채용까지 받은 화면: 남은 상시 채용과 마감된 공고를 받는다.
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("hideClosed", "false")
+                        .param("cursor", "_" + all.get(3).getId())),
+                all.subList(4, all.size()).toArray(JobPosting[]::new));
+    }
+
+    @Test
+    @DisplayName("SAVED 도 접수 중이 앞이고 마감된 것과 이어 받는다")
+    void savedWithClosed() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-saved-closed@example.com");
+        JobPosting past = crawled(LocalDate.now(ZoneId.systemDefault()).minusDays(1));
+        JobPosting open = crawled(null);
+        persist(new Application(userId, past));
+        persist(new Application(userId, open));
+
+        String body = mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("view", "SAVED")
+                        .param("hideClosed", "false")
+                        .param("size", "1")
+                        .with(login(userId)))
+                .andExpect(jsonPath("$.data.items[*].id", contains(open.getId().intValue())))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("view", "SAVED")
+                        .param("hideClosed", "false")
+                        .param("cursor", JsonPath.<String>read(body, "$.data.nextCursor"))
+                        .with(login(userId))),
+                past);
+    }
+
+    /** nextCursor 를 따라 끝까지 읽은 id. */
+    private List<Integer> readAll(int size, boolean hideClosed, int total) throws Exception {
         List<Integer> ids = new ArrayList<>();
         String cursor = null;
         do {
-            MockHttpServletRequestBuilder request =
-                    get(URL).param("query", COMPANY).param("size", "2");
+            MockHttpServletRequestBuilder request = get(URL).param("query", COMPANY)
+                    .param("size", String.valueOf(size))
+                    .param("hideClosed", String.valueOf(hideClosed));
             if (cursor != null) {
                 request.param("cursor", cursor);
             }
             String body = mockMvc.perform(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.totalCount").value(7))
+                    .andExpect(jsonPath("$.data.totalCount").value(total))
                     .andReturn()
                     .getResponse()
                     .getContentAsString();
             ids.addAll(JsonPath.<List<Integer>>read(body, "$.data.items[*].id"));
             cursor = JsonPath.read(body, "$.data.nextCursor");
             assertThat(JsonPath.<Boolean>read(body, "$.data.hasNext")).isEqualTo(cursor != null);
-        } while (cursor != null && ids.size() <= 7);
+        } while (cursor != null && ids.size() <= total);
+        return ids;
+    }
 
-        assertThat(ids)
-                .containsExactlyElementsOf(Stream.of(soon1, soon2, soon3, later, open1, open2, open3)
-                        .map(posting -> posting.getId().intValue())
-                        .toList());
+    private static List<Integer> idsOf(List<JobPosting> postings) {
+        return postings.stream().map(posting -> posting.getId().intValue()).toList();
     }
 
     @Test
@@ -141,7 +206,12 @@ class PostingListTest {
                 "+999999999-12-31_1",
                 "-999999999-01-01_1",
                 "+10000-01-01_1",
-                "0999-12-31_1")) {
+                "0999-12-31_1",
+                "c",
+                "c2026-13-01_1",
+                "c2026-12-01_x",
+                "c+10000-01-01_1",
+                "c0999-12-31_1")) {
             mockMvc.perform(get(URL).param("cursor", cursor))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
@@ -479,8 +549,20 @@ class PostingListTest {
         em.clear();
 
         return List.of(
-                today1, today2, later, open1, open2, expired1, expired1Again, removedNoDeadline, removedEarly,
-                removedBeforeDeadline, expired10, removedAfterDeadline, unknown1, unknown2);
+                today1,
+                today2,
+                later,
+                open1,
+                open2,
+                expired1,
+                expired1Again,
+                removedNoDeadline,
+                removedEarly,
+                removedBeforeDeadline,
+                expired10,
+                removedAfterDeadline,
+                unknown1,
+                unknown2);
     }
 
     private void close(JobPosting posting, LocalDate removedOn) {

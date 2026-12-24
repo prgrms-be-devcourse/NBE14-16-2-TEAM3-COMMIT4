@@ -43,7 +43,7 @@ public class PostingQueryRepository {
                 .fetchJoin()
                 .leftJoin(jobPosting.region, region)
                 .fetchJoin()
-                .where(filters(userId, search, today), after(cursor))
+                .where(filters(userId, search, today), after(search.hideClosed(), today, cursor))
                 .orderBy(search.hideClosed() ? openOrder() : openFirstOrder(today))
                 .limit(limit)
                 .fetch();
@@ -166,20 +166,43 @@ public class PostingQueryRepository {
                 .exists();
     }
 
-    /** 마감 빠른 순, 상시 채용은 뒤, 같으면 id 순에서 커서 다음에 오는 것. */
-    private static BooleanExpression after(PostingCursor cursor) {
+    /** 정렬 순서에서 커서 다음에 오는 것. */
+    private static BooleanExpression after(boolean hideClosed, LocalDate today, PostingCursor cursor) {
         if (cursor == null) {
             return null;
         }
+        if (cursor.closed()) {
+            return stillOpen(today).not().and(afterClosed(today, cursor));
+        }
+        if (hideClosed) {
+            return afterOpen(cursor);
+        }
+        return stillOpen(today).and(afterOpen(cursor)).or(stillOpen(today).not());
+    }
+
+    /** 마감 빠른 순, 상시 채용은 뒤, 같으면 id 순. */
+    private static BooleanExpression afterOpen(PostingCursor cursor) {
         BooleanExpression laterId = jobPosting.id.gt(cursor.id());
-        if (cursor.deadline() == null) {
+        if (cursor.date() == null) {
             return jobPosting.deadline.isNull().and(laterId);
         }
         return jobPosting
                 .deadline
-                .gt(cursor.deadline())
-                .or(jobPosting.deadline.eq(cursor.deadline()).and(laterId))
+                .gt(cursor.date())
+                .or(jobPosting.deadline.eq(cursor.date()).and(laterId))
                 .or(jobPosting.deadline.isNull());
+    }
+
+    /** 최근에 마감된 순, 마감된 날을 모르면 뒤, 같으면 id 순. */
+    private static BooleanExpression afterClosed(LocalDate today, PostingCursor cursor) {
+        DateExpression<LocalDate> closedOn = closedOn(today);
+        BooleanExpression laterId = jobPosting.id.gt(cursor.id());
+        if (cursor.date() == null) {
+            return closedOn.isNull().and(laterId);
+        }
+        return closedOn.lt(cursor.date())
+                .or(closedOn.eq(cursor.date()).and(laterId))
+                .or(closedOn.isNull());
     }
 
     /** 수집한 공고와 내가 가져온 공고만 보인다. */

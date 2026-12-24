@@ -199,6 +199,21 @@ public class JobPosting {
         return true;
     }
 
+    /** 접수 중인지. 목록 조회의 조건(PostingQueryRepository.stillOpen)과 같아야 한다. */
+    public boolean isOpen(LocalDate today) {
+        return status == PostingStatus.OPEN && (deadline == null || !deadline.isBefore(today));
+    }
+
+    /** 마감된 공고의 마감된 날. 목록 조회의 정렬(PostingQueryRepository.closedOn)과 같아야 한다. */
+    public LocalDate closedOn(LocalDate today) {
+        LocalDate expiredOn = deadline != null && deadline.isBefore(today) ? deadline : null;
+        LocalDate removedOn = sourceRemovedAt == null ? null : sourceRemovedAt.toLocalDate();
+        if (expiredOn != null && (removedOn == null || !removedOn.isBefore(expiredOn))) {
+            return expiredOn;
+        }
+        return removedOn;
+    }
+
     private static final int TITLE_LENGTH = 200;
 
     // 이름보다 긴 말로 바꾸면 제목 칸을 넘을 수 있다. 이모지 같은 두 칸짜리 글자는 중간에서 자르지 않는다.
