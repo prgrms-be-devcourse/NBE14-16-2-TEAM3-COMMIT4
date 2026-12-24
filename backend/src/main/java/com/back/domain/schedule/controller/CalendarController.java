@@ -1,10 +1,12 @@
 package com.back.domain.schedule.controller;
 
+import com.back.domain.schedule.dto.CalendarLayer;
 import com.back.domain.schedule.dto.CalendarResponse;
 import com.back.domain.schedule.service.CalendarService;
 import com.back.global.response.ApiResponse;
 import com.back.global.security.LoginUser;
 import java.time.LocalDate;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,7 +26,8 @@ public class CalendarController {
     public ApiResponse<CalendarResponse> calendar(
             @AuthenticationPrincipal LoginUser loginUser,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ApiResponse.ok(calendarService.getEvents(loginUser.id(), from, to));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "MY,RECOMMENDED") Set<CalendarLayer> layers) {
+        return ApiResponse.ok(calendarService.getEvents(loginUser.id(), from, to, layers));
     }
 }

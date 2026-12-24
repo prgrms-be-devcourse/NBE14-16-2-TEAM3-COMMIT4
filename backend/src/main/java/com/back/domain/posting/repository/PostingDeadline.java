@@ -9,4 +9,5 @@ public record PostingDeadline(
         String title,
         LocalDate date,
         Long applicationId,
-        ApplicationStatus applicationStatus) {}
+        ApplicationStatus applicationStatus,
+        boolean recommended) {}

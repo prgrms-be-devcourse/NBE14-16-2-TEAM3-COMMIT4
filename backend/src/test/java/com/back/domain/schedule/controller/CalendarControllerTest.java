@@ -50,14 +50,14 @@ class CalendarControllerTest {
     }
 
     @Test
-    @DisplayName("내 일정과 담은 공고의 마감을 준다")
+    @DisplayName("MY 는 내 일정과 담은 공고의 마감을 준다")
     void my() throws Exception {
         Long applicationId = savedPosting(userId, "토스", "Server Developer", "2031-05-31");
         addSchedule(applicationId, "토스 면접", "2031-05-23", "14:00", "15:00");
         Long othersApplicationId = savedPosting(fixture.createUser(), "당근", "백엔드", "2031-05-28");
         addSchedule(othersApplicationId, "당근 면접", "2031-05-23", "14:00", "15:00");
 
-        List<Map<String, Object>> events = events("2031-05-01", "2031-05-31");
+        List<Map<String, Object>> events = events("2031-05-01", "2031-05-31", "MY");
 
         assertThat(events).hasSize(2);
         assertThat(events.get(0))
@@ -83,6 +83,88 @@ class CalendarControllerTest {
     }
 
     @Test
+    @DisplayName("RECOMMENDED 는 내게 추천된 공고의 마감만 준다")
+    void recommended() throws Exception {
+        addSchedule(savedPosting(userId, "네이버", "인프라", "2031-05-28"), "네이버 면접", "2031-05-23", null, null);
+        Integer recommendedId = unsavedPosting("당근", "백엔드", "2031-05-28");
+        Integer notRecommendedId = unsavedPosting("토스", "프론트엔드", "2031-05-28");
+        Integer othersId = unsavedPosting("카카오", "데이터", "2031-05-28");
+        addScore(userId, recommendedId, true);
+        addScore(userId, notRecommendedId, false);
+        addScore(fixture.createUser(), othersId, true);
+
+        List<Map<String, Object>> events = events("2031-05-01", "2031-05-31", "RECOMMENDED");
+
+        assertThat(events).hasSize(1);
+        assertThat(events.getFirst())
+                .containsEntry("type", "DEADLINE")
+                .containsEntry("layer", "RECOMMENDED")
+                .containsEntry("date", "2031-05-28")
+                .containsEntry("title", "당근 백엔드")
+                .containsEntry("applicationId", null)
+                .containsEntry("postingId", recommendedId)
+                .containsEntry("applicationStatus", null);
+    }
+
+    @Test
+    @DisplayName("ALL 은 볼 수 있는 모든 공고의 마감을 주고, 다른 사용자가 가져온 공고와 회사 요청으로 내린 공고는 뺀다")
+    void all() throws Exception {
+        Integer crawledId = unsavedPosting("토스", "서버", "2031-05-10");
+        Integer mineId = unsavedPosting("당근", "백엔드", "2031-05-11");
+        jdbc.update("update job_postings set source_type = 'USER', owner_user_id = ? where id = ?", userId, mineId);
+        Integer othersId = unsavedPosting("카카오", "데이터", "2031-05-12");
+        jdbc.update(
+                "update job_postings set source_type = 'USER', owner_user_id = ? where id = ?",
+                fixture.createUser(),
+                othersId);
+        Integer takenDownId = unsavedPosting("네이버", "인프라", "2031-05-13");
+        jdbc.update("update job_postings set source_url = concat('removed:', id) where id = ?", takenDownId);
+
+        List<Map<String, Object>> events = events("2031-05-01", "2031-05-31", "ALL");
+
+        assertThat(events).extracting("postingId").containsExactly(crawledId, mineId);
+        assertThat(events).extracting("layer").containsOnly("ALL");
+    }
+
+    @Test
+    @DisplayName("같은 공고가 켜 둔 여러 층에 걸리면 MY, RECOMMENDED, ALL 순서로 먼저 해당하는 하나만 나온다")
+    void oneLayerPerPosting() throws Exception {
+        Integer savedId = unsavedPosting("토스", "서버", "2031-05-10");
+        Integer recommendedId = unsavedPosting("당근", "백엔드", "2031-05-11");
+        Integer plainId = unsavedPosting("카카오", "데이터", "2031-05-12");
+        save(savedId);
+        addScore(userId, savedId, true);
+        addScore(userId, recommendedId, true);
+
+        List<Map<String, Object>> every = events("2031-05-01", "2031-05-31", "ALL,RECOMMENDED,MY");
+        List<Map<String, Object>> withoutMy = events("2031-05-01", "2031-05-31", "ALL,RECOMMENDED");
+        List<Map<String, Object>> onlyAll = events("2031-05-01", "2031-05-31", "ALL");
+
+        assertThat(every).extracting("postingId").containsExactly(savedId, recommendedId, plainId);
+        assertThat(every).extracting("layer").containsExactly("MY", "RECOMMENDED", "ALL");
+        assertThat(withoutMy).extracting("layer").containsExactly("RECOMMENDED", "RECOMMENDED", "ALL");
+        assertThat(onlyAll).extracting("layer").containsExactly("ALL", "ALL", "ALL");
+        assertThat(onlyAll.getFirst().get("applicationId")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("layers 를 보내지 않으면 MY 와 RECOMMENDED 만 나온다")
+    void defaultLayers() throws Exception {
+        Integer savedId = unsavedPosting("토스", "서버", "2031-05-10");
+        Integer recommendedId = unsavedPosting("당근", "백엔드", "2031-05-11");
+        unsavedPosting("카카오", "데이터", "2031-05-12");
+        save(savedId);
+        addScore(userId, recommendedId, true);
+
+        String response =
+                body(perform(get("/api/v1/calendar").param("from", "2031-05-01").param("to", "2031-05-31"))
+                        .andExpect(status().isOk()));
+
+        assertThat(JsonPath.<List<Integer>>read(response, "$.data.events[*].postingId"))
+                .containsExactly(savedId, recommendedId);
+    }
+
+    @Test
     @DisplayName("날짜 순, 같은 날은 시간 순이고, 시간이 없는 항목은 뒤에 온다")
     void order() throws Exception {
         savedPosting(userId, "가", "같은 날 마감", "2031-05-10");
@@ -93,7 +175,7 @@ class CalendarControllerTest {
         addSchedule(applicationId, "오후", "2031-05-10", "14:00", null);
         addSchedule(applicationId, "오전", "2031-05-10", "09:00", "10:00");
 
-        assertThat(events("2031-05-01", "2031-05-31"))
+        assertThat(events("2031-05-01", "2031-05-31", "MY"))
                 .extracting("title")
                 .containsExactly("나 이른 마감", "오전", "오후", "시간 없음", "가 같은 날 마감", "이튿날", "다 늦은 마감");
     }
@@ -106,7 +188,7 @@ class CalendarControllerTest {
         }
         savedPosting(userId, "회사", "상시 채용", null);
 
-        assertThat(events("2031-05-10", "2031-05-12"))
+        assertThat(events("2031-05-10", "2031-05-12", "MY,ALL"))
                 .extracting("title")
                 .containsExactly("일정 2031-05-10", "회사 마감 2031-05-10", "일정 2031-05-12", "회사 마감 2031-05-12");
     }
@@ -139,13 +221,34 @@ class CalendarControllerTest {
                 applicationId);
     }
 
+    private Integer unsavedPosting(String companyName, String title, String deadline) {
+        return postingIdOf(savedPosting(fixture.createUser(), companyName, title, deadline));
+    }
+
+    private void save(Integer postingId) {
+        jdbc.update(
+                "insert into applications (user_id, posting_id, status) values (?, ?, 'PREPARING')", userId, postingId);
+    }
+
+    private void addScore(Long ownerId, Integer postingId, boolean recommended) {
+        jdbc.update(
+                "insert into recommendation_scores (user_id, posting_id, required_score, preferred_score, talent_score,"
+                        + " total_score, is_recommended) values (?, ?, 0, 0, 0, 0, ?)",
+                ownerId,
+                postingId,
+                recommended);
+    }
+
     private Integer postingIdOf(Long applicationId) {
         return jdbc.queryForObject("select posting_id from applications where id = ?", Integer.class, applicationId);
     }
 
-    private List<Map<String, Object>> events(String from, String to) throws Exception {
+    private List<Map<String, Object>> events(String from, String to, String layers) throws Exception {
         return JsonPath.read(
-                body(perform(get("/api/v1/calendar").param("from", from).param("to", to))
+                body(perform(get("/api/v1/calendar")
+                                .param("from", from)
+                                .param("to", to)
+                                .param("layers", layers))
                         .andExpect(status().isOk())),
                 "$.data.events");
     }

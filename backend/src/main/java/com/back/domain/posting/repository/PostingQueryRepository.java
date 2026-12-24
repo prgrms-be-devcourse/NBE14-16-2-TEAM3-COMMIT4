@@ -4,6 +4,7 @@ import static com.back.domain.application.entity.QApplication.application;
 import static com.back.domain.posting.entity.QCompany.company;
 import static com.back.domain.posting.entity.QJobPosting.jobPosting;
 import static com.back.domain.posting.entity.QJobPostingSkill.jobPostingSkill;
+import static com.back.domain.recommendation.entity.QRecommendationScore.recommendationScore;
 import static com.back.domain.reference.entity.QRegion.region;
 import static com.back.domain.reference.entity.QSkill.skill;
 
@@ -18,10 +19,12 @@ import com.back.domain.posting.entity.PostingStatus;
 import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -55,7 +58,7 @@ public class PostingQueryRepository {
                 .fetchOne();
     }
 
-    public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to) {
+    public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to, Set<PostingView> views) {
         return queryFactory
                 .select(Projections.constructor(
                         PostingDeadline.class,
@@ -64,12 +67,25 @@ public class PostingQueryRepository {
                         jobPosting.title,
                         jobPosting.deadline,
                         application.id,
-                        application.status))
+                        application.status,
+                        recommendationScore.recommended.coalesce(false)))
                 .from(jobPosting)
                 .join(jobPosting.company, company)
-                .join(application)
+                .leftJoin(application)
                 .on(application.posting.eq(jobPosting), application.userId.eq(userId))
-                .where(jobPosting.deadline.between(from, to))
+                .leftJoin(recommendationScore)
+                .on(recommendationScore.posting.eq(jobPosting), recommendationScore.userId.eq(userId))
+                .where(
+                        visibleTo(userId),
+                        jobPosting.deadline.between(from, to),
+                        Expressions.anyOf(views.stream()
+                                .map(view -> switch (view) {
+                                    case SAVED -> application.isNotNull();
+                                    case RECOMMENDED ->
+                                        recommendationScore.recommended.isTrue().and(notTakenDown());
+                                    case ALL -> notTakenDown();
+                                })
+                                .toArray(BooleanExpression[]::new)))
                 .orderBy(jobPosting.id.asc())
                 .fetch();
     }
