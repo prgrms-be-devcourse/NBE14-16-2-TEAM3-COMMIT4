@@ -82,6 +82,7 @@ public enum ErrorCode {
 
     // 지원 상태 (API 명세 5-6)
     SAME_STATUS(HttpStatus.CONFLICT, "SAME_STATUS", "이미 그 상태예요."),
+    NO_DOCUMENTS_ATTACHED(HttpStatus.CONFLICT, "NO_DOCUMENTS_ATTACHED", "붙인 문서가 없어요. 그래도 상태를 바꿀까요?"),
 
     // 지원의 문서 (API 명세 5-9, 5-10)
     DOCUMENTS_LOCKED(HttpStatus.CONFLICT, "DOCUMENTS_LOCKED", "지원한 공고라 고칠 수 없어요."),

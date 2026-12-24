@@ -13,6 +13,7 @@ import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.DocumentVersion;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,8 @@ public class ApplicationStatusService {
     private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
 
     @Transactional
-    public ApplicationDetailResponse changeStatus(Long userId, Long applicationId, ApplicationStatus status) {
+    public ApplicationDetailResponse changeStatus(
+            Long userId, Long applicationId, ApplicationStatus status, boolean confirmNoDocuments) {
         if (applicationRepository.lockUser(userId).isEmpty()) {
             throw new BusinessException(ErrorCode.LOGIN_REQUIRED);
         }
@@ -41,12 +43,15 @@ public class ApplicationStatusService {
         if (application.getStatus() == status) {
             throw new BusinessException(ErrorCode.SAME_STATUS);
         }
-        boolean submitting = !application.isDocumentsLocked();
+        List<ApplicationDocument> toSubmit = application.isDocumentsLocked()
+                ? List.of()
+                : applicationDocumentRepository.findByApplicationId(applicationId);
+        if (!application.isDocumentsLocked() && toSubmit.isEmpty() && !confirmNoDocuments) {
+            throw new BusinessException(ErrorCode.NO_DOCUMENTS_ATTACHED);
+        }
         application.changeStatus(status);
         ApplicationStatusHistory history = new ApplicationStatusHistory(application, status);
-        if (submitting) {
-            applicationDocumentRepository.findByApplicationId(applicationId).forEach(slot -> submit(history, slot));
-        }
+        toSubmit.forEach(slot -> submit(history, slot));
         historyRepository.save(history);
         return ApplicationDetailResponse.of(
                 application,

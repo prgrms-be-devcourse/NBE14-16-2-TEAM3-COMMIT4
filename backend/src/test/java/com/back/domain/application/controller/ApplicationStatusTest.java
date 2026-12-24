@@ -221,6 +221,36 @@ class ApplicationStatusTest {
         assertThat(fixture.isDeletionRequested(firstFileKey)).isFalse();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"status\": \"APPLIED\"}", "{\"status\": \"APPLIED\", \"confirmNoDocuments\": false}"})
+    @DisplayName("붙인 문서 없이 준비 중에서 바꾸면 409 NO_DOCUMENTS_ATTACHED 이고 아무것도 바뀌지 않는다")
+    void noDocuments(String json) throws Exception {
+        Long applicationId = saveApplicationThroughApi();
+
+        changeStatusWith(applicationId, json)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("NO_DOCUMENTS_ATTACHED"));
+
+        perform(get("/api/v1/applications"))
+                .andExpect(jsonPath("$.data.items[0].status").value("PREPARING"));
+        assertThat(historyCount(applicationId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("confirmNoDocuments 가 true 면 문서 없이도 바뀌고, 그 뒤의 변경은 다시 묻지 않는다")
+    void confirmNoDocuments() throws Exception {
+        Long applicationId = saveApplicationThroughApi();
+
+        String response =
+                body(changeStatusWith(applicationId, "{\"status\": \"APPLIED\", \"confirmNoDocuments\": true}")
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.status").value("APPLIED")));
+
+        assertThat(submitted(response, 1)).isEmpty();
+        changeStatus(applicationId, "INTERVIEW").andExpect(status().isOk());
+        changeStatus(applicationId, "PREPARING").andExpect(status().isOk());
+    }
+
     private static List<Map<String, Object>> submitted(String response, int line) {
         return JsonPath.read(response, "$.data.timeline[%d].submittedDocuments".formatted(line));
     }

@@ -84,7 +84,8 @@ public class ApplicationController {
             @AuthenticationPrincipal LoginUser loginUser,
             @PathVariable Long applicationId,
             @Valid @RequestBody ApplicationStatusUpdateRequest request) {
-        return ApiResponse.ok(applicationStatusService.changeStatus(loginUser.id(), applicationId, request.status()));
+        return ApiResponse.ok(applicationStatusService.changeStatus(
+                loginUser.id(), applicationId, request.status(), Boolean.TRUE.equals(request.confirmNoDocuments())));
     }
 
     @PostMapping("/applications")
