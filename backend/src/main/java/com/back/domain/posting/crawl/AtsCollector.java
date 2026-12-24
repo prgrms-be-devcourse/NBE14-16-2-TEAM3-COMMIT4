@@ -1,0 +1,125 @@
+package com.back.domain.posting.crawl;
+
+import com.back.domain.posting.crawl.CrawlException.Reason;
+import java.net.URI;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 여러 회사가 함께 쓰는 채용 시스템의 공개 API. 회사 하나가 수집기 하나라서 켜기, 실패, 마감이 회사별로 나뉜다. 키가 없는 곳이라
+ * robots.txt 를 확인한다.
+ *
+ * <p>회사 이름은 설정의 것을 쓴다. 응답의 본문과 담당자 정보는 읽지 않고, 예외에도 응답 글을 넣지 않는다.
+ */
+abstract class AtsCollector implements PostingCollector {
+
+    // 한국 공고만 세므로 회사 하나가 넘길 일이 없는 값
+    private static final int MAX_POSTINGS = 1000;
+
+    private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
+
+    private final String key;
+    private final String companyName;
+    private final String linkPrefix;
+    private final String host;
+    private final ObjectMapper objectMapper;
+
+    AtsCollector(String key, String companyName, String linkPrefix, String host, ObjectMapper objectMapper) {
+        this.key = key;
+        this.companyName = companyName;
+        this.linkPrefix = linkPrefix;
+        this.host = host;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public String key() {
+        return key;
+    }
+
+    @Override
+    public Set<String> hosts() {
+        return Set.of(host);
+    }
+
+    @Override
+    public String urlPrefix() {
+        return linkPrefix;
+    }
+
+    @Override
+    public int maxPostings() {
+        return MAX_POSTINGS;
+    }
+
+    /** 읽지 못하는 응답이면 이번 회차를 멈춘다. */
+    JsonNode read(CrawlSession session, URI uri) {
+        String text = session.get(uri).text();
+        try {
+            return objectMapper.readTree(text);
+        } catch (JacksonException e) {
+            throw unreadable(uri);
+        }
+    }
+
+    static CrawlException unreadable(URI uri) {
+        return new CrawlException(Reason.REQUEST, uri, 200);
+    }
+
+    static String text(JsonNode node) {
+        return node.asString("").strip();
+    }
+
+    /**
+     * 한국 근무지의 공고만 작업으로 만든다.
+     *
+     * @param complete 목록을 빠짐없이 받았는지. 아니면 실패 하나를 남겨 사라진 공고를 판단하지 않게 한다
+     */
+    List<PostingTask> tasks(List<Job> jobs, boolean complete) {
+        List<PostingTask> tasks = new ArrayList<>(jobs.stream()
+                .filter(job -> job.korean() || KoreanLocations.isKorean(job.locations()))
+                .<PostingTask>map(job -> () -> posting(job))
+                .toList());
+        if (!complete) {
+            tasks.add(() -> {
+                throw new IllegalStateException("목록을 다 받지 못함");
+            });
+        }
+        return tasks;
+    }
+
+    private CollectedPosting posting(Job job) {
+        return new CollectedPosting(
+                companyName,
+                job.title(),
+                KoreanLocations.region(job.locations()),
+                null,
+                job.deadline(),
+                job.url(),
+                null);
+    }
+
+    /**
+     * 응답 항목 가운데 쓰는 값만.
+     *
+     * @param korean 시스템의 나라 칸이 한국인지
+     * @param deadlineText 마감 시각. 없으면 빈 글자
+     */
+    record Job(String title, String url, boolean korean, List<String> locations, String deadlineText) {
+
+        LocalDate deadline() {
+            return deadlineText.isEmpty()
+                    ? null
+                    : OffsetDateTime.parse(deadlineText)
+                            .atZoneSameInstant(KOREA)
+                            .toLocalDate();
+        }
+    }
+}

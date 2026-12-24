@@ -1,0 +1,232 @@
+package com.back.domain.posting.crawl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingStatus;
+import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.support.TestcontainersConfiguration;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.persistence.EntityManager;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 지어낸 응답으로 그린하우스 수집기를 끝까지 돌려 DB 와 로그를 본다. 실제 API 는 부르지 않는다. */
+@SpringBootTest
+@ActiveProfiles("test")
+@Import(TestcontainersConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
+@Transactional
+class GreenhouseCollectorTest {
+
+    private static final String LIST = "https://boards-api.greenhouse.io/v1/boards/madeup/jobs";
+    private static final String PREFIX = "https://careers.madeup.example?gh_jid=";
+    /** 담당자 정보 자리에 넣는 지어낸 글. 어디에도 남으면 안 된다. */
+    private static final String SECRET = "담당자표시글 010-0000-0000";
+
+    @Autowired
+    private PostingSaver saver;
+
+    @Autowired
+    private PostingCloser closer;
+
+    @Autowired
+    private JobPostingRepository jobPostingRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    private final FakeSite site = new FakeSite();
+    private final JsonMapper json = JsonMapper.builder().build();
+
+    GreenhouseCollectorTest() {
+        site.put("https://boards-api.greenhouse.io/robots.txt", 200, "text/plain", null, "User-agent: *\nDisallow:\n");
+    }
+
+    private static Map<String, Object> job(int id, String location) {
+        Map<String, Object> job = new LinkedHashMap<>();
+        job.put("id", id);
+        job.put("title", "지어낸 직무 " + id);
+        job.put("location", Map.of("name", location));
+        job.put("absolute_url", PREFIX + id);
+        job.put("application_deadline", null);
+        job.put("content", SECRET);
+        job.put("metadata", List.of(Map.of("name", "Recruiter", "value", SECRET)));
+        return job;
+    }
+
+    private void list(Object total, List<Map<String, Object>> jobs) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("jobs", jobs);
+        body.put("meta", Map.of("total", total));
+        site.put(LIST, 200, "application/json", null, json.writeValueAsString(body));
+    }
+
+    @SafeVarargs
+    private void jobs(Map<String, Object>... jobs) {
+        list(jobs.length, Arrays.asList(jobs));
+    }
+
+    private void crawl() {
+        CrawlProperties properties = new CrawlProperties(
+                "",
+                "team@jobs.example",
+                Map.of("greenhouse-madeup", new CrawlProperties.Collector(true)),
+                List.of(),
+                List.of());
+        new CrawlRunner(
+                        List.of(new GreenhouseCollector("madeup", "지어낸회사", PREFIX, json)),
+                        properties,
+                        site,
+                        new RequestThrottle(() -> 0L, duration -> {}),
+                        saver,
+                        closer,
+                        new CrawlMetrics(new SimpleMeterRegistry()))
+                .run("all");
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private JobPosting at(int id) {
+        return jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl(PREFIX + id)
+                .orElseThrow();
+    }
+
+    private Map<String, PostingStatus> collected() {
+        return jobPostingRepository.findAll().stream()
+                .filter(posting -> posting.getSourceUrl().startsWith(PREFIX))
+                .collect(Collectors.toMap(
+                        posting -> posting.getSourceUrl().substring(PREFIX.length()), JobPosting::getStatus));
+    }
+
+    @Test
+    @DisplayName("한국 근무지의 공고만 회사, 제목, 지역, 마감일, 원문 링크로 저장한다")
+    void savesKoreanPostings() {
+        Map<String, Object> first = job(1, "SEOUL");
+        first.put("application_deadline", "2099-03-31T23:00:00-05:00");
+        jobs(first, job(2, "Tokyo, Japan"), job(3, "Pangyo, Korea"), job(4, "Menlo Park; Seoul, Korea"));
+
+        crawl();
+
+        assertThat(collected()).containsOnlyKeys("1", "3", "4");
+        JobPosting posting = at(1);
+        assertThat(posting.getCompany().getName()).isEqualTo("지어낸회사");
+        assertThat(posting.getTitle()).isEqualTo("지어낸 직무 1");
+        assertThat(posting.getRegion().getName()).isEqualTo("서울");
+        // 상대 시간대의 밤 11시는 한국에서는 다음 날이다.
+        assertThat(posting.getDeadline()).isEqualTo(LocalDate.of(2099, 4, 1));
+        assertThat(posting.getExperience()).isNull();
+        assertThat(posting.getDescription()).isNull();
+        assertThat(at(3).getDeadline()).isNull();
+    }
+
+    @ParameterizedTest(name = "{0} → {1}")
+    @DisplayName("지역은 한 곳으로 모일 때만 채운다")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "Seoul, Seoul, South Korea|서울",
+                "Pangyo, Korea|경기",
+                "Dongtan, Hwaseong, South Korea|경기",
+                "Busan, Korea|부산",
+                "대한민국 서울|서울",
+                "Hwaseong(Dongtan), South Korea / Seoul, South Korea|",
+                "South Korea|"
+            })
+    void region(String location, String region) {
+        jobs(job(1, location));
+
+        crawl();
+
+        assertThat(at(1).getRegion() == null ? null : at(1).getRegion().getName())
+                .isEqualTo(region);
+    }
+
+    @Test
+    @DisplayName("두 번 돌려도 늘지 않고, 목록에서 사라진 공고는 마감한다")
+    void closesMissing() {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+        crawl();
+        assertThat(collected()).containsOnlyKeys("1", "2");
+
+        jobs(job(1, "Seoul"));
+        crawl();
+
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at(2).getStatus()).isEqualTo(PostingStatus.CLOSED);
+    }
+
+    @ParameterizedTest
+    @DisplayName("총 개수가 받은 수와 다르거나 목록이 통째로 비면 마감하지 않는다")
+    @CsvSource({"2, 1", "0, 1", "one, 1", "0, 0"})
+    void keepsOpenWhenListIsNotWhole(String total, int received) {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+
+        list(
+                total.equals("one") ? total : Integer.parseInt(total),
+                received == 0 ? List.of() : List.of(job(1, "Seoul")));
+        crawl();
+
+        assertThat(at(2).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("목록 모양이 아니면 마감하지 않는다")
+    void keepsOpenWhenShapeIsUnknown() {
+        jobs(job(1, "Seoul"));
+        crawl();
+
+        site.put(LIST, 200, "application/json", null, "{\"error\":\"" + SECRET + "\"}");
+        crawl();
+
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("본문과 담당자 글은 DB 에도 로그에도 남지 않는다")
+    void keepsNoText(CapturedOutput output) {
+        Map<String, Object> untitled = job(2, "Seoul");
+        untitled.put("title", "");
+        jobs(job(1, "Seoul"), untitled);
+        crawl();
+        site.put(LIST, 200, "application/json", null, "{" + SECRET);
+        crawl();
+
+        assertThat(collected()).containsOnlyKeys("1");
+        assertThat(at(1).getDescription()).isNull();
+        assertThat(at(1).getTitle()).doesNotContain(SECRET);
+        assertThat(output.getAll()).contains("수집 끝").doesNotContain("담당자표시글");
+    }
+
+    @Test
+    @DisplayName("robots.txt 가 막으면 목록을 요청하지 않는다")
+    void respectsRobots() {
+        site.put(
+                "https://boards-api.greenhouse.io/robots.txt", 200, "text/plain", null, "User-agent: *\nDisallow: /\n");
+        jobs(job(1, "Seoul"));
+
+        crawl();
+
+        assertThat(site.requested).containsExactly("https://boards-api.greenhouse.io/robots.txt");
+    }
+}
