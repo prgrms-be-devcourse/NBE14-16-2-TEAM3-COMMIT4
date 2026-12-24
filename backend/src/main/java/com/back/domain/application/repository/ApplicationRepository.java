@@ -24,12 +24,15 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     @EntityGraph(attributePaths = "posting.company")
     List<Application> findByUserIdOrderByIdDesc(Long userId);
 
-    /** 공고를 담은 회원을 알림에 쓸 값과 함께 한 번에 읽는다. */
+    /** 공고를 담은 회원을 알림에 쓸 값과 함께 한 번에 읽는다. 최종 합격, 불합격으로 끝난 지원은 뺀다. */
     @Query("""
             select a.userId as userId, a.id as applicationId,
                    a.posting.company.name as companyName, a.posting.title as postingTitle
             from Application a
             where a.posting.id = :postingId
+              and a.status not in (
+                  com.back.domain.application.entity.ApplicationStatus.FINAL_PASSED,
+                  com.back.domain.application.entity.ApplicationStatus.REJECTED)
             order by a.id
             """)
     List<Holder> findHolders(Long postingId);

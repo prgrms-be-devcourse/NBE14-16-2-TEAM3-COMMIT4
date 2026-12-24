@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.back.domain.application.entity.Application;
+import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.repository.ApplicationRepository;
 import com.back.domain.notification.entity.Notification;
 import com.back.domain.notification.entity.NotificationSetting;
@@ -187,6 +188,26 @@ class PostingChangedNotificationTest {
         assertThat(notifications(1)).extracting(Notification::getApplicationId).containsExactly(second);
         // 회원이 몇 명이든 담은 회원은 한 번에 읽는다.
         verify(applicationRepository, times(1)).findHolders(anyLong());
+    }
+
+    @Test
+    @DisplayName("최종 합격과 불합격한 지원만 빼고 보낸다")
+    void skipsFinishedApplications() {
+        page(before);
+        crawl();
+        ApplicationStatus[] statuses = ApplicationStatus.values();
+        for (ApplicationStatus status : statuses) {
+            jdbc.update("update applications set status = ? where id = ?", status.name(), holder());
+        }
+
+        page(retitled());
+        crawl();
+
+        for (int i = 0; i < statuses.length; i++) {
+            boolean finished =
+                    statuses[i] == ApplicationStatus.FINAL_PASSED || statuses[i] == ApplicationStatus.REJECTED;
+            assertThat(notifications(i)).as(statuses[i].name()).hasSize(finished ? 0 : 1);
+        }
     }
 
     @ParameterizedTest(name = "{0}")
