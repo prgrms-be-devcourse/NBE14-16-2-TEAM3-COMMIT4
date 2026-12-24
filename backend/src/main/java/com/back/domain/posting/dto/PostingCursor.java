@@ -15,10 +15,13 @@ public record PostingCursor(LocalDate deadline, long id) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
         try {
-            String deadline = cursor.substring(0, separator);
-            return new PostingCursor(
-                    deadline.isEmpty() ? null : LocalDate.parse(deadline),
-                    Long.parseLong(cursor.substring(separator + 1)));
+            String value = cursor.substring(0, separator);
+            LocalDate deadline = value.isEmpty() ? null : LocalDate.parse(value);
+            // MySQL DATE 가 지원하는 범위(1000~9999년) 밖의 날짜는 조회에서 500 이 된다.
+            if (deadline != null && (deadline.getYear() < 1000 || deadline.getYear() > 9999)) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+            return new PostingCursor(deadline, Long.parseLong(cursor.substring(separator + 1)));
         } catch (DateTimeParseException | NumberFormatException e) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }

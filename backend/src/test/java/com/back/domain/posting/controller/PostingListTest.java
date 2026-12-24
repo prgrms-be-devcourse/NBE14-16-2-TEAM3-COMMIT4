@@ -131,7 +131,15 @@ class PostingListTest {
     @Test
     @DisplayName("잘못된 커서와 범위를 벗어난 size 는 400 이다")
     void invalidPaging() throws Exception {
-        for (String cursor : List.of("abc", "2026-13-01_1", "2026-12-01_x", "_")) {
+        for (String cursor : List.of(
+                "abc",
+                "2026-13-01_1",
+                "2026-12-01_x",
+                "_",
+                "+999999999-12-31_1",
+                "-999999999-01-01_1",
+                "+10000-01-01_1",
+                "0999-12-31_1")) {
             mockMvc.perform(get(URL).param("cursor", cursor))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
