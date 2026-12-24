@@ -110,9 +110,12 @@ public class AiCallLog {
     /** 아직 끝을 적지 못한 줄의 error_code. */
     public static final String IN_PROGRESS = "IN_PROGRESS";
 
+    /** 종류별 하루 한도를 건너뛴 호출의 {@link #IN_PROGRESS}. 진행 중에도 종류별 횟수에 세지 않는다. */
+    private static final String IN_PROGRESS_SKIPPING_LIMIT = "IN_PROGRESS_SKIPPING_LIMIT";
+
     /** AI 를 부르기 전에 남기는 줄. 끝까지 고치지 못해도 부른 횟수에 남도록 실패로 적어 둔다. */
-    public static AiCallLog started(AiCall call) {
-        return failed(call, IN_PROGRESS, null, null);
+    public static AiCallLog started(AiCall call, boolean skipDailyLimit) {
+        return failed(call, skipDailyLimit ? IN_PROGRESS_SKIPPING_LIMIT : IN_PROGRESS, null, null);
     }
 
     /** 먼저 남긴 줄에 끝난 모습을 옮겨 적는다. 누가, 언제 시작해, 무엇을 불렀는지는 그대로다. */

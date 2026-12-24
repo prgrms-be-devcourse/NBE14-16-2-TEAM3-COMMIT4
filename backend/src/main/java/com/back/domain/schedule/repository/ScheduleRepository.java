@@ -24,6 +24,8 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
             """)
     List<Schedule> findBetween(Long userId, LocalDate from, LocalDate to);
 
+    boolean existsByApplicationUserId(Long userId);
+
     Optional<Schedule> findByIdAndApplicationUserId(Long id, Long userId);
 
     @Modifying
