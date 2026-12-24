@@ -25,7 +25,9 @@ public class CrawlMetrics {
         UPDATED,
         DUPLICATE,
         SKIPPED,
-        FAILED
+        FAILED,
+        REMOVED,
+        REOPENED
     }
 
     public enum RunOutcome {
@@ -40,6 +42,22 @@ public class CrawlMetrics {
     public void posting(String collector, PostingResult result) {
         record(() -> registry.counter("crawl.postings", "collector", collector, "result", tag(result))
                 .increment());
+    }
+
+    public void removed(String collector, int count) {
+        record(() -> registry.counter("crawl.postings", "collector", collector, "result", tag(PostingResult.REMOVED))
+                .increment(count));
+    }
+
+    /** 목록을 다 읽지 못해 사라진 공고를 판단하지 않은 회차. */
+    public void removalSkipped(String collector) {
+        record(() -> registry.counter("crawl.removal.skipped", "collector", collector)
+                .increment());
+    }
+
+    /** 마감일이 지나 닫은 수. */
+    public void expired(int count) {
+        record(() -> registry.counter("crawl.expired").increment(count));
     }
 
     public void run(String collector, RunOutcome outcome, Duration duration) {

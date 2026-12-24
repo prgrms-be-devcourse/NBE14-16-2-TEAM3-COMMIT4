@@ -5,8 +5,11 @@ import com.back.domain.posting.crawl.CrawlMetrics.PostingResult;
 import com.back.domain.posting.crawl.CrawlMetrics.RunOutcome;
 import com.back.domain.posting.crawl.PostingCollector.PostingTask;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -32,6 +35,7 @@ public class CrawlRunner implements ApplicationRunner {
     private final PageFetcher fetcher;
     private final RequestThrottle throttle;
     private final PostingSaver saver;
+    private final PostingCloser closer;
     private final CrawlMetrics metrics;
     // 켤 때 한 번 실행과 예약 실행이 겹치지 않게 한다.
     private final AtomicBoolean running = new AtomicBoolean();
@@ -42,6 +46,7 @@ public class CrawlRunner implements ApplicationRunner {
             PageFetcher fetcher,
             RequestThrottle throttle,
             PostingSaver saver,
+            PostingCloser closer,
             CrawlMetrics metrics) {
         // 이름이 겹치면 여기서 멈춘다.
         this.collectors = collectors.stream().collect(Collectors.toMap(PostingCollector::key, Function.identity()));
@@ -49,6 +54,7 @@ public class CrawlRunner implements ApplicationRunner {
         this.fetcher = fetcher;
         this.throttle = throttle;
         this.saver = saver;
+        this.closer = closer;
         this.metrics = metrics;
     }
 
@@ -97,9 +103,11 @@ public class CrawlRunner implements ApplicationRunner {
             outcome = collect(collector);
         } catch (CrawlException e) {
             log.warn("수집 중단 collector={} {}", key, e.getMessage());
+            metrics.removalSkipped(key);
             outcome = e.reason() == Reason.REQUEST ? RunOutcome.FAILED : RunOutcome.BLOCKED;
         } catch (RuntimeException e) {
             log.warn("수집 실패 collector={} error={}", key, e.getClass().getName());
+            metrics.removalSkipped(key);
             outcome = RunOutcome.FAILED;
         }
         Duration duration = Duration.ofNanos(System.nanoTime() - start);
@@ -107,10 +115,24 @@ public class CrawlRunner implements ApplicationRunner {
         log.info("수집 끝 collector={} outcome={} millis={}", key, outcome, duration.toMillis());
     }
 
+    /** 마감 처리가 실패해도 수집 결과는 바뀌지 않는다. */
+    private void closeMissing(PostingCollector collector, Set<String> seen) {
+        String key = collector.key();
+        try {
+            metrics.removed(key, closer.closeMissing(collector.urlPrefix(), seen));
+        } catch (RuntimeException e) {
+            log.warn("사라진 공고 마감 실패 collector={} error={}", key, e.getClass().getName());
+            metrics.removalSkipped(key);
+        }
+    }
+
     private RunOutcome collect(PostingCollector collector) {
         String key = collector.key();
         CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
         List<PostingTask> tasks = collector.list(session);
+        Set<String> seen = new HashSet<>();
+        // 원문 링크를 모르는 공고가 하나라도 있으면 무엇이 사라졌는지 알 수 없다.
+        boolean allSeen = !tasks.isEmpty();
         int attempted = 0;
         int failed = 0;
         for (PostingTask task : tasks) {
@@ -121,7 +143,15 @@ public class CrawlRunner implements ApplicationRunner {
             try {
                 CollectedPosting posting = task.read();
                 metrics.posting(key, PostingResult.FETCHED);
-                metrics.posting(key, PostingResult.valueOf(saver.save(posting).name()));
+                PostingSaver.Saved saved = saver.save(posting);
+                metrics.posting(key, PostingResult.valueOf(saved.result().name()));
+                if (saved.reopened()) {
+                    metrics.posting(key, PostingResult.REOPENED);
+                }
+                Optional<String> url = PostingSaver.normalize(posting.sourceUrl())
+                        .filter(value -> value.startsWith(collector.urlPrefix()));
+                url.ifPresent(seen::add);
+                allSeen &= url.isPresent();
             } catch (CrawlException e) {
                 if (e.reason() == Reason.BLOCKED) {
                     throw e;
@@ -134,6 +164,11 @@ public class CrawlRunner implements ApplicationRunner {
                 metrics.posting(key, PostingResult.FAILED);
                 log.warn("공고 하나 실패 collector={} error={}", key, e.getClass().getName());
             }
+        }
+        if (allSeen && failed == 0 && attempted == tasks.size()) {
+            closeMissing(collector, seen);
+        } else {
+            metrics.removalSkipped(key);
         }
         // 모두 실패했으면 화면이 바뀌었을 가능성이 높으니 성공으로 세지 않는다.
         return attempted > 0 && failed == attempted ? RunOutcome.FAILED : RunOutcome.SUCCESS;

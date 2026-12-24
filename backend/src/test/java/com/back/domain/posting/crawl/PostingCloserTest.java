@@ -9,6 +9,7 @@ import com.back.domain.posting.entity.PostingStatus;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.support.IntegrationTest;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,7 +60,12 @@ class PostingCloserTest {
         JobPosting today = posting("today", null, LocalDate.of(2027, 3, 10));
         JobPosting always = posting("always", null, null);
 
-        new PostingCloser(jobPostingRepository, CLOCK).closeExpired();
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        new PostingCloser(jobPostingRepository, new CrawlMetrics(registry), CLOCK).closeExpired();
+
+        // 다른 데이터가 있어도 흔들리지 않게 내가 넣은 수 이상인지만 본다.
+        assertThat(registry.counter("crawl.expired").count()).isGreaterThanOrEqualTo(2);
 
         assertThat(status(yesterday)).isEqualTo(PostingStatus.CLOSED);
         assertThat(status(imported)).isEqualTo(PostingStatus.CLOSED);

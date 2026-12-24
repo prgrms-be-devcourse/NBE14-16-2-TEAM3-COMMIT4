@@ -169,6 +169,20 @@ public class JobPosting {
         this.requirementStatus = RequirementStatus.PENDING;
     }
 
+    /**
+     * 수집에서 다시 보인 공고. 원문이 내려갔다는 표시를 지우고, 마감일이 지나지 않았으면 다시 연다.
+     *
+     * @return 다시 열었는지
+     */
+    public boolean seenAgain(LocalDate today) {
+        this.sourceRemovedAt = null;
+        if (status == PostingStatus.OPEN || (deadline != null && deadline.isBefore(today))) {
+            return false;
+        }
+        this.status = PostingStatus.OPEN;
+        return true;
+    }
+
     private static final int TITLE_LENGTH = 200;
 
     // 이름보다 긴 말로 바꾸면 제목 칸을 넘을 수 있다. 이모지 같은 두 칸짜리 글자는 중간에서 자르지 않는다.

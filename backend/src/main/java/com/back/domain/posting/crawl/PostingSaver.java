@@ -12,6 +12,8 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -35,6 +37,13 @@ public class PostingSaver {
         SKIPPED
     }
 
+    /**
+     * 저장 결과.
+     *
+     * @param reopened 닫혀 있던 공고를 다시 열었는지
+     */
+    public record Saved(Result result, boolean reopened) {}
+
     private static final int MAX_COMPANY = 100;
     private static final int MAX_TITLE = 200;
     private static final int MAX_EXPERIENCE = 50;
@@ -44,9 +53,10 @@ public class PostingSaver {
     private final CompanyRepository companyRepository;
     private final RegionRepository regionRepository;
     private final CrawlProperties properties;
+    private final Clock clock;
 
     @Transactional
-    public Result save(CollectedPosting collected) {
+    public Saved save(CollectedPosting collected) {
         String companyName = strip(collected.companyName());
         String title = strip(collected.title());
         Optional<String> url = normalize(collected.sourceUrl());
@@ -55,23 +65,25 @@ public class PostingSaver {
                 || title == null
                 || url.isEmpty()
                 || properties.isBlocked(companyName)) {
-            return Result.SKIPPED;
+            return new Saved(Result.SKIPPED, false);
         }
         PostingContent content = content(collected, cut(title, MAX_TITLE));
         Optional<JobPosting> existing = jobPostingRepository.findByOwnerUserIdIsNullAndSourceUrl(url.get());
         if (existing.isPresent()) {
             JobPosting posting = existing.get();
-            if (content.contentHash().equals(posting.getContentHash())) {
-                return Result.DUPLICATE;
+            Result result = Result.DUPLICATE;
+            if (!content.contentHash().equals(posting.getContentHash())) {
+                posting.recollect(content);
+                result = Result.UPDATED;
             }
-            posting.recollect(content);
-            return Result.UPDATED;
+            // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
+            return new Saved(result, posting.seenAgain(LocalDate.now(clock)));
         }
         Company company = companyRepository
                 .findFirstByNameOrderById(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
         jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
-        return Result.CREATED;
+        return new Saved(Result.CREATED, false);
     }
 
     private PostingContent content(CollectedPosting collected, String title) {

@@ -52,6 +52,7 @@ public class CrawlScheduler {
 
     // test 프로필에서는 예약을 켜지 않는다(SchedulingConfig).
     @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Seoul")
+    @SuppressWarnings("FutureReturnValueIgnored") // 실패는 runOnce 안에서 기록한다.
     void runOnSchedule() {
         start();
     }

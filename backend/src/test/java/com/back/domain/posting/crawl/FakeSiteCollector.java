@@ -22,6 +22,11 @@ class FakeSiteCollector implements PostingCollector {
     }
 
     @Override
+    public String urlPrefix() {
+        return LIST + "/";
+    }
+
+    @Override
     public List<PostingTask> list(CrawlSession session) {
         return session.get(URI.create(LIST)).html().select("a.posting").stream()
                 .map(link -> link.absUrl("href"))
