@@ -51,7 +51,6 @@ public class ScoreCalculator {
     public Optional<Score> calculate(UserFacts user, List<Requirement> requirements) {
         List<Match> required = new ArrayList<>();
         List<Match> preferred = new ArrayList<>();
-        List<Match> talent = new ArrayList<>();
         Set<Long> tags = new HashSet<>();
         List<Match> matches = new ArrayList<>();
         for (Requirement requirement : requirements) {
@@ -61,12 +60,10 @@ public class ScoreCalculator {
                     continue;
                 }
                 tags.add(tag);
-                Match match = new Match(
+                matches.add(new Match(
                         requirement.id(),
                         user.talentTags().containsKey(tag),
-                        user.talentTags().get(tag));
-                talent.add(match);
-                matches.add(match);
+                        user.talentTags().get(tag)));
             } else if (hasCriteria(requirement)) {
                 Match match = judge(user, requirement);
                 (requirement.kind() == RequirementKind.REQUIRED ? required : preferred).add(match);
