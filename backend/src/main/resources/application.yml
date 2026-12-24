@@ -18,6 +18,20 @@ spring:
     redis:
       # Redis 가 끊기면 명령마다 이만큼 기다린다. 정하지 않으면 60초라, Redis 를 여러 번 부르는 요청이 몇 분씩 멈춘다.
       timeout: 2s
+  # 인증 메일. 계정(username, password)은 환경별 파일에서 넣는다.
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    properties:
+      mail.smtp.auth: true
+      # 암호화되지 않은 연결로는 보내지 않는다
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+      mail.smtp.ssl.checkserveridentity: true
+      # 메일 서버가 답하지 않을 때 기다리는 시간(밀리초). 정하지 않으면 끝없이 기다려 요청이 멈춘다.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   jpa:
     open-in-view: false
     hibernate:
@@ -37,6 +51,10 @@ server:
 # 서버 상태와 숫자(Actuator). 서비스 포트(8080)와 다른 관리용 포트에서만, 내 컴퓨터 안에서만 연다.
 # docker compose 의 Prometheus 는 host.docker.internal 로 들어오는데, Docker Desktop(맥, 윈도우)은 이것을 127.0.0.1 로 넘긴다.
 management:
+  health:
+    mail:
+      # 상태를 볼 때마다 메일 서버에 로그인하지 않게 한다. 메일이 안 되어도 나머지 기능은 돌아야 한다.
+      enabled: false
   server:
     port: ${MANAGEMENT_PORT:9091}
     address: 127.0.0.1
