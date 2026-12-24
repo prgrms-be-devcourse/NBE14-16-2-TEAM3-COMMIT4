@@ -16,6 +16,7 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.JobPostingSkill;
 import com.back.domain.posting.entity.PostingStatus;
 import com.querydsl.core.BooleanBuilder;
+import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -52,6 +53,25 @@ public class PostingQueryRepository {
                 .join(jobPosting.company, company)
                 .where(filters(userId, search, today))
                 .fetchOne();
+    }
+
+    public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to) {
+        return queryFactory
+                .select(Projections.constructor(
+                        PostingDeadline.class,
+                        jobPosting.id,
+                        company.name,
+                        jobPosting.title,
+                        jobPosting.deadline,
+                        application.id,
+                        application.status))
+                .from(jobPosting)
+                .join(jobPosting.company, company)
+                .join(application)
+                .on(application.posting.eq(jobPosting), application.userId.eq(userId))
+                .where(jobPosting.deadline.between(from, to))
+                .orderBy(jobPosting.id.asc())
+                .fetch();
     }
 
     /** 공고들에 붙은 기술. 공고 수와 상관없이 한 번에 읽는다. */

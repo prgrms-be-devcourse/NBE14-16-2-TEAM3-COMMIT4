@@ -1,0 +1,161 @@
+package com.back.domain.schedule.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.back.domain.document.support.DocumentFixture;
+import com.back.global.security.LoginUser;
+import com.back.support.IntegrationTest;
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@IntegrationTest
+@AutoConfigureMockMvc
+class CalendarControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private DocumentFixture fixture;
+    private Long userId;
+
+    @BeforeEach
+    void setUp(@Value("${app.storage.path}") String folder) throws Exception {
+        fixture = new DocumentFixture(jdbc, folder);
+        userId = fixture.createUser();
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        fixture.clean();
+    }
+
+    @Test
+    @DisplayName("내 일정과 담은 공고의 마감을 준다")
+    void my() throws Exception {
+        Long applicationId = savedPosting(userId, "토스", "Server Developer", "2031-05-31");
+        addSchedule(applicationId, "토스 면접", "2031-05-23", "14:00", "15:00");
+        Long othersApplicationId = savedPosting(fixture.createUser(), "당근", "백엔드", "2031-05-28");
+        addSchedule(othersApplicationId, "당근 면접", "2031-05-23", "14:00", "15:00");
+
+        List<Map<String, Object>> events = events("2031-05-01", "2031-05-31");
+
+        assertThat(events).hasSize(2);
+        assertThat(events.get(0))
+                .containsEntry("type", "SCHEDULE")
+                .containsEntry("layer", "MY")
+                .containsEntry("date", "2031-05-23")
+                .containsEntry("startTime", "14:00")
+                .containsEntry("endTime", "15:00")
+                .containsEntry("title", "토스 면접")
+                .containsEntry("scheduleKind", "INTERVIEW")
+                .containsEntry("applicationId", applicationId.intValue())
+                .containsEntry("postingId", postingIdOf(applicationId));
+        assertThat(events.get(1))
+                .containsEntry("type", "DEADLINE")
+                .containsEntry("layer", "MY")
+                .containsEntry("date", "2031-05-31")
+                .containsEntry("startTime", null)
+                .containsEntry("endTime", null)
+                .containsEntry("title", "토스 Server Developer")
+                .containsEntry("applicationId", applicationId.intValue())
+                .containsEntry("postingId", postingIdOf(applicationId))
+                .containsEntry("applicationStatus", "APPLIED");
+    }
+
+    @Test
+    @DisplayName("날짜 순, 같은 날은 시간 순이고, 시간이 없는 항목은 뒤에 온다")
+    void order() throws Exception {
+        savedPosting(userId, "가", "같은 날 마감", "2031-05-10");
+        savedPosting(userId, "나", "이른 마감", "2031-05-09");
+        Long applicationId = savedPosting(userId, "다", "늦은 마감", "2031-05-12");
+        addSchedule(applicationId, "이튿날", "2031-05-11", "09:00", null);
+        addSchedule(applicationId, "시간 없음", "2031-05-10", null, null);
+        addSchedule(applicationId, "오후", "2031-05-10", "14:00", null);
+        addSchedule(applicationId, "오전", "2031-05-10", "09:00", "10:00");
+
+        assertThat(events("2031-05-01", "2031-05-31"))
+                .extracting("title")
+                .containsExactly("나 이른 마감", "오전", "오후", "시간 없음", "가 같은 날 마감", "이튿날", "다 늦은 마감");
+    }
+
+    @Test
+    @DisplayName("from 과 to 당일을 포함하고, 기간 밖의 날짜와 상시 채용 공고는 나오지 않는다")
+    void period() throws Exception {
+        for (String day : List.of("2031-05-09", "2031-05-10", "2031-05-12", "2031-05-13")) {
+            addSchedule(savedPosting(userId, "회사", "마감 " + day, day), "일정 " + day, day, null, null);
+        }
+        savedPosting(userId, "회사", "상시 채용", null);
+
+        assertThat(events("2031-05-10", "2031-05-12"))
+                .extracting("title")
+                .containsExactly("일정 2031-05-10", "회사 마감 2031-05-10", "일정 2031-05-12", "회사 마감 2031-05-12");
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 401을 준다")
+    void loginRequired() throws Exception {
+        mockMvc.perform(get("/api/v1/calendar").param("from", "2031-05-01").param("to", "2031-05-31"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private Long savedPosting(Long ownerId, String companyName, String title, String deadline) {
+        Long applicationId = fixture.addApplication(ownerId, companyName, title, "APPLIED");
+        jdbc.update("update job_postings set deadline = ? where id = ?", deadline, postingIdOf(applicationId));
+        return applicationId;
+    }
+
+    private void addSchedule(Long applicationId, String title, String date, String startTime, String endTime) {
+        jdbc.update(
+                "insert into application_status_histories (application_id, status) values (?, 'APPLIED')",
+                applicationId);
+        jdbc.update(
+                "insert into schedules (application_id, status_history_id, kind, title, schedule_date, start_time, end_time)"
+                        + " select ?, max(id), 'INTERVIEW', ?, ?, ?, ? from application_status_histories where application_id = ?",
+                applicationId,
+                title,
+                date,
+                startTime,
+                endTime,
+                applicationId);
+    }
+
+    private Integer postingIdOf(Long applicationId) {
+        return jdbc.queryForObject("select posting_id from applications where id = ?", Integer.class, applicationId);
+    }
+
+    private List<Map<String, Object>> events(String from, String to) throws Exception {
+        return JsonPath.read(
+                body(perform(get("/api/v1/calendar").param("from", from).param("to", to))
+                        .andExpect(status().isOk())),
+                "$.data.events");
+    }
+
+    private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
+        return mockMvc.perform(request.with(
+                authentication(new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()))));
+    }
+
+    private static String body(ResultActions result) throws Exception {
+        return result.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+}
