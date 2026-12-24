@@ -19,7 +19,6 @@ import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
-import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +30,6 @@ import org.springframework.stereotype.Repository;
 public class PostingQueryRepository {
 
     private final JPAQueryFactory queryFactory;
-    private final EntityManager entityManager;
 
     public List<JobPosting> findPage(
             Long userId, PostingSearchRequest search, LocalDate today, PostingCursor cursor, int limit) {
@@ -100,15 +98,6 @@ public class PostingQueryRepository {
                 .fetch();
     }
 
-    /** career_profiles 는 다른 담당의 표이고 아직 엔티티가 없어 SQL 로 있는지만 본다. */
-    public boolean hasCareerProfile(Long userId) {
-        Number count = (Number) entityManager
-                .createNativeQuery("select count(*) from career_profiles where user_id = :userId")
-                .setParameter("userId", userId)
-                .getSingleResult();
-        return count.intValue() > 0;
-    }
-
     private static BooleanExpression stillOpen(LocalDate today) {
         return jobPosting
                 .status
@@ -162,6 +151,6 @@ public class PostingQueryRepository {
     }
 
     private static BooleanExpression matches(String query) {
-        return query == null ? null : company.name.contains(query);
+        return query == null ? null : company.name.contains(query).or(jobPosting.title.contains(query));
     }
 }

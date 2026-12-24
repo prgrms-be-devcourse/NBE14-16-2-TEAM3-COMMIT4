@@ -2,7 +2,6 @@ package com.back.domain.posting.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -18,11 +17,14 @@ import com.back.domain.reference.entity.CompanySize;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.entity.Skill;
+import com.back.global.security.JwtProperties;
+import com.back.global.security.JwtProvider;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
@@ -58,6 +61,9 @@ class PostingListTest {
 
     @Autowired
     private EntityManager em;
+
+    @Autowired
+    private JwtProperties jwtProperties;
 
     private Company company;
     private int sequence;
@@ -278,17 +284,61 @@ class PostingListTest {
     }
 
     @Test
-    @DisplayName("한 글자 검색어도 결과가 나오고, % 는 글자 그대로 찾는다")
-    void shortAndSpecialQuery() throws Exception {
-        JobPosting posting = crawled(null);
+    @DisplayName("query 는 제목에 글자가 들어 있어도 찾는다")
+    void titleQuery() throws Exception {
+        JobPosting matched = posting(new PostingContent("목록시험직무 담당자", null, "경력", null, null, null, null, null, null));
+        crawled(null);
 
-        mockMvc.perform(get(URL).param("query", "록").param("size", "50"))
-                .andExpect(status().isOk())
-                .andExpect(
-                        jsonPath("$.data.items[*].id", hasItem(posting.getId().intValue())));
+        assertListed(mockMvc.perform(get(URL).param("query", " 시험직무 ")), matched);
+    }
+
+    @Test
+    @DisplayName("검색어는 앞뒤 빈칸을 뺀 두 글자부터 받고, 빈 검색어는 검색하지 않은 것과 같다")
+    void shortQuery() throws Exception {
+        for (String query : List.of("록", "  록  ")) {
+            mockMvc.perform(get(URL).param("query", query))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.error.fieldErrors[0].field").value("query"))
+                    .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("검색어는 두 글자 이상 입력해 주세요."));
+        }
+        mockMvc.perform(get(URL).param("query", "   ")).andExpect(status().isOk());
+        mockMvc.perform(get(URL).param("query", "목록")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("% 는 글자 그대로 찾는다")
+    void specialQuery() throws Exception {
+        crawled(null);
+
         mockMvc.perform(get(URL).param("query", "목록%상사"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("만료되거나 잘못된 토큰이면 목록은 로그인 전처럼 주고, SAVED 와 RECOMMENDED 는 401 이다")
+    void badToken() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-expired@example.com");
+        JobPosting crawled = crawled(null);
+        imported(userId);
+        persist(new Application(userId, crawled));
+        // 유효 시간이 1나노초라 만들자마자 만료된다 (만료 시각은 초 아래를 버린다).
+        String expired = new JwtProvider(new JwtProperties(jwtProperties.secret(), Duration.ofNanos(1)))
+                .createAccessToken(userId);
+
+        for (String token : List.of(expired, "broken")) {
+            assertListed(
+                    mockMvc.perform(get(URL).param("query", COMPANY)
+                                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                            .andExpect(jsonPath("$.data.items[0].myApplication").value(nullValue())),
+                    crawled);
+        }
+        for (String view : List.of("SAVED", "RECOMMENDED")) {
+            mockMvc.perform(get(URL).param("view", view).header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
+        }
     }
 
     private static RequestPostProcessor login(Long userId) {

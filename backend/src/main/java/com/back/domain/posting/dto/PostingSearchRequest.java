@@ -8,7 +8,10 @@ import java.util.List;
 
 /** 공고 목록의 검색 조건 (API 명세 2-1). 비어 있는 조건은 거르지 않는다. */
 public record PostingSearchRequest(
-        @Size(max = 100) String query,
+        // 앞뒤 빈칸을 뺀 값을 검사한다. 빈 검색어는 null 이라 검색하지 않는다.
+        @Size(min = 2, message = "검색어는 두 글자 이상 입력해 주세요.") @Size(max = 100)
+        String query,
+
         PostingView view,
         List<CareerRange> careerRanges,
         List<Long> regionIds,

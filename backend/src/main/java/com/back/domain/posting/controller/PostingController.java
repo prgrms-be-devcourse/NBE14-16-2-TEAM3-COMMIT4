@@ -23,7 +23,7 @@ public class PostingController {
 
     private final PostingQueryService postingQueryService;
 
-    @Operation(summary = "공고 목록", description = "로그인하지 않아도 볼 수 있다. query 는 회사 이름으로 찾는다.")
+    @Operation(summary = "공고 목록", description = "로그인하지 않아도 볼 수 있다. query 는 회사 이름이나 제목에 든 글자로 찾고, 두 글자부터 받는다.")
     @GetMapping("/postings")
     public ApiResponse<PostingListResponse> list(
             @AuthenticationPrincipal LoginUser loginUser, @Valid @ParameterObject PostingSearchRequest request) {

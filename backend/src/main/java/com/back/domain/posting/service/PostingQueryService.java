@@ -1,5 +1,6 @@
 package com.back.domain.posting.service;
 
+import com.back.domain.career.repository.CareerProfileRepository;
 import com.back.domain.posting.dto.PostingCursor;
 import com.back.domain.posting.dto.PostingListResponse;
 import com.back.domain.posting.dto.PostingSearchRequest;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PostingQueryService {
 
     private final PostingQueryRepository postingQueryRepository;
+    private final CareerProfileRepository careerProfileRepository;
 
     /** userId 는 로그인하지 않았으면 null 이다. */
     public PostingListResponse getList(Long userId, PostingSearchRequest request) {
@@ -60,7 +62,7 @@ public class PostingQueryService {
 
     /** 추천 점수를 아직 계산하지 않아 커리어 정보가 있으면 빈 목록이다. */
     private PostingListResponse recommended(Long userId) {
-        if (!postingQueryRepository.hasCareerProfile(userId)) {
+        if (!careerProfileRepository.existsById(userId)) {
             throw new BusinessException(ErrorCode.CAREER_PROFILE_REQUIRED);
         }
         return new PostingListResponse(List.of(), null, false, 0);
@@ -79,6 +81,9 @@ public class PostingQueryService {
         return postingQueryRepository.findSkills(postings).stream()
                 .collect(Collectors.groupingBy(
                         link -> link.getPosting().getId(),
-                        Collectors.mapping(link -> ReferenceResponse.from(link.getSkill()), Collectors.toList())));
+                        Collectors.mapping(
+                                link -> new ReferenceResponse(
+                                        link.getSkill().getId(), link.getSkill().getName()),
+                                Collectors.toList())));
     }
 }
