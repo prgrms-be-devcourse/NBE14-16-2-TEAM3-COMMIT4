@@ -60,7 +60,7 @@ public record PostingSummaryResponse(
     }
 
     /** 회사 요청으로 내린 공고. 회사 이름(가렸으면 가린 이름), 제목, 마감일, id, 내 지원 말고는 비운다. */
-    static PostingSummaryResponse takenDown(JobPosting posting, MyApplication myApplication) {
+    private static PostingSummaryResponse takenDown(JobPosting posting, MyApplication myApplication) {
         return new PostingSummaryResponse(
                 posting.getId(),
                 new CompanyResponse(null, posting.getCompany().getName(), null, null),

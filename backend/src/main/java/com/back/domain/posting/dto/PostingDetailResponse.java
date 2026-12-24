@@ -1,6 +1,5 @@
 package com.back.domain.posting.dto;
 
-import com.back.domain.posting.dto.PostingSummaryResponse.MyApplication;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.MatchMode;
 import com.back.domain.posting.entity.PostingRequirement;
@@ -37,15 +36,9 @@ public record PostingDetailResponse(
                 posting.getUpdatedAt().atZone(ZoneId.systemDefault()).toOffsetDateTime());
     }
 
-    /** 내린 공고. 응답 모양은 같고 {@link PostingSummaryResponse#takenDown}의 값만 남긴다. */
-    public static PostingDetailResponse takenDown(JobPosting posting, MyApplication myApplication) {
-        return new PostingDetailResponse(
-                PostingSummaryResponse.takenDown(posting, myApplication),
-                null,
-                null,
-                null,
-                Requirements.of(List.of(), Map.of()),
-                null);
+    /** 내린 공고. 응답 모양은 같고 {@link PostingSummaryResponse#of}가 내린 공고에 남기는 값만 남긴다. */
+    public static PostingDetailResponse takenDown(PostingSummaryResponse summary) {
+        return new PostingDetailResponse(summary, null, null, null, Requirements.of(List.of(), Map.of()), null);
     }
 
     /** 종류별 요건. 없는 종류는 빈 목록이다. */
