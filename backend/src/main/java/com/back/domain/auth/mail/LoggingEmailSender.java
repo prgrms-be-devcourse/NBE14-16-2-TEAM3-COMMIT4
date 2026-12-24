@@ -29,6 +29,15 @@ public class LoggingEmailSender implements EmailSender {
         }
     }
 
+    @Override
+    public void sendPasswordResetLink(String email, String link) {
+        if (showSecrets) {
+            log.info("[메일 대신 로그] 비밀번호 재설정 링크: {} → {}", email, link);
+        } else {
+            log.warn("[메일 대신 로그] 비밀번호 재설정 링크를 만들었지만 메일을 보내지 않았어요: {}", maskEmail(email));
+        }
+    }
+
     /** {@code jiwon@example.com} → {@code ji***@example.com}. */
     static String maskEmail(String email) {
         int at = email.indexOf('@');

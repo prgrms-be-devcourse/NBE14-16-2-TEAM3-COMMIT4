@@ -133,7 +133,7 @@ public class SignupService {
 
         // 저장이 모두 끝난 뒤에 코드를 지운다. 저장에 실패하면 같은 코드로 다시 가입할 수 있다.
         emailCodeRepository.delete(email);
-        IssuedTokens tokens = authService.issueTokens(userId);
+        IssuedTokens tokens = authService.issueTokens(user);
         return new LoginResult(tokens, user);
     }
 

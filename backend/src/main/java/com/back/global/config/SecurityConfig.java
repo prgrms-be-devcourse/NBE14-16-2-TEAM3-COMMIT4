@@ -46,6 +46,9 @@ public class SecurityConfig {
         "/api/v1/auth/login",
         "/api/v1/auth/token/refresh",
         "/api/v1/auth/logout",
+        // 비밀번호 재설정 메일 보내기와 새 비밀번호 정하기 (명세 1-8, 1-9)
+        "/api/v1/auth/password-reset",
+        "/api/v1/auth/password-reset/confirm",
         // 화면에서 고를 보기 (기준 데이터)
         "/api/v1/skills",
         "/api/v1/regions",

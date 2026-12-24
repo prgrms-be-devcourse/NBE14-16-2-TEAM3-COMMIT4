@@ -8,9 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.back.domain.auth.controller.RefreshTokenCookie;
 import com.back.domain.auth.dto.SignupRequest;
-import com.back.domain.auth.mail.EmailSender;
 import com.back.domain.auth.repository.EmailCodeRepository;
 import com.back.domain.auth.service.SignupService;
+import com.back.domain.auth.support.RecordingEmailSender;
+import com.back.domain.auth.support.RecordingMailConfig;
 import com.back.domain.notification.entity.NotificationSetting;
 import com.back.domain.notification.entity.NotificationTiming;
 import com.back.domain.notification.entity.TimingKind;
@@ -26,8 +27,6 @@ import com.back.support.IntegrationTest;
 import com.jayway.jsonpath.JsonPath;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,11 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -53,7 +49,7 @@ import org.springframework.transaction.annotation.Transactional;
 @IntegrationTest
 @AutoConfigureMockMvc
 @Transactional
-@Import(SignupIntegrationTest.MailConfig.class)
+@Import(RecordingMailConfig.class)
 class SignupIntegrationTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
@@ -383,42 +379,5 @@ class SignupIntegrationTest {
                           "agreements": {"service": %s, "privacy": %s, "recommendNotification": %s}
                         }
                         """.formatted(email, code, nickname, password, passwordConfirm, service, privacy, recommend));
-    }
-
-    /** 보낸 코드를 이메일별로 기억한다. 실제 메일 대신 쓴다. 고른 이메일로는 발송 실패를 흉내 낸다. */
-    static class RecordingEmailSender implements EmailSender {
-
-        private final Map<String, String> codes = new ConcurrentHashMap<>();
-        private final Set<String> failing = ConcurrentHashMap.newKeySet();
-
-        @Override
-        public void sendSignupCode(String email, String code) {
-            if (failing.contains(email)) {
-                throw new IllegalStateException("메일 발송 실패 (테스트)");
-            }
-            codes.put(email, code);
-        }
-
-        void failFor(String email) {
-            failing.add(email);
-        }
-
-        void stopFailing(String email) {
-            failing.remove(email);
-        }
-
-        String lastCode(String email) {
-            return codes.get(email);
-        }
-    }
-
-    @TestConfiguration
-    static class MailConfig {
-
-        @Bean
-        @Primary
-        RecordingEmailSender recordingEmailSender() {
-            return new RecordingEmailSender();
-        }
     }
 }

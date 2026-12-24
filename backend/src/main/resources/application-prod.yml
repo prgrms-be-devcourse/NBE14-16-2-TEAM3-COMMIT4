@@ -11,6 +11,8 @@ spring:
       password: ${REDIS_PASSWORD:}
 
 app:
+  # 메일 링크에 넣을 프론트 주소 (예: https://example.com). 빠뜨리면 앱이 켜지지 않는다.
+  frontend-url: ${FRONTEND_URL}
   storage:
     # 서버를 새로 배포해도 지워지지 않는 디스크의 폴더여야 한다.
     path: ${FILE_STORAGE_PATH}
