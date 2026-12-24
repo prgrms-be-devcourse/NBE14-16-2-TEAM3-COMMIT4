@@ -247,3 +247,38 @@ describe("공고 목록: 조건", () => {
     expect(screen.queryByRole("checkbox", { name: "신입" })).toBeNull();
   });
 });
+
+describe("공고 목록: 더 보기", () => {
+  const two = (url: URL) =>
+    ok(url.searchParams.get("cursor") ? page([3], 3) : page([1, 2], 3, "2027-01-01_2"));
+
+  it("남은 수를 보여 주고, 누르면 cursor 로 이어 붙인다", async () => {
+    const calls = server(two);
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+
+    press("더 보기 1개 남음");
+
+    expect(await screen.findByText("공고 3")).toBeTruthy();
+    expect(screen.getByText("공고 1")).toBeTruthy();
+    expect(calls).toContain("/postings?cursor=2027-01-01_2");
+    expect(screen.queryByRole("button", { name: /더 보기/ })).toBeNull();
+  });
+
+  it("더 보기가 실패해도 받은 목록은 남고 다시 시도할 수 있다", async () => {
+    let broken = true;
+    server((url) =>
+      broken && url.searchParams.has("cursor") ? fail(500, "ERROR", "실패") : two(url),
+    );
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+
+    press("더 보기 1개 남음");
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.getByText("공고 2")).toBeTruthy();
+
+    broken = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText("공고 3")).toBeTruthy();
+  });
+});

@@ -111,6 +111,25 @@ function Results({
           <JobRow key={item.id} posting={item} now={now} />
         ))}
       </div>
+      {list.hasNextPage && (
+        <div className="more">
+          {/* 실패하면 받은 목록은 두고 같은 자리에서 다시 부른다. */}
+          <button
+            type="button"
+            className="btn"
+            disabled={list.isFetchingNextPage}
+            onClick={() => list.fetchNextPage()}
+          >
+            {list.isFetchNextPageError ? (
+              "다시 시도"
+            ) : (
+              <>
+                더 보기 <span className="text-sub">{totalCount - items.length}개 남음</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
     </>
   );
 }
