@@ -21,6 +21,7 @@ import java.text.Normalizer;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -48,6 +49,12 @@ public class DocumentService {
     private final TransactionTemplate transactionTemplate;
 
     public DocumentUploadResponse upload(Long userId, DocType docType, DocumentUploadRequest request) {
+        return upload(userId, docType, request, version -> {});
+    }
+
+    /** 문서를 저장한 트랜잭션 안에서 {@code afterSave} 까지 실행한다. 여기서 실패하면 문서와 파일도 남지 않는다. */
+    public DocumentUploadResponse upload(
+            Long userId, DocType docType, DocumentUploadRequest request, Consumer<DocumentVersion> afterSave) {
         return storeFile(userId, request.file(), storedFile -> {
             boolean autoBase = docType != DocType.ETC && !documentRepository.existsByUserIdAndDocType(userId, docType);
             Document document = new Document(userId, docType, request.name());
@@ -55,6 +62,7 @@ public class DocumentService {
             documentRepository.save(document);
             DocumentVersion version = documentVersionRepository.save(
                     new DocumentVersion(document, versionNo, storedFile, request.memo()));
+            afterSave.accept(version);
             return new DocumentUploadResponse(document.getId(), VersionUploadResponse.from(version), autoBase, null);
         });
     }
@@ -85,6 +93,10 @@ public class DocumentService {
         StoredFileInfo info = documentVersionRepository
                 .findFileInfo(versionId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        return open(info);
+    }
+
+    public DownloadFile open(StoredFileInfo info) {
         return new DownloadFile(fileStorage.load(info.storageKey()), info.originalName(), info.mimeType());
     }
 
@@ -96,8 +108,10 @@ public class DocumentService {
      *
      * <p>커밋을 시작한 뒤에 난 오류는 DB 에 저장됐는지 알 수 없어서 파일을 남긴다. 스프링의 afterCompletion 은 쓰지 않는다. 커밋
      * 응답이 끊겨도 롤백(STATUS_ROLLED_BACK)이라고 알려 주기 때문이다.
+     *
+     * <p>다른 트랜잭션 안에서 부르지 않는다. 바깥 커밋이 실패하면 저장한 파일을 지우지 못한다.
      */
-    private <T> T storeFile(Long userId, MultipartFile file, Function<StoredFile, T> saveRows) {
+    public <T> T storeFile(Long userId, MultipartFile file, Function<StoredFile, T> saveRows) {
         String fileName = checkFileName(file);
         checkFileSize(file);
 

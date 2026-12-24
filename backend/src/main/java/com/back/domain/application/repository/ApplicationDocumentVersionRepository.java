@@ -1,7 +1,10 @@
 package com.back.domain.application.repository;
 
 import com.back.domain.application.entity.ApplicationDocumentVersion;
+import com.back.domain.document.entity.DocType;
+import com.back.domain.document.repository.StoredFileInfo;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -15,4 +18,20 @@ public interface ApplicationDocumentVersionRepository extends JpaRepository<Appl
     @Modifying
     @Query("delete from ApplicationDocumentVersion v where v.applicationDocument.id = :applicationDocumentId")
     void deleteByApplicationDocumentId(Long applicationDocumentId);
+
+    @Query("""
+            select new com.back.domain.document.repository.StoredFileInfo(f.storageKey, f.originalName, f.mimeType)
+            from ApplicationDocumentVersion v join v.storedFile f
+            where v.id = :versionId and v.applicationDocument.application.userId = :userId
+            """)
+    Optional<StoredFileInfo> findFileInfo(Long versionId, Long userId);
+
+    @Query("""
+            select new com.back.domain.application.repository.ApplicationVersionInfo(
+                v.id, v.versionNo, f.originalName, v.createdAt)
+            from ApplicationDocumentVersion v join v.storedFile f
+            where v.applicationDocument.application.id = :applicationId and v.applicationDocument.docType = :docType
+            order by v.versionNo desc
+            """)
+    List<ApplicationVersionInfo> findVersions(Long applicationId, DocType docType);
 }
