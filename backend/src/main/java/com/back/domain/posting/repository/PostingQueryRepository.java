@@ -59,6 +59,27 @@ public class PostingQueryRepository {
                 .fetchOne();
     }
 
+    /** 내게 추천된 공고 가운데 지원할 수 있는 것을 점수 높은 순으로 준다. */
+    public List<JobPosting> findRecommended(Long userId, LocalDate today, int limit) {
+        return queryFactory
+                .selectFrom(jobPosting)
+                .join(jobPosting.company, company)
+                .fetchJoin()
+                .leftJoin(jobPosting.region, region)
+                .fetchJoin()
+                .join(recommendationScore)
+                .on(recommendationScore.posting.eq(jobPosting), recommendationScore.userId.eq(userId))
+                .where(
+                        recommendationScore.recommended.isTrue(),
+                        visibleTo(userId),
+                        stillOpen(today),
+                        notTakenDown(),
+                        jobPosting.sourceRemovedAt.isNull())
+                .orderBy(recommendationScore.totalScore.desc(), jobPosting.id.asc())
+                .limit(limit)
+                .fetch();
+    }
+
     public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to, Set<PostingView> views) {
         DateExpression<LocalDate> removedOn =
                 Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);

@@ -2,8 +2,10 @@ package com.back.domain.home.service;
 
 import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.service.ApplicationQueryService;
+import com.back.domain.career.dto.CareerProfileResponse;
 import com.back.domain.career.service.CareerProfileService;
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentRepository;
 import com.back.domain.home.dto.HomeResponse;
 import com.back.domain.home.dto.HomeResponse.BlockedReason;
@@ -12,13 +14,19 @@ import com.back.domain.home.dto.HomeResponse.DayItem;
 import com.back.domain.home.dto.HomeResponse.Headline;
 import com.back.domain.home.dto.HomeResponse.NextItem;
 import com.back.domain.home.dto.HomeResponse.Onboarding;
+import com.back.domain.home.dto.HomeResponse.Recommendations;
 import com.back.domain.home.dto.HomeResponse.Step;
 import com.back.domain.home.dto.HomeResponse.StepKey;
 import com.back.domain.home.dto.HomeResponse.Summary;
+import com.back.domain.home.dto.HomeResponse.UnavailableReason;
 import com.back.domain.home.dto.HomeResponse.UpcomingItem;
+import com.back.domain.posting.dto.PostingSummaryResponse;
 import com.back.domain.posting.dto.PostingView;
 import com.back.domain.posting.repository.PostingDeadline;
 import com.back.domain.posting.repository.PostingQueryRepository;
+import com.back.domain.posting.service.PostingQueryService;
+import com.back.domain.reference.dto.ReferenceResponse;
+import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.schedule.dto.CalendarLayer;
 import com.back.domain.schedule.dto.CalendarResponse.Event;
 import com.back.domain.schedule.dto.CalendarResponse.EventType;
@@ -49,13 +57,17 @@ public class HomeService {
 
     private static final int DAYS = 7;
     private static final int UPCOMING_LIMIT = 5;
+    private static final int RECOMMENDATION_LIMIT = 4;
+    private static final int CONDITION_NAME_LIMIT = 2;
     private static final Set<ApplicationStatus> FINISHED =
             EnumSet.of(ApplicationStatus.FINAL_PASSED, ApplicationStatus.REJECTED);
 
     private final ApplicationQueryService applicationQueryService;
     private final UserRepository userRepository;
     private final DocumentRepository documentRepository;
+    private final BaseDocumentRepository baseDocumentRepository;
     private final CareerProfileService careerProfileService;
+    private final PostingQueryService postingQueryService;
     private final ScheduleRepository scheduleRepository;
     private final PostingQueryRepository postingQueryRepository;
     private final Clock clock;
@@ -92,7 +104,8 @@ public class HomeService {
                 summary(statusCounts, schedules, deadlines),
                 week(today, events, deadlines),
                 events.stream().limit(UPCOMING_LIMIT).map(UpcomingItem::from).toList(),
-                statusCounts);
+                statusCounts,
+                recommendations(userId, today, profileFilled));
     }
 
     private static List<Day> week(LocalDate today, List<Event> events, List<PostingDeadline> deadlines) {
@@ -125,6 +138,38 @@ public class HomeService {
                         hasApplication ? null : BlockedReason.NO_SAVED_POSTING));
         return new Onboarding(documentTypes.isEmpty() || !hasApplication, steps, (int)
                 steps.stream().filter(Step::done).count());
+    }
+
+    private Recommendations recommendations(Long userId, LocalDate today, boolean profileFilled) {
+        if (!profileFilled) {
+            return new Recommendations(null, List.of(), UnavailableReason.CAREER_PROFILE_REQUIRED);
+        }
+        if (baseDocumentRepository.findVersionId(userId, DocType.RESUME).isEmpty()) {
+            return new Recommendations(null, List.of(), UnavailableReason.BASE_RESUME_REQUIRED);
+        }
+        List<PostingSummaryResponse> items = postingQueryService.summarize(
+                userId, postingQueryRepository.findRecommended(userId, today, RECOMMENDATION_LIMIT));
+        return new Recommendations(
+                conditionText(careerProfileService.get(userId)),
+                items,
+                items.isEmpty() ? UnavailableReason.NO_RECOMMENDATIONS : null);
+    }
+
+    private static String conditionText(CareerProfileResponse profile) {
+        String jobCategories = shorten(
+                profile.jobCategories().stream().map(JobCategory::getLabel).toList());
+        String career = profile.careerYears() == 0 ? "신입" : "경력 " + profile.careerYears() + "년";
+        String regions =
+                shorten(profile.regions().stream().map(ReferenceResponse::name).toList());
+        return Stream.of(jobCategories, career, regions)
+                .filter(part -> !part.isEmpty())
+                .collect(Collectors.joining(" · "));
+    }
+
+    private static String shorten(List<String> names) {
+        String shown = names.stream().limit(CONDITION_NAME_LIMIT).collect(Collectors.joining(", "));
+        int hidden = names.size() - CONDITION_NAME_LIMIT;
+        return hidden > 0 ? shown + " 외 " + hidden + "개" : shown;
     }
 
     private static Summary summary(

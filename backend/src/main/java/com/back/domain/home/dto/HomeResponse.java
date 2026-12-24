@@ -1,6 +1,7 @@
 package com.back.domain.home.dto;
 
 import com.back.domain.application.entity.ApplicationStatus;
+import com.back.domain.posting.dto.PostingSummaryResponse;
 import com.back.domain.schedule.dto.CalendarResponse.Event;
 import com.back.domain.schedule.dto.CalendarResponse.EventType;
 import com.back.domain.schedule.entity.ScheduleKind;
@@ -19,7 +20,8 @@ public record HomeResponse(
         Summary summary,
         List<Day> week,
         List<UpcomingItem> upcoming,
-        Map<ApplicationStatus, Long> statusCounts) {
+        Map<ApplicationStatus, Long> statusCounts,
+        Recommendations recommendations) {
 
     public record Headline(NextItem nextItem, int weekCount, int todayCount) {}
 
@@ -52,6 +54,15 @@ public record HomeResponse(
 
     public record Summary(
             long preparingCount, long inProgressCount, long deadlineWithin7DaysCount, int schedulesWithin7DaysCount) {}
+
+    public record Recommendations(
+            String conditionText, List<PostingSummaryResponse> items, UnavailableReason unavailableReason) {}
+
+    public enum UnavailableReason {
+        CAREER_PROFILE_REQUIRED,
+        BASE_RESUME_REQUIRED,
+        NO_RECOMMENDATIONS
+    }
 
     public record Day(LocalDate date, boolean isToday, boolean isWeekend, List<DayItem> items, int moreCount) {
 

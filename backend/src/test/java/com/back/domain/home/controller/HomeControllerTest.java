@@ -291,15 +291,124 @@ class HomeControllerTest {
     }
 
     @Test
-    @DisplayName("다른 사용자의 일정, 지원, 문서, 프로필은 나오지 않는다")
+    @DisplayName("recommendations 는 점수가 높은 4개이고, 같으면 먼저 생긴 공고가 앞이다")
+    void recommendations() throws Exception {
+        fillProfile();
+        setBaseResume();
+        Long low = recommendedPosting("70.00");
+        Long tiedFirst = recommendedPosting("80.00");
+        Long top = recommendedPosting("90.00");
+        Long tiedSecond = recommendedPosting("80.00");
+        recommendedPosting("60.00");
+
+        DocumentContext home = home();
+
+        assertThat(home.<List<Integer>>read("$.data.recommendations.items[*].id"))
+                .containsExactly(top.intValue(), tiedFirst.intValue(), tiedSecond.intValue(), low.intValue());
+        assertThat(home.<Map<String, Object>>read("$.data.recommendations.items[0]"))
+                .containsKeys("title", "company", "deadline", "skills", "region", "myApplication");
+        assertThat(home.<Object>read("$.data.recommendations.unavailableReason"))
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("닫힌 공고, 마감이 지난 공고, 원문이나 회사 요청으로 내린 공고, 추천 아닌 공고는 추천에서 뺀다")
+    void recommendationFilters() throws Exception {
+        fillProfile();
+        setBaseResume();
+        Long dueToday = recommendedPosting("10.00");
+        jdbc.update("update job_postings set deadline = ? where id = ?", today, dueToday);
+        Long closed = recommendedPosting("90.00");
+        jdbc.update("update job_postings set status = 'CLOSED' where id = ?", closed);
+        Long expired = recommendedPosting("90.00");
+        jdbc.update("update job_postings set deadline = ? where id = ?", today.minusDays(1), expired);
+        Long removed = recommendedPosting("90.00");
+        jdbc.update("update job_postings set source_removed_at = now() where id = ?", removed);
+        Long takenDown = recommendedPosting("90.00");
+        jdbc.update("update job_postings set source_url = concat('removed:', id) where id = ?", takenDown);
+        Long notRecommended = recommendedPosting("90.00");
+        jdbc.update("update recommendation_scores set is_recommended = false where posting_id = ?", notRecommended);
+
+        assertThat(home().<List<Integer>>read("$.data.recommendations.items[*].id"))
+                .containsExactly(dueToday.intValue());
+    }
+
+    @Test
+    @DisplayName("conditionText 는 추천에 쓴 직무, 연차, 지역을 이어 붙인 한 줄이다")
+    void conditionText() throws Exception {
+        fillProfile();
+        setBaseResume();
+        assertThat(conditionTextOf(home())).isEqualTo("백엔드 · 신입");
+
+        jdbc.update("update career_profiles set career_years = 3 where user_id = ?", userId);
+        addJobCategories("FRONTEND");
+        addRegions("서울", "원격");
+        assertThat(conditionTextOf(home())).isEqualTo("백엔드, 프론트엔드 · 경력 3년 · 서울, 원격");
+    }
+
+    @Test
+    @DisplayName("conditionText 는 직무와 지역을 앞의 2개까지만 적고 나머지는 개수로 줄인다")
+    void conditionTextShortened() throws Exception {
+        fillProfile();
+        setBaseResume();
+        addJobCategories("FRONTEND", "MOBILE", "DATA", "INFRA");
+        addRegions("서울", "부산", "대구");
+
+        assertThat(conditionTextOf(home())).isEqualTo("백엔드, 프론트엔드 외 3개 · 신입 · 서울, 부산 외 1개");
+    }
+
+    @Test
+    @DisplayName("추천을 계산할 수 없으면 conditionText 는 null 이다")
+    void conditionTextUnavailable() throws Exception {
+        assertThat(conditionTextOf(home())).isNull();
+
+        fillProfile();
+        assertThat(conditionTextOf(home())).isNull();
+    }
+
+    @Test
+    @DisplayName("unavailableReason 은 커리어 프로필, 베이스 이력서, 추천 없음 순서로 먼저 해당하는 것이다")
+    void unavailableReason() throws Exception {
+        Long postingId = recommendedPosting("90.00");
+        DocumentContext nothing = home();
+
+        fillProfile();
+        Long portfolioId = fixture.addDocument(userId, "PORTFOLIO", "포트폴리오");
+        fixture.setBase(userId, "PORTFOLIO", fixture.addVersion(portfolioId, 1, null, "본문"));
+        DocumentContext withoutResume = home();
+
+        setBaseResume();
+        jdbc.update("delete from recommendation_scores where posting_id = ?", postingId);
+        DocumentContext withoutScores = home();
+
+        assertThat(nothing.<String>read("$.data.recommendations.unavailableReason"))
+                .isEqualTo("CAREER_PROFILE_REQUIRED");
+        assertThat(nothing.<List<Object>>read("$.data.recommendations.items")).isEmpty();
+        assertThat(withoutResume.<String>read("$.data.recommendations.unavailableReason"))
+                .isEqualTo("BASE_RESUME_REQUIRED");
+        assertThat(withoutResume.<List<Object>>read("$.data.recommendations.items"))
+                .isEmpty();
+        assertThat(withoutScores.<String>read("$.data.recommendations.unavailableReason"))
+                .isEqualTo("NO_RECOMMENDATIONS");
+    }
+
+    @Test
+    @DisplayName("다른 사용자의 일정, 지원, 문서, 프로필, 추천과 다른 사용자가 가져온 공고는 나오지 않는다")
     void othersDataNeverLeaks() throws Exception {
         Long otherId = fixture.createUser();
         Long othersApplicationId = savedPosting(otherId, "당근", "백엔드", today.plusDays(1));
         addSchedule(othersApplicationId, "당근 면접", today, "23:59");
         fixture.addDocument(otherId, "RESUME", "남의 이력서");
         jdbc.update("insert into career_profiles (user_id, career_years) values (?, 3)", otherId);
+        Long othersRecommended = recommendedPosting("90.00");
+        jdbc.update("update recommendation_scores set user_id = ? where posting_id = ?", otherId, othersRecommended);
+        Long othersImport = recommendedPosting("80.00");
+        jdbc.update(
+                "update job_postings set source_type = 'USER', owner_user_id = ? where id = ?", otherId, othersImport);
         fillProfile();
         DocumentContext home = home();
+        setBaseResume();
+        DocumentContext withResume = home();
 
         assertThat(home.<Boolean>read("$.data.isFirstVisit")).isTrue();
         assertThat(home.<List<Boolean>>read("$.data.onboarding.steps[*].done"))
@@ -309,6 +418,10 @@ class HomeControllerTest {
         assertThat(home.<Integer>read("$.data.summary.preparingCount")).isZero();
         assertThat(home.<Integer>read("$.data.summary.schedulesWithin7DaysCount"))
                 .isZero();
+        assertThat(withResume.<String>read("$.data.recommendations.conditionText"))
+                .isEqualTo("백엔드 · 신입");
+        assertThat(withResume.<List<Object>>read("$.data.recommendations.items"))
+                .isEmpty();
     }
 
     private Long savedPosting(Long ownerId, String companyName, String title, LocalDate deadline) {
@@ -341,8 +454,46 @@ class HomeControllerTest {
         jdbc.update("insert into career_profile_skills (user_id, skill_id) select ?, min(id) from skills", userId);
     }
 
+    private void addJobCategories(String... jobCategories) {
+        for (String jobCategory : jobCategories) {
+            jdbc.update(
+                    "insert into career_profile_job_categories (user_id, job_category) values (?, ?)",
+                    userId,
+                    jobCategory);
+        }
+    }
+
+    private void addRegions(String... names) {
+        for (String name : names) {
+            jdbc.update(
+                    "insert into career_profile_regions (user_id, region_id) select ?, id from regions where name = ?",
+                    userId,
+                    name);
+        }
+    }
+
+    private void setBaseResume() {
+        Long documentId = fixture.addDocument(userId, "RESUME", "이력서");
+        fixture.setBase(userId, "RESUME", fixture.addVersion(documentId, 1, null, "본문"));
+    }
+
+    private Long recommendedPosting(String totalScore) {
+        Long postingId = postingIdOf(savedPosting(fixture.createUser(), "회사", "추천 공고", null));
+        jdbc.update(
+                "insert into recommendation_scores (user_id, posting_id, required_score, preferred_score, talent_score,"
+                        + " total_score, is_recommended) values (?, ?, 0, 0, 0, ?, true)",
+                userId,
+                postingId,
+                totalScore);
+        return postingId;
+    }
+
     private Long postingIdOf(Long applicationId) {
         return jdbc.queryForObject("select posting_id from applications where id = ?", Long.class, applicationId);
+    }
+
+    private static String conditionTextOf(DocumentContext home) {
+        return home.read("$.data.recommendations.conditionText");
     }
 
     private DocumentContext home() throws Exception {
