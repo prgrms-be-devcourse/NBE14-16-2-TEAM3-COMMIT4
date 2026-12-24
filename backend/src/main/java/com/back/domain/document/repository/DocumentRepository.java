@@ -5,12 +5,18 @@ import com.back.domain.document.entity.Document;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface DocumentRepository extends JpaRepository<Document, Long> {
 
     /** 내 문서만 찾는다. 남의 문서는 없는 것으로 본다. */
     Optional<Document> findByIdAndUserId(Long id, Long userId);
+
+    /** 이름만 바꾸고 바뀐 행 수를 돌려준다. 업로드와 겹치지 않게 회원 행을 먼저 잠그고 부른다(lockUser). */
+    @Modifying
+    @Query("update Document d set d.name = :name where d.id = :id and d.userId = :userId")
+    int rename(Long id, Long userId, String name);
 
     boolean existsByUserIdAndDocType(Long userId, DocType docType);
 
@@ -44,6 +50,26 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
             group by v.document_id
             """, nativeQuery = true)
     List<DocumentCount> countAttachedApplications(List<Long> documentIds, Long userId);
+
+    /** 이 문서의 버전을 붙인 모든 지원. 남의 지원도 DB 가 삭제를 막으므로 회원 조건 없이 찾는다. */
+    @Query(value = """
+            select v.id as versionId, a.id as applicationId, a.user_id as userId
+            from document_versions v
+            join application_documents ad on ad.source_version_id = v.id
+            join applications a on a.id = ad.application_id
+            where v.document_id = :documentId
+            order by a.id
+            """, nativeQuery = true)
+    List<Attachment> findAttachments(Long documentId);
+
+    interface Attachment {
+
+        Long getVersionId();
+
+        Long getApplicationId();
+
+        Long getUserId();
+    }
 
     interface TypeCount {
 

@@ -17,10 +17,10 @@ class ErrorCodeTest {
         "404, NOT_FOUND",
         "405, METHOD_NOT_ALLOWED",
         "406, NOT_ACCEPTABLE",
-        "409, INVALID_INPUT",
+        "409, CONFLICT",
         "413, PAYLOAD_TOO_LARGE",
         "415, UNSUPPORTED_MEDIA_TYPE",
-        "429, INVALID_INPUT",
+        "429, TOO_MANY_REQUESTS",
         "500, INTERNAL_ERROR",
         "503, INTERNAL_ERROR"
     })

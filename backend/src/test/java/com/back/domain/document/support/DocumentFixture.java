@@ -23,6 +23,7 @@ public class DocumentFixture {
     private final List<Path> filesBefore;
     private final List<Long> userIds = new ArrayList<>();
     private final List<Long> companyIds = new ArrayList<>();
+    private final List<String> storageKeys = new ArrayList<>();
 
     public DocumentFixture(JdbcTemplate jdbc, String folder) throws IOException {
         this.jdbc = jdbc;
@@ -58,21 +59,67 @@ public class DocumentFixture {
 
     /** 파일 행과 버전 행을 넣는다. text 가 null 이면 추출에 실패한 파일이다. 파일 이름은 v번호.pdf, 크기는 100 이다. */
     public Long addVersion(Long documentId, int versionNo, String memo, String text) {
+        String storageKey = newStorageKey();
         Long fileId = insert(
                 "insert into stored_files"
                         + " (user_id, storage_key, original_name, size_bytes, mime_type, extracted_text, extract_status)"
                         + " select user_id, ?, ?, 100, 'application/pdf', ?, ? from documents where id = ?",
-                UUID.randomUUID().toString(),
+                storageKey,
                 "v" + versionNo + ".pdf",
                 text,
                 text == null ? "FAILED" : "SUCCESS",
                 documentId);
+        return addVersionWithFile(documentId, versionNo, memo, fileId);
+    }
+
+    /** 이미 있는 파일 행을 함께 쓰는 버전을 넣는다. */
+    public Long addVersionWithFile(Long documentId, int versionNo, String memo, Long fileId) {
         return insert(
                 "insert into document_versions (document_id, version_no, stored_file_id, memo) values (?, ?, ?, ?)",
                 documentId,
                 versionNo,
                 fileId,
                 memo);
+    }
+
+    /** 아무도 안 쓰는 파일 행을 넣는다. 크기는 100 이다. */
+    public Long addFile(Long userId) {
+        return insert(
+                "insert into stored_files (user_id, storage_key, original_name, size_bytes, mime_type, extract_status)"
+                        + " values (?, ?, 'file.pdf', 100, 'application/pdf', 'FAILED')",
+                userId,
+                newStorageKey());
+    }
+
+    public Long fileIdOf(Long versionId) {
+        return jdbc.queryForObject("select stored_file_id from document_versions where id = ?", Long.class, versionId);
+    }
+
+    public String storageKeyOf(Long fileId) {
+        return jdbc.queryForObject("select storage_key from stored_files where id = ?", String.class, fileId);
+    }
+
+    /** 파일 행의 실제 파일을 폴더에 만든다. */
+    public Path writeFile(Long fileId) throws IOException {
+        return Files.writeString(folder.resolve(storageKeyOf(fileId)), "내용");
+    }
+
+    /** 그 파일 행이 남아 있는지. */
+    public boolean fileExists(Long fileId) {
+        return jdbc.queryForObject("select count(*) from stored_files where id = ?", Integer.class, fileId) == 1;
+    }
+
+    /** 실제 파일을 지우라고 적혀 있는지. */
+    public boolean isDeletionRequested(String storageKey) {
+        return jdbc.queryForObject(
+                        "select count(*) from file_deletions where storage_key = ?", Integer.class, storageKey)
+                == 1;
+    }
+
+    private String newStorageKey() {
+        String storageKey = UUID.randomUUID().toString();
+        storageKeys.add(storageKey);
+        return storageKey;
     }
 
     public void setBase(Long userId, String docType, Long versionId) {
@@ -96,12 +143,35 @@ public class DocumentFixture {
                 "insert into applications (user_id, posting_id, status) values (?, ?, ?)", userId, postingId, status);
     }
 
-    public void attach(Long applicationId, String docType, Long versionId) {
-        jdbc.update(
+    public Long attach(Long applicationId, String docType, Long versionId) {
+        return insert(
                 "insert into application_documents (application_id, doc_type, source_version_id) values (?, ?, ?)",
                 applicationId,
                 docType,
                 versionId);
+    }
+
+    /** 붙인 문서(attach 의 결과)에 공고 안 버전을 더한다. 번호는 2부터다. */
+    public Long addApplicationVersion(Long applicationDocumentId, int versionNo, Long fileId) {
+        return insert(
+                "insert into application_document_versions (application_document_id, version_no, stored_file_id)"
+                        + " values (?, ?, ?)",
+                applicationDocumentId,
+                versionNo,
+                fileId);
+    }
+
+    /** 제출 기록을 남긴다. */
+    public void submit(Long applicationId, String docType, Long fileId) {
+        Long historyId = insert(
+                "insert into application_status_histories (application_id, status) values (?, 'APPLIED')",
+                applicationId);
+        jdbc.update(
+                "insert into submitted_documents (status_history_id, doc_type, stored_file_id, version_label)"
+                        + " values (?, ?, ?, '이력서 v1')",
+                historyId,
+                docType,
+                fileId);
     }
 
     private Long insert(String sql, Object... values) {
@@ -147,7 +217,14 @@ public class DocumentFixture {
             jdbc.update("delete from job_postings where company_id = ?", companyId);
             jdbc.update("delete from companies where id = ?", companyId);
         }
+        // file_deletions 에는 회원 칸이 없어서 이 테스트가 만든 storage_key 로 지운다
+        for (String storageKey : storageKeys) {
+            jdbc.update("delete from file_deletions where storage_key = ?", storageKey);
+        }
         for (Path file : files()) {
+            jdbc.update(
+                    "delete from file_deletions where storage_key = ?",
+                    file.getFileName().toString());
             Files.delete(file);
         }
     }

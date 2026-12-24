@@ -48,12 +48,18 @@ public class FileStorage {
         return new FileSystemResource(file);
     }
 
-    /** 지우지 못해도 예외를 던지지 않고, 나중에 손으로 지울 수 있게 storageKey 를 로그에 남긴다. */
-    public void delete(String storageKey) {
+    /**
+     * 지우지 못해도 예외를 던지지 않고, 나중에 손으로 지울 수 있게 storageKey 를 로그에 남긴다.
+     *
+     * @return 이제 파일이 없으면 true(원래 없었어도 true), 지우지 못했으면 false
+     */
+    public boolean delete(String storageKey) {
         try {
             Files.deleteIfExists(root.resolve(storageKey));
+            return true;
         } catch (IOException e) {
             log.error("파일을 지우지 못했습니다. storageKey={}", storageKey, e);
+            return false;
         }
     }
 }
