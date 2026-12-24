@@ -63,6 +63,60 @@ class ApplicationDeleteTest {
     }
 
     @Test
+    @DisplayName("미리 보기는 이 지원과 함께 지워질 것의 개수를 종류마다 준다")
+    void preview() throws Exception {
+        Long applicationId = application("APPLIED");
+        Long slotId = fixture.attach(applicationId, "RESUME", version("RESUME"));
+        fixture.attach(applicationId, "PORTFOLIO", version("PORTFOLIO"));
+        Long submittedFileId = fixture.addFile(userId);
+        fixture.addApplicationVersion(slotId, 2, fixture.addFile(userId));
+        fixture.addApplicationVersion(slotId, 3, fixture.addFile(userId));
+        fixture.addApplicationVersion(slotId, 4, submittedFileId);
+        fixture.submit(applicationId, "RESUME", submittedFileId);
+        addSchedules(applicationId, 4);
+        addAnalyses(applicationId, 5);
+        applicationWithOneOfEach();
+
+        String response = body(preview(applicationId).andExpect(status().isOk()));
+
+        assertThat(JsonPath.<Map<String, Integer>>read(response, "$.data"))
+                .isEqualTo(Map.of(
+                        "attachedDocumentCount", 2,
+                        "applicationVersionCount", 3,
+                        "scheduleCount", 4,
+                        "historyCount", 1,
+                        "analysisCount", 5,
+                        "exclusiveFileCount", 3));
+    }
+
+    @Test
+    @DisplayName("미리 보기의 파일 수는 실제로 지워진 파일 수와 같다. 내 문서나 다른 지원이 함께 쓰는 파일은 세지 않는다")
+    void previewMatchesDeletedFiles() throws Exception {
+        Long applicationId = application("APPLIED");
+        Long slotId = fixture.attach(applicationId, "RESUME", version("RESUME"));
+        Long documentFileId = fixture.fileIdOf(version("PORTFOLIO"));
+        Long otherPostingVersionFileId = fixture.addFile(userId);
+        Long otherSubmittedFileId = fixture.addFile(userId);
+        fixture.addApplicationVersion(slotId, 2, fixture.addFile(userId));
+        fixture.addApplicationVersion(slotId, 3, documentFileId);
+        fixture.addApplicationVersion(slotId, 4, otherPostingVersionFileId);
+        fixture.addApplicationVersion(slotId, 5, otherSubmittedFileId);
+        fixture.submit(applicationId, "RESUME", fixture.addFile(userId));
+        Long otherApplicationId = application("APPLIED");
+        fixture.addApplicationVersion(
+                fixture.attach(otherApplicationId, "RESUME", version("RESUME")), 2, otherPostingVersionFileId);
+        fixture.submit(otherApplicationId, "RESUME", otherSubmittedFileId);
+        int filesBefore = fixture.count("stored_files");
+
+        preview(applicationId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.exclusiveFileCount").value(2));
+        deleteApplication(applicationId).andExpect(status().isNoContent());
+
+        assertThat(filesBefore - fixture.count("stored_files")).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("지우면 목록과 상세에서 사라지고, 그 공고를 다시 담을 수 있다")
     void deleteApplication() throws Exception {
         Long postingId = postingIdOf(fixture.addApplication(fixture.createUser(), "회사", "공고", "PREPARING"));
@@ -135,6 +189,9 @@ class ApplicationDeleteTest {
         Long othersApplicationId = fixture.addApplication(fixture.createUser(), "회사", "공고", "PREPARING");
 
         for (Long applicationId : List.of(othersApplicationId, 999_999_999L)) {
+            preview(applicationId)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
             deleteApplication(applicationId)
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
@@ -174,21 +231,33 @@ class ApplicationDeleteTest {
         Long fileId = fixture.addFile(userId);
         fixture.addApplicationVersion(slotId, 2, fileId);
         fixture.submit(applicationId, "RESUME", fileId);
-        jdbc.update(
-                "insert into schedules (application_id, status_history_id, kind, title, schedule_date)"
-                        + " select application_id, id, 'INTERVIEW', '면접', '2026-12-24'"
-                        + " from application_status_histories where application_id = ?",
-                applicationId);
-        jdbc.update(
-                "insert into tailored_analyses (user_id, posting_id, application_id, bundle_key, status)"
-                        + " select user_id, posting_id, id, ?, 'UNAVAILABLE' from applications where id = ?",
-                "0".repeat(64),
-                applicationId);
+        addSchedules(applicationId, 1);
+        addAnalyses(applicationId, 1);
         jdbc.update(
                 "insert into notifications (user_id, type, title, application_id) values (?, 'DEADLINE', '마감', ?)",
                 userId,
                 applicationId);
         return applicationId;
+    }
+
+    private void addSchedules(Long applicationId, int count) {
+        for (int i = 0; i < count; i++) {
+            jdbc.update(
+                    "insert into schedules (application_id, status_history_id, kind, title, schedule_date)"
+                            + " select application_id, id, 'INTERVIEW', '면접', '2026-12-24'"
+                            + " from application_status_histories where application_id = ?",
+                    applicationId);
+        }
+    }
+
+    private void addAnalyses(Long applicationId, int count) {
+        for (int i = 0; i < count; i++) {
+            jdbc.update(
+                    "insert into tailored_analyses (user_id, posting_id, application_id, bundle_key, status)"
+                            + " select user_id, posting_id, id, ?, 'UNAVAILABLE' from applications where id = ?",
+                    "0".repeat(64),
+                    applicationId);
+        }
     }
 
     private Map<String, Object> connectedRowCounts(Long applicationId) {
@@ -225,6 +294,10 @@ class ApplicationDeleteTest {
         return perform(post("/api/v1/applications")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"postingId\": %d}".formatted(postingId)));
+    }
+
+    private ResultActions preview(Long applicationId) throws Exception {
+        return perform(get("/api/v1/applications/{id}/delete-preview", applicationId));
     }
 
     private ResultActions deleteApplication(Long applicationId) throws Exception {

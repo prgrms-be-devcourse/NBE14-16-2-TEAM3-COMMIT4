@@ -1,5 +1,6 @@
 package com.back.domain.application.service;
 
+import com.back.domain.application.dto.ApplicationDeletePreviewResponse;
 import com.back.domain.application.entity.Application;
 import com.back.domain.application.repository.ApplicationRepository;
 import com.back.domain.document.service.StoredFileCleaner;
@@ -16,6 +17,12 @@ public class ApplicationDeleteService {
 
     private final ApplicationRepository applicationRepository;
     private final StoredFileCleaner storedFileCleaner;
+
+    public ApplicationDeletePreviewResponse preview(Long userId, Long applicationId) {
+        return applicationRepository
+                .findDeletePreview(applicationId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
 
     @Transactional
     public void delete(Long userId, Long applicationId) {

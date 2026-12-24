@@ -1,5 +1,6 @@
 package com.back.domain.application.repository;
 
+import com.back.domain.application.dto.ApplicationDeletePreviewResponse;
 import com.back.domain.application.entity.Application;
 import com.back.domain.application.entity.ApplicationStatus;
 import java.util.List;
@@ -34,6 +35,29 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
             where s.statusHistory.application.id = :applicationId
             """)
     List<Long> findStoredFileIds(Long applicationId);
+
+    @Query("""
+            select new com.back.domain.application.dto.ApplicationDeletePreviewResponse(
+                (select count(d) from ApplicationDocument d where d.application = a),
+                (select count(v) from ApplicationDocumentVersion v where v.applicationDocument.application = a),
+                (select count(s) from Schedule s where s.application = a),
+                (select count(h) from ApplicationStatusHistory h where h.application = a),
+                (select count(t) from TailoredAnalysis t where t.applicationId = a.id),
+                (select count(f) from StoredFile f
+                 where f.userId = a.userId
+                   and (exists (select 1 from ApplicationDocumentVersion v
+                                where v.storedFile = f and v.applicationDocument.application = a)
+                        or exists (select 1 from SubmittedDocument s
+                                   where s.storedFile = f and s.statusHistory.application = a))
+                   and not exists (select 1 from DocumentVersion v where v.storedFile = f)
+                   and not exists (select 1 from ApplicationDocumentVersion v
+                                   where v.storedFile = f and v.applicationDocument.application <> a)
+                   and not exists (select 1 from SubmittedDocument s
+                                   where s.storedFile = f and s.statusHistory.application <> a)))
+            from Application a
+            where a.id = :applicationId and a.userId = :userId
+            """)
+    Optional<ApplicationDeletePreviewResponse> findDeletePreview(Long applicationId, Long userId);
 
     interface StatusCount {
         ApplicationStatus getStatus();

@@ -1,6 +1,7 @@
 package com.back.domain.application.controller;
 
 import com.back.domain.application.dto.ApplicationCreateRequest;
+import com.back.domain.application.dto.ApplicationDeletePreviewResponse;
 import com.back.domain.application.dto.ApplicationDetailResponse;
 import com.back.domain.application.dto.ApplicationDocumentAttachRequest;
 import com.back.domain.application.dto.ApplicationDocumentResponse;
@@ -87,6 +88,12 @@ public class ApplicationController {
             @Valid @RequestBody ApplicationUpdateRequest request) {
         return ApiResponse.ok(
                 applicationService.changeDeadlineAlert(loginUser.id(), applicationId, request.deadlineAlertOn()));
+    }
+
+    @GetMapping("/applications/{applicationId}/delete-preview")
+    public ApiResponse<ApplicationDeletePreviewResponse> deletePreview(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long applicationId) {
+        return ApiResponse.ok(applicationDeleteService.preview(loginUser.id(), applicationId));
     }
 
     @DeleteMapping("/applications/{applicationId}")
