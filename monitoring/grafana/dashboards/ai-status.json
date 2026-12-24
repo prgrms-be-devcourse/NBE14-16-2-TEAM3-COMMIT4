@@ -174,8 +174,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "호출 수 추이 (5분마다)",
-      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다. 긴 기간을 고르면 점 사이의 호출이 그려지지 않는다. 총수는 위 칸을 본다.",
+      "title": "호출 수 추이",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다. 점마다 보는 구간이 앞뒤 점과 겹쳐서 점들을 더하면 안 된다. 총수는 위 칸을 본다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -209,7 +209,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (type, result) (increase(ai_call_duration_seconds_count{job=\"backend\"}[5m])))",
+          "expr": "round(sum by (type, result) (increase(ai_call_duration_seconds_count{job=\"backend\"}[$__rate_interval])))",
           "legendFormat": "{{type}} {{result}}"
         }
       ]
@@ -217,8 +217,8 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "실패 추이 (5분마다, 이유별)",
-      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다. 긴 기간을 고르면 점 사이의 호출이 그려지지 않는다. 총수는 위 칸을 본다.",
+      "title": "실패 추이 (이유별)",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다. 점마다 보는 구간이 앞뒤 점과 겹쳐서 점들을 더하면 안 된다. 총수는 위 칸을 본다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -253,7 +253,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (type, reason) (increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[5m]))) > 0",
+          "expr": "round(sum by (type, reason) (increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[$__rate_interval]))) > 0",
           "legendFormat": "{{type}} {{reason}}"
         }
       ]

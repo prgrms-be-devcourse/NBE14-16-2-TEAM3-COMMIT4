@@ -158,6 +158,8 @@ class AiDashboardTest {
         for (JsonNode panel : dashboard.path("panels")) {
             boolean failure = panel.path("title").asString().contains("실패");
             failurePanels += failure ? 1 : 0;
+            // 추이 칸은 점 사이에 빈틈이 없게 조회 간격을 따라 넓어지는 구간을, 총수 칸은 고른 기간을 본다.
+            String window = panel.path("title").asString().contains("추이") ? "$__rate_interval" : "$__range";
             for (JsonNode target : panel.path("targets")) {
                 String expression = target.path("expr").asString();
                 if (failure) {
@@ -168,7 +170,8 @@ class AiDashboardTest {
                 while (counted.find()) {
                     countingExpressions++;
                     assertThat(expression.substring(0, counted.start())).endsWith("increase(");
-                    assertThat(expression.substring(counted.end())).matches("(?s)\\{[^}]*}\\[(\\$__range|5m)].*");
+                    assertThat(expression.substring(counted.end()))
+                            .matches("(?s)\\{[^}]*}\\[" + Pattern.quote(window) + "].*");
                 }
             }
         }
