@@ -32,11 +32,14 @@ public class PostingQueryService {
 
     /** userId 는 로그인하지 않았으면 null 이다. */
     public PostingListResponse getList(Long userId, PostingSearchRequest request) {
-        // 로그인하지 않은 SAVED, RECOMMENDED 는 보안 설정이 막는다.
+        // 보안 설정은 view 파라미터만 본다. 다른 이름(!view)으로 들어온 값도 여기서 막는다.
+        if (userId == null && request.view() != PostingView.ALL) {
+            throw new BusinessException(ErrorCode.LOGIN_REQUIRED);
+        }
+        PostingCursor cursor = request.cursor() == null ? null : PostingCursor.parse(request.cursor());
         if (request.view() == PostingView.RECOMMENDED) {
             return recommended(userId);
         }
-        PostingCursor cursor = request.cursor() == null ? null : PostingCursor.parse(request.cursor());
         int size = request.size();
         LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
         LocalDate today = now.toLocalDate();

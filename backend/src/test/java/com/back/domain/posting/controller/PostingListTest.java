@@ -136,6 +136,12 @@ class PostingListTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
         }
+        Long userId = PostingFixture.insertUser(jdbc, "list-cursor@example.com");
+        jdbc.update("insert into career_profiles (user_id) values (?)", userId);
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED")
+                        .param("cursor", "bad")
+                        .with(login(userId)))
+                .andExpect(status().isBadRequest());
         for (String size : List.of("0", "51")) {
             mockMvc.perform(get(URL).param("size", size)).andExpect(status().isBadRequest());
         }
@@ -338,6 +344,54 @@ class PostingListTest {
             mockMvc.perform(get(URL).param("view", view).header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
+        }
+    }
+
+    @Test
+    @DisplayName("view 를 !view 로 보내도 로그인하지 않으면 401 이다")
+    void prefixedViewNeedsLogin() throws Exception {
+        for (String view : List.of("SAVED", "RECOMMENDED")) {
+            mockMvc.perform(get(URL).param("!view", view))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("LOGIN_REQUIRED"));
+        }
+    }
+
+    @Test
+    @DisplayName("필터 값의 빈 항목은 버린다")
+    void emptyFilterValues() throws Exception {
+        Region seoul = persist(new Region("목록시험빈값지역"));
+        JobPosting matched = posting(content(null, JobCategory.BACKEND, 1, 3, seoul));
+
+        assertListed(filtered("regionIds", seoul.getId() + ","), matched);
+        assertListed(filtered("careerRanges", "Y1_3,"), matched);
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("regionIds", seoul.getId().toString(), "")
+                        .param("skillIds", "")
+                        .param("jobCategories", "BACKEND,")
+                        .param("careerRanges", "Y1_3", "")),
+                matched);
+    }
+
+    @Test
+    @DisplayName("로그인해도 남이 가져온 공고는 ALL 과 SAVED 에 없다")
+    void othersImportedHidden() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-isolation@example.com");
+        Long otherUserId = PostingFixture.insertUser(jdbc, "list-isolation-other@example.com");
+        JobPosting crawled = crawled(null);
+        JobPosting others = imported(otherUserId);
+        persist(new Application(userId, crawled));
+        // 담기 API 는 남의 공고를 막지만, 지원 줄이 있어도 목록에는 나오지 않아야 한다.
+        persist(new Application(userId, others));
+
+        for (String view : List.of("ALL", "SAVED")) {
+            assertListed(
+                    mockMvc.perform(get(URL).param("query", COMPANY)
+                                    .param("view", view)
+                                    .with(login(userId)))
+                            .andExpect(jsonPath("$.data.totalCount").value(1)),
+                    crawled);
         }
     }
 
