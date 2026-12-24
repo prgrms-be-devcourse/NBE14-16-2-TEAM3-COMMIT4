@@ -26,6 +26,7 @@ import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -104,7 +106,7 @@ class RequirementOrganizerTest {
         aiClient.fail(AiFailure.PROVIDER_ERROR).reply(EMPTY);
 
         // 실패한 호출도 센다.
-        assertThat(organizer.organize(first)).isEqualTo(Outcome.FAILED);
+        assertThat(organizer.organize(first)).isEqualTo(Outcome.STOP);
         assertThat(organizer.organize(second)).isEqualTo(Outcome.SKIPPED);
         assertThat(organizer.organize(imported)).isEqualTo(Outcome.DONE);
 
@@ -213,7 +215,7 @@ class RequirementOrganizerTest {
                 .reply("{\"requirements\": null}")
                 .reply(EMPTY);
 
-        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+        assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
         assertThat(fixture.status(postingId)).isEqualTo("FAILED");
         assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
         assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
@@ -223,15 +225,6 @@ class RequirementOrganizerTest {
                         "FAILED:PROVIDER_ERROR:" + userId + ":0",
                         "FAILED:INVALID_RESPONSE:" + userId + ":0",
                         "SUCCESS:-:" + userId + ":0");
-    }
-
-    @Test
-    @DisplayName("요청이 너무 많다고 하면 이번 회차를 멈춘다")
-    void rateLimited() {
-        Long postingId = fixture.imported(userId, URL, BODY);
-        aiClient.fail(AiFailure.RATE_LIMITED);
-
-        assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
     }
 
     @Test
@@ -282,6 +275,7 @@ class RequirementOrganizerTest {
     void reusesAnalyzedUrl() {
         String url = "https://example.com/jobs/shared";
         Long first = fixture.imported(userId, url, BODY);
+        hash(first, "a");
         aiClient.reply("""
                 {"minCareerYears": 1, "jobCategory": "HR_ADMIN", "requirements": [
                   {"kind": "REQUIRED", "content": "컴활 자격", "skills": [{"name": "컴활", "minScore": null}]},
@@ -291,6 +285,7 @@ class RequirementOrganizerTest {
         organize(first);
         Long otherUser = fixture.user();
         Long second = fixture.imported(otherUser, url, "다른 사람이 읽은 본문");
+        hash(second, "a");
 
         // 연결이 없고 실제 공고를 꺼 두어도 복사는 AI 를 부르지 않으므로 된다.
         assertThat(organizer(new DisabledAiClient(), false).organize(second)).isEqualTo(Outcome.DONE);
@@ -360,14 +355,18 @@ class RequirementOrganizerTest {
         assertThat(fixture.requirements(postingId)).isEmpty();
     }
 
-    @Test
-    @DisplayName("세 번 실패한 공고는 더 부르지 않고, 내용이 바뀌면 다시 세 번 해 본다")
-    void threeFailuresPerVersion() {
+    @ParameterizedTest
+    @EnumSource(
+            value = AiFailure.class,
+            names = {"INVALID_RESPONSE", "REFUSED", "TRUNCATED"})
+    @DisplayName("공고 탓 실패는 세 번까지만 해 보고, 내용이 바뀌면 다시 세 번 해 본다")
+    void threeFailuresPerVersion(AiFailure failure) {
         Long postingId = fixture.imported(userId, URL, BODY);
         for (int i = 0; i < 6; i++) {
-            aiClient.fail(AiFailure.PROVIDER_ERROR);
+            aiClient.fail(failure);
         }
-        for (int i = 0; i < 4; i++) {
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+        for (int i = 0; i < 3; i++) {
             organize(postingId);
         }
         assertThat(aiClient.prompts()).hasSize(3);
@@ -379,15 +378,19 @@ class RequirementOrganizerTest {
         assertThat(aiClient.prompts()).hasSize(6);
     }
 
-    @Test
-    @DisplayName("바쁘다는 실패는 세 번에 넣지 않는다")
-    void rateLimitDoesNotUseUpTries() {
+    @ParameterizedTest
+    @EnumSource(
+            value = AiFailure.class,
+            names = {"TIMEOUT", "PROVIDER_ERROR", "RATE_LIMITED"})
+    @DisplayName("AI 쪽 실패는 세 번에 넣지 않고 이번 회차를 멈춘다")
+    void serviceFailuresDoNotUseUpTries(AiFailure failure) {
         Long postingId = fixture.imported(userId, URL, BODY);
         for (int i = 0; i < 4; i++) {
-            aiClient.fail(AiFailure.RATE_LIMITED);
-            organize(postingId);
+            aiClient.fail(failure);
+            assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
         }
         assertThat(aiClient.prompts()).hasSize(4);
+        assertThat(fixture.status(postingId)).isEqualTo("FAILED");
     }
 
     // 수집이 바뀐 값을 저장할 때처럼 해시를 바꾼다.
@@ -403,10 +406,12 @@ class RequirementOrganizerTest {
     void reusesOnlyTheSameAddress() {
         Long first = fixture.imported(userId, "https://example.com/jobs/Ab?id=Q", BODY);
         aiClient.reply(requirements("첫 공고 요건")).reply(requirements("다른 경로 요건")).reply(requirements("다른 쿼리 요건"));
+        hash(first, "a");
         organize(first);
         Long path = fixture.imported(fixture.user(), "https://example.com/jobs/ab?id=Q", BODY);
         Long query = fixture.imported(fixture.user(), "https://example.com/jobs/Ab?id=q", BODY);
         Long host = fixture.imported(fixture.user(), "HTTPS://Example.COM/jobs/Ab?id=Q", BODY);
+        List.of(first, path, query, host).forEach(id -> hash(id, "a"));
 
         organize(path);
         organize(query);
@@ -416,6 +421,67 @@ class RequirementOrganizerTest {
         assertThat(fixture.requirements(path)).containsExactly("REQUIRED|다른 경로 요건|-|-|-|-|-");
         assertThat(fixture.requirements(query)).containsExactly("REQUIRED|다른 쿼리 요건|-|-|-|-|-");
         assertThat(fixture.requirements(host)).isEqualTo(fixture.requirements(first));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"a, b", "a, null", "null, a", "null, null"})
+    @DisplayName("주소가 같아도 내용 해시가 다르거나 비어 있으면 복사하지 않고 새로 정리한다")
+    void doesNotCopyOtherContent(String sourceHash, String targetHash) {
+        String url = "https://example.com/jobs/changed";
+        Long first = fixture.imported(userId, url, BODY);
+        hash(first, sourceHash);
+        aiClient.reply(requirements("예전 요건")).reply(requirements("새 요건"));
+        organize(first);
+        Long second = fixture.imported(fixture.user(), url, BODY);
+        hash(second, targetHash);
+
+        assertThat(organize(second)).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(second)).containsExactly("REQUIRED|새 요건|-|-|-|-|-");
+        assertThat(aiClient.prompts()).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "사무 보조를 모집합니다.\n경력 3년 이상 / 학력 무관 / 운전면허 소지자 / 컴퓨터활용능력 우대 / 인근 거주자 우대 / 즉시 출근 가능자",
+                "사무 보조를 모집합니다.\n- 경력 3년 이상\n- 학력 무관\n• 운전면허 소지자\n1. 컴퓨터활용능력 우대\n2) 인근 거주자 우대\n즉시 출근 가능자"
+            })
+    @DisplayName("짧은 항목을 나열한 공고는 항목을 그대로 답해도 저장한다")
+    void keepsShortListedItems(String body) {
+        Long postingId = fixture.imported(userId, URL, body);
+        aiClient.reply(requirements("경력 3년 이상", "학력 무관", "운전면허 소지자", "컴퓨터활용능력 우대", "인근 거주자 우대", "즉시 출근 가능자"));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId)).hasSize(6);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                // 목록 속 긴 문장을 쪼개 옮김
+                "사내 총무 업무를 삼 년 이상 맡아|비품과 자산을 직접 관리해 본 경험이|있는 분",
+                // 쉼표로 이어진 긴 문장을 쉼표에서 쪼개 옮김
+                "전국 지점의 비품 구매 계획을 세우고|협력 업체와 단가를 조정하며|분기마다 재고를 점검하는 일"
+            })
+    @DisplayName("목록이 있는 공고라도 긴 문장을 쪼개 옮긴 답은 버린다")
+    void rejectsSplitSentenceInList(String contents) {
+        String body = "- 학력 무관\n- 사내 총무 업무를 삼 년 이상 맡아 비품과 자산을 직접 관리해 본 경험이 있는 분\n"
+                + "- 전국 지점의 비품 구매 계획을 세우고, 협력 업체와 단가를 조정하며, 분기마다 재고를 점검하는 일";
+        Long postingId = fixture.imported(userId, URL, body);
+        aiClient.reply(requirements(contents.split("\\|")));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    private void hash(Long postingId, String hash) {
+        jdbcTemplate.update(
+                "update job_postings set content_hash = ? where id = ?",
+                "null".equals(hash) ? null : hash.repeat(64),
+                postingId);
     }
 
     private String jobCategory(Long postingId) {

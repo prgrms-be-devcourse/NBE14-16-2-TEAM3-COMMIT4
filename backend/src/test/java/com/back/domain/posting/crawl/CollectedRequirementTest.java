@@ -161,7 +161,8 @@ class CollectedRequirementTest {
                         "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"" + MARK + "\", \"skills\": 1}]}");
         }
 
-        assertThat(organize()).isEqualTo(Outcome.FAILED);
+        // AI 쪽 실패는 회차를 멈춘다.
+        assertThat(organize()).isEqualTo(kind.equals("AI") ? Outcome.STOP : Outcome.FAILED);
 
         assertThat(fixture.status(postingId)).isEqualTo("FAILED");
         assertThat(fixture.requirements(postingId)).isEmpty();
