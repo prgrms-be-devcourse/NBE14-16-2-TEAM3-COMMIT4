@@ -2,6 +2,7 @@ package com.back.domain.posting.repository;
 
 import com.back.domain.posting.entity.JobPosting;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -57,4 +58,10 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     @Modifying
     @Query(value = "delete from recommendation_scores where posting_id = :postingId", nativeQuery = true)
     void deleteRecommendations(Long postingId);
+
+    /** 마감일이 지난 열린 공고를 닫는다. 가져온 공고도 함께 닫는다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update JobPosting p set p.status = com.back.domain.posting.entity.PostingStatus.CLOSED"
+            + " where p.status = com.back.domain.posting.entity.PostingStatus.OPEN and p.deadline < :today")
+    int closeExpired(LocalDate today);
 }
