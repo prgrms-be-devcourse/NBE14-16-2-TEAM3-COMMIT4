@@ -3,10 +3,14 @@ package com.back.domain.document.repository;
 import com.back.domain.document.entity.DocumentVersion;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface DocumentVersionRepository extends JpaRepository<DocumentVersion, Long> {
+
+    @EntityGraph(attributePaths = "document")
+    Optional<DocumentVersion> findByIdAndDocumentUserId(Long id, Long userId);
 
     /** 내 버전의 파일 정보. 뽑은 글자(extracted_text)는 클 수 있어서 필요한 칸만 읽는다. */
     @Query("""

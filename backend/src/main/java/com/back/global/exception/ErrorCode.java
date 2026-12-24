@@ -62,7 +62,11 @@ public enum ErrorCode {
             "지원에 붙인 버전이 있어서 문서를 지울 수 없어요. 지원에서 다른 문서로 바꾸거나 지원을 삭제하면 지울 수 있어요."),
 
     // 지원 (API 명세 5-1)
-    ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요.");
+    ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요."),
+
+    // 지원의 문서 (API 명세 5-9, 5-10)
+    DOCUMENTS_LOCKED(HttpStatus.CONFLICT, "DOCUMENTS_LOCKED", "지원한 공고라 고칠 수 없어요."),
+    DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요.");
 
     /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
     private static final Set<ErrorCode> COMMON = EnumSet.of(

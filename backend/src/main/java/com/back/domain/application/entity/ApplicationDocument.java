@@ -50,4 +50,17 @@ public class ApplicationDocument {
 
     @Column(name = "last_version_no", nullable = false)
     private int lastVersionNo;
+
+    public ApplicationDocument(Application application, DocType docType, DocumentVersion sourceVersion) {
+        this.application = application;
+        this.docType = docType;
+        this.sourceVersion = sourceVersion;
+        // JPA 는 DB 기본값을 쓰지 않는다.
+        this.lastVersionNo = 1;
+    }
+
+    public void replaceSource(DocumentVersion sourceVersion) {
+        this.sourceVersion = sourceVersion;
+        this.lastVersionNo = 1;
+    }
 }
