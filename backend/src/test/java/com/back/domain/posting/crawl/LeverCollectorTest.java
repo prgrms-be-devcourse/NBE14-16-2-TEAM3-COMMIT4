@@ -268,4 +268,19 @@ class LeverCollectorTest {
         assertThat(jobPostingRepository.count()).isEqualTo(before);
         assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
     }
+
+    @Test
+    @DisplayName("나라 칸이 글자가 아니면 다른 나라로 보지 않고 마감을 미룬다")
+    void keepsOpenWhenCountryIsNotText() {
+        page(0, seoul(1, 2));
+        crawl();
+
+        List<Map<String, Object>> second = seoul(1, 2);
+        second.get(1).put("country", false);
+        second.get(1).remove("categories");
+        page(0, second);
+        crawl();
+
+        assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
+    }
 }

@@ -296,7 +296,9 @@ class GreenhouseCollectorTest {
                 "전북특별자치도|전북",
                 "North Gyeongsang|경북",
                 "경남|경남",
-                "Pyongyang, North Korea; Seoul|서울"
+                "Pyongyang, North Korea; Seoul|서울",
+                "창원|경남",
+                "Changwon|경남"
             })
     void provinces(String location, String region) {
         jobs(job(1, location));
@@ -314,5 +316,19 @@ class GreenhouseCollectorTest {
         crawl();
 
         assertThat(collected()).containsOnlyKeys("2");
+    }
+
+    @Test
+    @DisplayName("근무지가 글자가 아니면 해외로 보지 않고 마감을 미룬다")
+    void keepsOpenWhenLocationIsNotText() {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+
+        Map<String, Object> broken = job(2, "Seoul");
+        broken.put("location", Map.of("name", 123));
+        jobs(job(1, "Seoul"), broken);
+        crawl();
+
+        assertThat(at(2).getStatus()).isEqualTo(PostingStatus.OPEN);
     }
 }

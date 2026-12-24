@@ -27,7 +27,7 @@ final class KoreanLocations {
             region("충남", "\\b(chungcheongnam|south chungcheong)\\b|충남|충청남"),
             region("전북", "\\b(jeollabuk|north jeolla|jeonbuk)\\b|전북|전라북"),
             region("경북", "\\b(gyeongsangbuk|north gyeongsang)\\b|경북|경상북"),
-            region("경남", "\\b(gyeongsangnam|south gyeongsang)\\b|경남|경상남"),
+            region("경남", "\\b(gyeongsangnam|south gyeongsang|changwon)\\b|경남|경상남|창원"),
             region("제주", "\\bjeju\\b|제주"));
 
     private KoreanLocations() {}

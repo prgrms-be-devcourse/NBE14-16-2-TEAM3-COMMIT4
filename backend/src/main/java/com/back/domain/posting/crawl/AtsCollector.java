@@ -79,6 +79,16 @@ abstract class AtsCollector implements PostingCollector {
         return node.asString("").strip();
     }
 
+    /** 근무지와 나라 칸은 글자만 받는다. 숫자 같은 것을 글자로 바꾸면 해외로 잘못 거른다. */
+    static String placeText(JsonNode node) {
+        return node.isString() ? text(node) : "";
+    }
+
+    /** 비어 있지 않은데 글자도 아닌 값. */
+    static boolean notText(JsonNode node) {
+        return !node.isString() && !node.isNull() && !node.isMissingNode();
+    }
+
     /**
      * 한국 근무지의 공고만 작업으로 만든다.
      *
@@ -128,12 +138,20 @@ abstract class AtsCollector implements PostingCollector {
      *
      * @param korean 시스템의 나라 칸이 한국인지
      * @param foreign 시스템의 나라 칸에 다른 나라가 적혀 있는지
+     * @param malformed 근무지나 나라 칸에 글자가 아닌 값이 있는지
      * @param deadlineText 마감 시각. 없으면 빈 글자
      */
-    record Job(String title, String url, boolean korean, boolean foreign, List<String> locations, String deadlineText) {
+    record Job(
+            String title,
+            String url,
+            boolean korean,
+            boolean foreign,
+            List<String> locations,
+            boolean malformed,
+            String deadlineText) {
 
         boolean locationKnown() {
-            return korean || foreign || locations.stream().anyMatch(location -> !location.isEmpty());
+            return !malformed && (korean || foreign || locations.stream().anyMatch(location -> !location.isEmpty()));
         }
 
         LocalDate deadline() {

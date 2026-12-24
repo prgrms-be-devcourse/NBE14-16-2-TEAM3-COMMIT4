@@ -64,10 +64,17 @@ class LeverCollector extends AtsCollector {
     private static Job job(JsonNode item) {
         JsonNode categories = item.path("categories");
         List<String> locations = new ArrayList<>();
-        locations.add(text(categories.path("location")));
-        categories.path("allLocations").forEach(location -> locations.add(text(location)));
+        JsonNode first = categories.path("location");
+        locations.add(placeText(first));
+        boolean malformed = notText(first);
+        for (JsonNode location : categories.path("allLocations")) {
+            locations.add(placeText(location));
+            malformed |= notText(location);
+        }
         // 나라 칸은 비어 있는 공고도 있어서 근무지 글자도 함께 본다.
-        String country = text(item.path("country"));
+        JsonNode countryNode = item.path("country");
+        malformed |= notText(countryNode);
+        String country = placeText(countryNode);
         boolean korean = country.equalsIgnoreCase("KR");
         return new Job(
                 text(item.path("text")),
@@ -75,6 +82,7 @@ class LeverCollector extends AtsCollector {
                 korean,
                 !korean && !country.isEmpty(),
                 locations,
+                malformed,
                 "");
     }
 }

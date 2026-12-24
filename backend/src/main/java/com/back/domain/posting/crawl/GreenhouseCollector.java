@@ -27,12 +27,14 @@ class GreenhouseCollector extends AtsCollector {
         }
         List<Job> jobs = new ArrayList<>();
         for (JsonNode item : items) {
+            JsonNode location = item.path("location").path("name");
             jobs.add(new Job(
                     text(item.path("title")),
                     text(item.path("absolute_url")),
                     false,
                     false,
-                    List.of(text(item.path("location").path("name"))),
+                    List.of(placeText(location)),
+                    notText(location),
                     text(item.path("application_deadline"))));
         }
         JsonNode total = body.path("meta").path("total");
