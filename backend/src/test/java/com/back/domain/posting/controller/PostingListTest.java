@@ -141,6 +141,16 @@ class PostingListTest {
     }
 
     @Test
+    @DisplayName("마감 묶음의 커서를 hideClosed=true 로 보내면 빈 목록이다")
+    void closedCursorWhileHiding() throws Exception {
+        crawled(null);
+
+        filtered("cursor", "c_0")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
     @DisplayName("SAVED 도 접수 중이 앞이고 마감된 것과 이어 받는다")
     void savedWithClosed() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "list-saved-closed@example.com");
