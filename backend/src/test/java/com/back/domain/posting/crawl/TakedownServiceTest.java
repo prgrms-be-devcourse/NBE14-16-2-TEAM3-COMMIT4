@@ -81,6 +81,26 @@ class TakedownServiceTest {
     }
 
     @Test
+    @DisplayName("전각 괄호 （주）도 같은 회사로 본다")
+    void fullWidthLegalForm() {
+        posting(company("（주）전각상사"), "w1", "회계");
+        posting(company("(주)전각상사"), "w2", "영업");
+
+        assertThat(takedownService.takeDown("(주)전각상사", false)).isEqualTo(new TakedownService.Result(2, 0));
+    }
+
+    @Test
+    @DisplayName("전각 괄호를 쓴 회사 이름도 제목에서 (주) 없는 이름까지 가린다")
+    void hidesFullWidthName() {
+        JobPosting kept = posting(company("（주）전각상사"), "w1", "[전각상사] （주）전각상사 채용");
+        apply(user(), kept);
+
+        takedownService.takeDown("전각상사", true);
+
+        assertThat(kept.getTitle()).isEqualTo("[비공개] 비공개 채용");
+    }
+
+    @Test
     @DisplayName("표기가 다른 회사의 이름을 가릴 때 제목의 (주) 없는 이름도 가리고 회사 표에서 지운다")
     void hidesNameVariant() {
         JobPosting kept = posting(company("(주)변형상사"), "v1", "[변형상사] (주)변형상사 채용");
@@ -103,6 +123,7 @@ class TakedownServiceTest {
                 .contains("WARN")
                 .contains("내린 공고 0건")
                 .contains("순번=1")
+                .contains("이미 처리한 회사일 수 있음")
                 .doesNotContain("없는상사");
     }
 

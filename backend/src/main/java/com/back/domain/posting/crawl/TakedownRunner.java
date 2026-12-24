@@ -33,7 +33,7 @@ public class TakedownRunner implements ApplicationRunner {
             TakedownService.Result result = takedownService.takeDown(name, properties.hidesName(name));
             if (result.deleted() + result.cleared() == 0) {
                 // 로그에는 회사 이름을 남기지 않는다. 순번은 내림 목록, 이름 가림 목록을 이은 순서다.
-                log.warn("내린 공고 0건. 회사 이름 표기를 확인하세요. 순번={}", i + 1);
+                log.warn("내린 공고 0건. 이미 처리한 회사일 수 있음. 처음이면 회사 이름 표기를 확인하세요. 순번={}", i + 1);
             } else {
                 log.info("회사 요청 내림 처리 deleted={} cleared={}", result.deleted(), result.cleared());
             }
