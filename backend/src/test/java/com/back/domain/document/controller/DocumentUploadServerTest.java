@@ -8,7 +8,6 @@ import com.back.domain.document.support.DocumentFixture;
 import com.back.domain.document.support.TestFiles;
 import com.back.global.security.JwtProvider;
 import com.back.support.IntegrationTest;
-import java.io.ByteArrayOutputStream;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -16,7 +15,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -98,17 +96,19 @@ class DocumentUploadServerTest {
     }
 
     private HttpResponse<String> upload(byte[] file) throws Exception {
-        ByteArrayOutputStream body = new ByteArrayOutputStream(file.length + 1024);
-        body.write((part("docType", "RESUME") + part("name", "이력서") + "--" + BOUNDARY
-                        + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"이력서.html\"\r\n"
-                        + "Content-Type: text/html\r\n\r\n")
-                .getBytes(StandardCharsets.UTF_8));
-        body.write(file);
-        body.write(("\r\n--" + BOUNDARY + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        String head = part("docType", "RESUME") + part("name", "이력서") + "--" + BOUNDARY
+                + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"이력서.html\"\r\n"
+                + "Content-Type: text/html\r\n\r\n";
+        String tail = "\r\n--" + BOUNDARY + "--\r\n";
+        // 앞부분, 파일, 뒷부분을 이어서 보낸다. 한 배열로 합치면 90MB 파일이 세 벌이 되어 테스트 메모리(512MB)가 모자란다.
+        HttpRequest.BodyPublisher body = HttpRequest.BodyPublishers.concat(
+                HttpRequest.BodyPublishers.ofString(head),
+                HttpRequest.BodyPublishers.ofByteArray(file),
+                HttpRequest.BodyPublishers.ofString(tail));
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/documents"))
                 .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
                 .header("Authorization", "Bearer " + jwtProvider.createAccessToken(userId))
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
+                .POST(body)
                 .build();
         try (HttpClient client =
                 HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {

@@ -65,6 +65,20 @@ class ReferenceControllerTest {
     }
 
     @Test
+    @DisplayName("점수를 받는 스킬은 만점을, 그 밖의 스킬은 null 을 준다")
+    void maxScore() throws Exception {
+        saveSkills("Zq시험", "Zq용접");
+        em.createNativeQuery("update skills set max_score = 990 where name = 'Zq시험'")
+                .executeUpdate();
+        em.clear();
+
+        mockMvc.perform(get("/api/v1/skills").param("query", "zq"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].name").value(contains("Zq시험", "Zq용접")))
+                .andExpect(jsonPath("$.data[*].maxScore").value(contains(990, null)));
+    }
+
+    @Test
     @DisplayName("맞는 스킬이 없으면 빈 목록을 준다")
     void noSkill() throws Exception {
         mockMvc.perform(get("/api/v1/skills").param("query", "zq없는스킬"))
@@ -158,6 +172,13 @@ class ReferenceControllerTest {
                 .containsExactly("컴퓨터활용능력 2급:컴퓨터활용능력:1", "컴퓨터활용능력 1급:컴퓨터활용능력:2");
         assertThat(jdbcTemplate.queryForObject("select max_score from skills where name = 'TOEIC'", Integer.class))
                 .isEqualTo(990);
+    }
+
+    @Test
+    @DisplayName("다른 이름으로 찾은 시험에도 만점이 온다")
+    void maxScoreBySearch() throws Exception {
+        mockMvc.perform(get("/api/v1/skills").param("query", "토익"))
+                .andExpect(jsonPath("$.data[?(@.name == 'TOEIC')].maxScore").value(contains(990)));
     }
 
     @Test
