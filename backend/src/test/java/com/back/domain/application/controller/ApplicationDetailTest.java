@@ -186,6 +186,43 @@ class ApplicationDetailTest {
     }
 
     @Test
+    @DisplayName("회사 요청으로 내린 공고의 요약은 칸 이름은 그대로이고 회사 이름, 제목, 마감일, id, 내 지원 말고는 비어 있다")
+    void takenDownPosting() throws Exception {
+        Long applicationId = application("APPLIED");
+        Long postingId = postingIdOf(applicationId);
+        jdbc.update(
+                "update companies set logo_url = 'https://example.com/logo.png', company_size = 'STARTUP'"
+                        + " where id = (select company_id from job_postings where id = ?)",
+                postingId);
+        jdbc.update(
+                "update job_postings set job_category = 'BACKEND', experience = '경력', min_career_years = 3,"
+                        + " max_career_years = 5, deadline = '2030-01-31', region_id = (select min(id) from regions)"
+                        + " where id = ?",
+                postingId);
+        jdbc.update(
+                "insert into job_posting_skills (posting_id, skill_id) select ?, id from skills order by id limit 2",
+                postingId);
+        Map<String, Object> before =
+                JsonPath.read(body(detail(applicationId).andExpect(status().isOk())), "$.data.posting");
+
+        // 내린 공고 표시만 하고 다른 값은 남겨, 응답이 직접 비우는지 본다.
+        jdbc.update("update job_postings set source_url = concat('removed:', id) where id = ?", postingId);
+        Map<String, Object> after =
+                JsonPath.read(body(detail(applicationId).andExpect(status().isOk())), "$.data.posting");
+
+        assertThat(after.keySet()).isEqualTo(before.keySet());
+        assertThat(after).isEqualTo(JsonPath.read("""
+                        {"id": %d,
+                         "company": {"id": null, "name": "회사", "logoUrl": null, "companySize": null},
+                         "title": "공고",
+                         "jobCategory": null, "experience": null, "minCareerYears": null, "maxCareerYears": null,
+                         "region": null, "skills": [], "deadline": "2030-01-31", "status": null, "sourceType": null,
+                         "isNew": false, "sourceRemoved": false,
+                         "myApplication": {"id": %d, "status": "APPLIED"}, "recommendation": null}
+                        """.formatted(postingId, applicationId), "$"));
+    }
+
+    @Test
     @DisplayName("이 지원의 분석만 최신 순으로 나오고, 분석하지 못한 결과는 일치율과 판정이 null 이다")
     void analyses() throws Exception {
         Long applicationId = application("APPLIED");
