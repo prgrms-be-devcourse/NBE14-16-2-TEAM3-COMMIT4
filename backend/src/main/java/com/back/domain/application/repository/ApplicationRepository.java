@@ -1,6 +1,8 @@
 package com.back.domain.application.repository;
 
 import com.back.domain.application.entity.Application;
+import com.back.domain.application.entity.ApplicationStatus;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,4 +16,19 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
 
     @EntityGraph(attributePaths = "posting.company")
     Optional<Application> findByUserIdAndPostingId(Long userId, Long postingId);
+
+    @EntityGraph(attributePaths = "posting.company")
+    Optional<Application> findByIdAndUserId(Long id, Long userId);
+
+    @EntityGraph(attributePaths = "posting.company")
+    List<Application> findByUserIdOrderByIdDesc(Long userId);
+
+    @Query("select a.status as status, count(a) as count from Application a where a.userId = :userId group by a.status")
+    List<StatusCount> countByStatus(Long userId);
+
+    interface StatusCount {
+        ApplicationStatus getStatus();
+
+        long getCount();
+    }
 }

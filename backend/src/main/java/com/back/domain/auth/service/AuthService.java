@@ -102,7 +102,8 @@ public class AuthService {
         }
     }
 
-    private IssuedTokens issueTokens(long userId) {
+    /** Access 토큰과 Refresh 토큰을 새로 만든다. 가입하자마자 로그인시킬 때도 쓴다. */
+    public IssuedTokens issueTokens(long userId) {
         String refreshToken = newRefreshToken();
         refreshTokenRepository.save(refreshToken, userId, refreshTokenProperties.ttl());
         return new IssuedTokens(jwtProvider.createAccessToken(userId), refreshToken);
