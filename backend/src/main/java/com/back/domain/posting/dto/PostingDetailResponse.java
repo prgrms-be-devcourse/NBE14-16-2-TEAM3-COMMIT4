@@ -29,7 +29,7 @@ public record PostingDetailResponse(
             Map<Long, List<ReferenceResponse>> requirementSkills) {
         return new PostingDetailResponse(
                 summary,
-                posting.getSourceUrl(),
+                posting.isTakenDown() ? null : posting.getSourceUrl(),
                 posting.getDescription(),
                 posting.getRequirementStatus(),
                 Requirements.of(requirements, requirementSkills),

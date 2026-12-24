@@ -77,8 +77,9 @@ public class PostingQueryService {
     }
 
     public PostingDetailResponse getDetail(Long userId, Long postingId) {
-        JobPosting posting =
-                jobPostingRepository.findById(postingId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        JobPosting posting = jobPostingRepository
+                .findVisibleWithCompany(postingId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         List<PostingRequirement> requirements = postingRequirementRepository.findAllOfPosting(posting);
         return PostingDetailResponse.of(
                 posting,

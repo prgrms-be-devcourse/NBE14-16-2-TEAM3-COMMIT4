@@ -2,10 +2,12 @@ package com.back.domain.posting.controller;
 
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.back.domain.application.entity.Application;
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.MatchMode;
@@ -17,16 +19,22 @@ import com.back.domain.reference.entity.CompanySize;
 import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.Skill;
 import com.back.domain.reference.entity.TalentTag;
+import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
+import com.back.support.PostingFixture;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 @IntegrationTest
@@ -41,6 +49,9 @@ class PostingDetailTest {
 
     @Autowired
     private EntityManager em;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private Company company;
     private int sequence;
@@ -131,6 +142,49 @@ class PostingDetailTest {
                 .andExpect(jsonPath("$.data.requirements.preferred[0].criteria.minEducation")
                         .value("BACHELOR"))
                 .andExpect(jsonPath("$.data.requirements.preferred[1].criteria").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("없는 공고와 남이 가져온 공고는 404 이고, 가져온 사람은 본다")
+    void importedOnlyForOwner() throws Exception {
+        Long ownerId = PostingFixture.insertUser(jdbc, "detail-owner@example.com");
+        Long otherId = PostingFixture.insertUser(jdbc, "detail-other@example.com");
+        JobPosting imported = persist(JobPosting.importedBy(ownerId, company, url(), content()));
+
+        assertNotFound(mockMvc.perform(get(URL, Long.MAX_VALUE)));
+        assertNotFound(detail(imported));
+        assertNotFound(mockMvc.perform(get(URL, imported.getId()).with(login(otherId))));
+        mockMvc.perform(get(URL, imported.getId()).with(login(ownerId))).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("내린 공고는 담은 사람에게만 회사 이름, 제목, 마감일을 주고 원문 링크는 주지 않는다")
+    void takenDownOnlyForSaver() throws Exception {
+        Long saverId = PostingFixture.insertUser(jdbc, "detail-saver@example.com");
+        Long otherId = PostingFixture.insertUser(jdbc, "detail-stranger@example.com");
+        JobPosting posting = crawled();
+        persist(new Application(saverId, posting));
+        posting.takeDown();
+
+        assertNotFound(detail(posting));
+        assertNotFound(mockMvc.perform(get(URL, posting.getId()).with(login(otherId))));
+        mockMvc.perform(get(URL, posting.getId()).with(login(saverId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.company.name").value("상세시험상사"))
+                .andExpect(jsonPath("$.data.title").value("회계 담당자"))
+                .andExpect(jsonPath("$.data.deadline").value("2030-01-31"))
+                .andExpect(jsonPath("$.data.sourceUrl").value(nullValue()))
+                .andExpect(jsonPath("$.data.description").value(nullValue()));
+    }
+
+    private static void assertNotFound(ResultActions result) throws Exception {
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+    }
+
+    private static RequestPostProcessor login(Long userId) {
+        return authentication(
+                UsernamePasswordAuthenticationToken.authenticated(new LoginUser(userId), null, List.of()));
     }
 
     private PostingRequirement requirement(
