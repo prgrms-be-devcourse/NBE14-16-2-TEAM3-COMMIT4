@@ -567,6 +567,18 @@ class RequirementOrganizerTest {
         assertThat(aiClient.prompts()).hasSize(2);
     }
 
+    @Test
+    @DisplayName("긴 문장이 20자 이하 줄로 끊겨 온 글을 줄마다 옮긴 답은 버린다")
+    void rejectsCopiedShortLines() {
+        String body = "전국 지점의 비품 구매 계획을\n세우고 협력 업체와 단가를\n조정하며 분기마다 재고를\n점검해 본 경험이 있는 분";
+        Long postingId = fixture.imported(userId, URL, body);
+        aiClient.reply(requirements(body.split("\n")));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {

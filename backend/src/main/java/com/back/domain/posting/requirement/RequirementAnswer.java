@@ -37,6 +37,9 @@ record RequirementAnswer(
     // "경력 3년 이상"처럼 원문에 따로 적힌 항목은 더 줄여 쓸 수 없다. 이 길이까지는 통째로 옮겨도 된다.
     private static final int MAX_LISTED = 20;
     private static final Pattern SEGMENT = Pattern.compile("[\\n\\r/|•●▪■○◦※]+");
+    // 글머리표나 번호로 시작하거나 구분 기호로 나눈 줄만 나열한 항목으로 본다. 그런 표시가 없는 짧은 줄은 긴 문장이 끊긴 것일 수 있다.
+    private static final Pattern LIST_LINE =
+            Pattern.compile("^\\s*(?:[-*·ㆍ▶□◇▷☞①-⑳]|\\d{1,2}[.)]\\s|[가-하][.)]\\s)|[/|•●▪■○◦※]");
     private static final Pattern NUMBERING = Pattern.compile("^\\s*\\d{1,2}[.)]\\s+");
     private static final Pattern CONTACT = Pattern.compile(
             "[\\w.+-]+@[\\w-]+\\.\\w+" // 이메일
@@ -53,13 +56,15 @@ record RequirementAnswer(
 
     /**
      * 답의 문장을 남겨도 되는지. 요건은 다른 사람에게도 보일 수 있어, 문장이 길거나 원문을 그대로 옮겼거나 연락처가 들어 있으면 안 된다.
-     * 여러 항목에 나눠 옮긴 것도 원문에서 이어지는 자리를 덮으면 옮긴 것으로 본다. 다만 원문의 짧은 항목 하나와 똑같은 문장은 세지 않는다. 사람 이름은
+     * 여러 항목에 나눠 옮긴 것도 원문에서 이어지는 자리를 덮으면 옮긴 것으로 본다. 다만 원문에서 나열한 짧은 항목 하나와 똑같은 문장은 세지 않는다. 사람 이름은
      * 여기서 거르지 못한다.
      */
     boolean isRewrittenFrom(String source) {
         String compactSource = compact(source);
         boolean[] copied = new boolean[compactSource.length()];
-        Set<String> listed = SEGMENT.splitAsStream(source)
+        Set<String> listed = source.lines()
+                .filter(line -> LIST_LINE.matcher(line).find())
+                .flatMap(SEGMENT::splitAsStream)
                 .map(segment -> compact(NUMBERING.matcher(segment).replaceFirst("")))
                 .filter(segment -> segment.length() <= MAX_LISTED)
                 .collect(Collectors.toSet());
