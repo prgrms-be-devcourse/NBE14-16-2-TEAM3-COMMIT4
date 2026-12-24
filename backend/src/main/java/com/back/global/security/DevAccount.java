@@ -1,5 +1,9 @@
 package com.back.global.security;
 
+import com.back.domain.notification.entity.NotificationSetting;
+import com.back.domain.notification.entity.NotificationTiming;
+import com.back.domain.notification.repository.NotificationSettingRepository;
+import com.back.domain.notification.repository.NotificationTimingRepository;
 import com.back.domain.user.entity.User;
 import com.back.domain.user.repository.UserRepository;
 import java.time.LocalDateTime;
@@ -26,17 +30,26 @@ public class DevAccount implements ApplicationRunner {
     public static final String NICKNAME = "개발용";
 
     private final UserRepository userRepository;
+    private final NotificationSettingRepository notificationSettingRepository;
+    private final NotificationTimingRepository notificationTimingRepository;
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (userRepository.existsByEmail(EMAIL)) {
-            return;
+        User user = userRepository.findByEmail(EMAIL).orElseGet(this::create);
+        // 가입 API 를 거치지 않아 알림 설정이 없다. 없으면 이 계정에는 알림이 저장되지 않는다.
+        if (!notificationSettingRepository.existsById(user.getId())) {
+            notificationSettingRepository.save(NotificationSetting.initial(user.getId(), true));
+            notificationTimingRepository.saveAll(NotificationTiming.initial(user.getId()));
         }
+    }
+
+    private User create() {
         User user = User.social(EMAIL, NICKNAME);
         user.verifyEmail(LocalDateTime.now());
         userRepository.save(user);
         log.info("개발용 테스트 계정을 만들었습니다: {} (id={})", EMAIL, user.getId());
+        return user;
     }
 
     /** 개발용 테스트 계정의 사용자 ID. */
