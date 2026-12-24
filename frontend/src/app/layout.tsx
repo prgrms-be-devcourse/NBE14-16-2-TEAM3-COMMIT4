@@ -9,7 +9,7 @@ import { SiteHeader } from "@/components/site-header";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "서류핏",
+  title: "최최종",
   description: "지원한 공고와 서류를 함께 관리하는 서비스",
 };
 

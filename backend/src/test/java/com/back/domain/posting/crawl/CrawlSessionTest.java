@@ -44,7 +44,7 @@ class CrawlSessionTest {
         session.get(LIST);
 
         assertThat(site.requested).containsExactly("https://jobs.example/robots.txt", LIST.toString(), LIST.toString());
-        assertThat(site.userAgents).containsOnly("SeoryupitBot (+team@jobs.example)");
+        assertThat(site.userAgents).containsOnly("ChoechoejongBot (+team@jobs.example)");
         assertThat(sleeps).containsExactly(Duration.ofSeconds(3), Duration.ofSeconds(3));
     }
 
@@ -69,7 +69,7 @@ class CrawlSessionTest {
     @Test
     @DisplayName("우리 이름을 콕 집어 막아도 요청하지 않는다")
     void respectsDisallowForOurName() {
-        site.robots("User-agent: SeoryupitBot\nDisallow: /\n\nUser-agent: *\nDisallow:\n");
+        site.robots("User-agent: ChoechoejongBot\nDisallow: /\n\nUser-agent: *\nDisallow:\n");
 
         assertReason(LIST, Reason.ROBOTS);
     }
