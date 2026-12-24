@@ -11,6 +11,9 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface ApplicationDocumentVersionRepository extends JpaRepository<ApplicationDocumentVersion, Long> {
 
+    Optional<ApplicationDocumentVersion> findFirstByApplicationDocumentIdOrderByVersionNoDesc(
+            Long applicationDocumentId);
+
     @Query(
             "select v.storedFile.id from ApplicationDocumentVersion v where v.applicationDocument.id = :applicationDocumentId")
     List<Long> findStoredFileIds(Long applicationDocumentId);

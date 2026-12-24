@@ -18,6 +18,7 @@ import com.back.domain.document.support.TestFiles;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.jayway.jsonpath.JsonPath;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -25,6 +26,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +49,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @IntegrationTest
 @AutoConfigureMockMvc
@@ -57,6 +60,9 @@ class ApplicationDocumentUploadTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     private DocumentFixture fixture;
     private Long userId;
@@ -194,6 +200,36 @@ class ApplicationDocumentUploadTest {
         assertThat(fixture.count("stored_files")).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("거절할 지원에 새 버전을 올리면 파일을 처리하기 전에 거절한다")
+    void rejectVersionBeforeReadingFile() throws Exception {
+        Long lockedId = application("APPLIED");
+        fixture.attach(lockedId, "RESUME", version("RESUME", "이력서"));
+
+        uploadVersion(lockedId, "RESUME", unsupportedFile())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("DOCUMENTS_LOCKED"));
+        for (Long applicationId : List.of(application("PREPARING"), 999_999_999L)) {
+            uploadVersion(applicationId, "RESUME", unsupportedFile())
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        }
+    }
+
+    @Test
+    @DisplayName("파일을 처리하는 사이에 상태가 바뀌면 새 버전 올리기는 409 DOCUMENTS_LOCKED 이고 파일도 남지 않는다")
+    void uploadVersionWhileStatusChanges() throws Exception {
+        Long applicationId = application("PREPARING");
+        fixture.attach(applicationId, "RESUME", version("RESUME", "이력서"));
+
+        changeStatusAfterFileIsStored(applicationId, () -> uploadVersion(applicationId, "RESUME", file("resume.pdf")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("DOCUMENTS_LOCKED"));
+
+        assertThat(fixture.files()).isEmpty();
+        assertThat(fixture.count("stored_files")).isEqualTo(1);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"ETC", "UNKNOWN"})
     @DisplayName("ETC 칸과 없는 칸 이름에 새 버전을 올리면 400 VALIDATION_FAILED 다")
@@ -214,7 +250,7 @@ class ApplicationDocumentUploadTest {
         perform(multipart("/api/v1/applications/{id}/documents/RESUME/versions", applicationId))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("파일을 골라 주세요."));
-        uploadVersion(applicationId, "RESUME", new MockMultipartFile("file", "a.txt", "text/plain", new byte[] {'a'}))
+        uploadVersion(applicationId, "RESUME", unsupportedFile())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("UNSUPPORTED_FILE_TYPE"));
         uploadVersion(
@@ -325,6 +361,30 @@ class ApplicationDocumentUploadTest {
         assertNothingSaved();
     }
 
+    @Test
+    @DisplayName("거절할 지원에 새 파일을 붙이면 파일을 처리하기 전에 거절한다")
+    void rejectAttachBeforeReadingFile() throws Exception {
+        uploadDocument(application("APPLIED"), "RESUME", "이력서", unsupportedFile())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("DOCUMENTS_LOCKED"));
+        uploadDocument(999_999_999L, "RESUME", "이력서", unsupportedFile())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("파일을 처리하는 사이에 상태가 바뀌면 새 파일 붙이기는 409 DOCUMENTS_LOCKED 이고 내 문서도 파일도 만들지 않는다")
+    void uploadAndAttachWhileStatusChanges() throws Exception {
+        Long applicationId = application("PREPARING");
+
+        changeStatusAfterFileIsStored(
+                        applicationId, () -> uploadDocument(applicationId, "RESUME", "이력서", file("resume.pdf")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("DOCUMENTS_LOCKED"));
+
+        assertNothingSaved();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"ETC", "UNKNOWN"})
     @DisplayName("ETC 칸과 없는 칸 이름에 새 파일을 붙이면 400 VALIDATION_FAILED 다")
@@ -409,6 +469,31 @@ class ApplicationDocumentUploadTest {
                 .param("memo", "메모"));
     }
 
+    private ResultActions changeStatusAfterFileIsStored(Long applicationId, Callable<ResultActions> upload)
+            throws Exception {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<ResultActions> uploading = transactionTemplate.execute(tx -> {
+                jdbc.queryForList("select id from users where id = ? for update", userId);
+                Future<ResultActions> started = executor.submit(upload);
+                waitForStoredFile();
+                jdbc.update("update applications set status = 'APPLIED' where id = ?", applicationId);
+                return started;
+            });
+            return uploading.get(30, TimeUnit.SECONDS);
+        }
+    }
+
+    private void waitForStoredFile() {
+        try {
+            for (int i = 0; i < 100 && fixture.files().isEmpty(); i++) {
+                Thread.sleep(100);
+            }
+            assertThat(fixture.files()).hasSize(1);
+        } catch (IOException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static String body(ResultActions result) throws Exception {
         return result.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
@@ -435,6 +520,10 @@ class ApplicationDocumentUploadTest {
     private ResultActions perform(AbstractMockHttpServletRequestBuilder<?> request) throws Exception {
         return mockMvc.perform(request.with(
                 authentication(new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()))));
+    }
+
+    private static MockMultipartFile unsupportedFile() {
+        return new MockMultipartFile("file", "a.txt", "text/plain", new byte[] {'a'});
     }
 
     private static MockMultipartFile file(String name) throws Exception {

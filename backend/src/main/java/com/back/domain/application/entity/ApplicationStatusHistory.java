@@ -1,5 +1,8 @@
 package com.back.domain.application.entity;
 
+import com.back.domain.document.entity.DocType;
+import com.back.domain.document.entity.StoredFile;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
@@ -11,8 +14,11 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -45,8 +51,15 @@ public class ApplicationStatusHistory {
     @Column(name = "changed_at", nullable = false, updatable = false)
     private LocalDateTime changedAt;
 
+    @OneToMany(mappedBy = "statusHistory", cascade = CascadeType.PERSIST)
+    private List<SubmittedDocument> submittedDocuments = new ArrayList<>();
+
     public ApplicationStatusHistory(Application application, ApplicationStatus status) {
         this.application = application;
         this.status = status;
+    }
+
+    public void submit(DocType docType, StoredFile storedFile, String versionLabel) {
+        submittedDocuments.add(new SubmittedDocument(this, docType, storedFile, versionLabel));
     }
 }
