@@ -4,10 +4,13 @@ import com.back.domain.auth.dto.AccessTokenResponse;
 import com.back.domain.auth.dto.EmailCodeRequest;
 import com.back.domain.auth.dto.LoginRequest;
 import com.back.domain.auth.dto.LoginResponse;
+import com.back.domain.auth.dto.PasswordResetConfirmRequest;
+import com.back.domain.auth.dto.PasswordResetRequest;
 import com.back.domain.auth.dto.SignupRequest;
 import com.back.domain.auth.service.AuthService;
 import com.back.domain.auth.service.AuthService.IssuedTokens;
 import com.back.domain.auth.service.AuthService.LoginResult;
+import com.back.domain.auth.service.PasswordResetService;
 import com.back.domain.auth.service.SignupService;
 import com.back.domain.career.service.CareerProfileService;
 import com.back.global.response.ApiResponse;
@@ -22,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 가입, 로그인, 토큰 다시 받기, 로그아웃 (명세 1-1 ~ 1-5). */
+/** 가입, 로그인, 토큰 다시 받기, 로그아웃, 비밀번호 재설정 (명세 1-1 ~ 1-5, 1-8, 1-9). */
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
@@ -30,6 +33,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final SignupService signupService;
+    private final PasswordResetService passwordResetService;
     private final RefreshTokenCookie refreshTokenCookie;
     private final CareerProfileService careerProfileService;
 
@@ -92,5 +96,19 @@ public class AuthController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.expire().toString())
                 .build();
+    }
+
+    /** 1-8. 공개. 가입한 이메일로 비밀번호 재설정 링크를 보낸다. */
+    @PostMapping("/password-reset")
+    public ResponseEntity<Void> sendPasswordResetLink(@Valid @RequestBody PasswordResetRequest request) {
+        passwordResetService.sendResetLink(request.email());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 1-9. 공개. 링크의 토큰으로 새 비밀번호를 정한다. 모든 기기에서 로그아웃된다. */
+    @PostMapping("/password-reset/confirm")
+    public ResponseEntity<Void> confirmPasswordReset(@Valid @RequestBody PasswordResetConfirmRequest request) {
+        passwordResetService.confirm(request);
+        return ResponseEntity.noContent().build();
     }
 }

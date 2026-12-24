@@ -14,7 +14,9 @@ import jakarta.validation.constraints.Size;
  * <p>비밀번호와 확인이 같은지, 필수 약관에 동의했는지는 명세의 고유 에러 코드로 알려야 해서 여기서 보지 않고 서비스에서 본다.
  */
 public record SignupRequest(
-        @NotBlank(message = "이메일을 입력해 주세요.") @Email(message = "이메일 형식이 아니에요.") @Size(max = 255)
+        @NotBlank(message = "이메일을 입력해 주세요.")
+        @Email(message = "이메일 형식이 아니에요.")
+        @Size(max = 255, message = "이메일은 255자까지 쓸 수 있어요.")
         String email,
 
         @NotBlank(message = "인증 코드를 입력해 주세요.") String emailCode,

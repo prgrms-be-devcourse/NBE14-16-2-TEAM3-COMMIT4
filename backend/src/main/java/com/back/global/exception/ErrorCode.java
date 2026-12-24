@@ -57,6 +57,13 @@ public enum ErrorCode {
     UNKNOWN_SKILL(HttpStatus.BAD_REQUEST, "UNKNOWN_SKILL", "목록에 없는 스킬이 있어요."),
     UNKNOWN_REGION(HttpStatus.BAD_REQUEST, "UNKNOWN_REGION", "목록에 없는 지역이 있어요."),
 
+    // 비밀번호 재설정 (API 명세 1-8, 1-9).
+    // 소셜 계정은 명세 1-8 이 409 라서, 로그인(1-3)의 SOCIAL_ACCOUNT(401)와 code 는 같고 상태만 다른 상수를 따로 둔다.
+    EMAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "EMAIL_NOT_FOUND", "가입하지 않은 이메일이에요."),
+    SOCIAL_ACCOUNT_NO_PASSWORD(
+            HttpStatus.CONFLICT, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이라 비밀번호가 없어요. 가입한 소셜 계정으로 로그인해 주세요."),
+    INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN", "재설정 링크가 맞지 않거나 만료됐어요. 링크를 다시 받아 주세요."),
+
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,
@@ -74,12 +81,18 @@ public enum ErrorCode {
             "DOCUMENT_ATTACHED",
             "지원에 붙인 버전이 있어서 문서를 지울 수 없어요. 지원에서 다른 문서로 바꾸거나 지원을 삭제하면 지울 수 있어요."),
 
+    // 베이스 문서 (API 명세 3-15)
+    REVIEW_REQUIRED(HttpStatus.CONFLICT, "REVIEW_REQUIRED", "검토한 버전만 베이스로 정할 수 있어요. 먼저 검토해 주세요."),
+
     // 지원 (API 명세 5-1)
     ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요."),
 
     // 지원의 문서 (API 명세 5-9, 5-10)
     DOCUMENTS_LOCKED(HttpStatus.CONFLICT, "DOCUMENTS_LOCKED", "지원한 공고라 고칠 수 없어요."),
-    DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요.");
+    DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요."),
+
+    // 공고 (API 명세 2-1)
+    CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요.");
 
     /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
     private static final Set<ErrorCode> COMMON = EnumSet.of(
