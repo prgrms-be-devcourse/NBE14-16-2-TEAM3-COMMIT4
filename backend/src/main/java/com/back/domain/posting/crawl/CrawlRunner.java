@@ -234,13 +234,14 @@ public class CrawlRunner implements ApplicationRunner {
                 log.warn("공고 하나 실패 collector={} error={}", key, e.getClass().getName());
             }
         }
-        if (tasks.isEmpty() && !session.noneToCollect()) {
+        if (tasks.isEmpty() && session.listed().isEmpty()) {
             metrics.removalSkipped(key, SkipReason.EMPTY_LIST);
         } else if (!allSeen || failed > 0 || attempted < tasks.size()) {
             metrics.removalSkipped(key, SkipReason.INCOMPLETE);
         } else if (unsafePrefixes.contains(key)) {
             metrics.removalSkipped(key, SkipReason.PREFIX_OVERLAP);
         } else {
+            seen.addAll(session.listed());
             closeMissing(collector, seen);
         }
         // 모두 실패했으면 화면이 바뀌었을 가능성이 높으니 성공으로 세지 않는다.
