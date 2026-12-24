@@ -2,14 +2,19 @@ package com.back.domain.auth.service;
 
 import com.back.domain.auth.config.RefreshTokenProperties;
 import com.back.domain.auth.repository.RefreshTokenRepository;
+import com.back.domain.auth.repository.RefreshTokenRepository.RefreshSession;
 import com.back.domain.user.entity.User;
 import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import com.back.global.security.JwtProvider;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.Locale;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -77,7 +82,7 @@ public class AuthService {
         if (!passwordEncoder.matches(password, checkedHash)) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
-        IssuedTokens tokens = issueTokens(user.getId());
+        IssuedTokens tokens = issueTokens(user);
         boolean unchanged = userRepository
                 .findPasswordHashById(user.getId())
                 .filter(checkedHash::equals)
@@ -94,21 +99,28 @@ public class AuthService {
      *
      * <p>바로 지우지 않는 것은 탭 여러 개가 같은 쿠키로 동시에 다시 받을 때, 늦은 탭이 로그아웃되지 않게 하려는 것이다.
      *
-     * @throws BusinessException 토큰이 없거나, 만료됐거나, 이미 썼거나, 회원이 없으면 {@link ErrorCode#INVALID_REFRESH_TOKEN}
+     * <p>토큰을 만든 뒤 비밀번호가 바뀌었으면 받지 않는다. 비밀번호를 바꿀 때 토큰을 모두 지우지만, 그때 Redis 가 끊겨 지우지 못했어도 옛 기기가 로그인을
+     * 이어 가지 못하게 하려는 것이다.
+     *
+     * @throws BusinessException 토큰이 없거나, 만료됐거나, 이미 썼거나, 회원이 없거나, 비밀번호가 바뀌었으면 {@link ErrorCode#INVALID_REFRESH_TOKEN}
      */
     public IssuedTokens refresh(String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
         String newRefreshToken = newRefreshToken();
-        long userId = refreshTokenRepository
+        RefreshSession session = refreshTokenRepository
                 .rotate(refreshToken, newRefreshToken, refreshTokenProperties.ttl(), REFRESH_REUSE_GRACE)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
-        if (!userRepository.existsById(userId)) {
+        boolean valid = userRepository
+                .findById(session.userId())
+                .filter(user -> passwordStamp(user).equals(session.passwordStamp()))
+                .isPresent();
+        if (!valid) {
             refreshTokenRepository.consume(newRefreshToken);
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
-        return new IssuedTokens(jwtProvider.createAccessToken(userId), newRefreshToken);
+        return new IssuedTokens(jwtProvider.createAccessToken(session.userId()), newRefreshToken);
     }
 
     /** 이 기기의 Refresh 토큰을 지운다. 토큰이 없거나 이미 무효여도 성공으로 본다. */
@@ -119,10 +131,27 @@ public class AuthService {
     }
 
     /** Access 토큰과 Refresh 토큰을 새로 만든다. 가입하자마자 로그인시킬 때도 쓴다. */
-    public IssuedTokens issueTokens(long userId) {
+    public IssuedTokens issueTokens(User user) {
         String refreshToken = newRefreshToken();
-        refreshTokenRepository.save(refreshToken, userId, refreshTokenProperties.ttl());
-        return new IssuedTokens(jwtProvider.createAccessToken(userId), refreshToken);
+        refreshTokenRepository.save(refreshToken, user.getId(), passwordStamp(user), refreshTokenProperties.ttl());
+        return new IssuedTokens(jwtProvider.createAccessToken(user.getId()), refreshToken);
+    }
+
+    /**
+     * 지금 비밀번호를 가리키는 표식. 비밀번호가 바뀌면 달라진다. 비밀번호 해시를 Redis 에 그대로 두지 않으려고 한 번 더 해시한다. 비밀번호가 없는 소셜 계정은 빈
+     * 문자열이다.
+     */
+    private static String passwordStamp(User user) {
+        if (!user.hasPassword()) {
+            return "";
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(user.getPasswordHash().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 을 쓸 수 없습니다.", e);
+        }
     }
 
     private String newRefreshToken() {

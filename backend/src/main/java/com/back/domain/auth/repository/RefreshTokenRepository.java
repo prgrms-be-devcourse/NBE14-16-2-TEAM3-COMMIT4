@@ -19,7 +19,7 @@ import org.springframework.stereotype.Repository;
  * <p>토큰 원문은 저장하지 않고 SHA-256 값만 저장한다. Redis 가 새어도 그 값으로는 로그인할 수 없다.
  *
  * <ul>
- *   <li>{@code auth:refresh:{토큰 해시}} → 사용자 ID. 유효 시간이 지나면 Redis 가 지운다.
+ *   <li>{@code auth:refresh:{토큰 해시}} → {@code 사용자 ID:비밀번호 표식}. 유효 시간이 지나면 Redis 가 지운다.
  *   <li>{@code auth:refresh-user:{사용자 ID}} → 그 사용자의 토큰 해시 모음. 비밀번호를 바꾸거나 탈퇴할 때 한꺼번에 지우려고 둔다.
  * </ul>
  */
@@ -35,15 +35,15 @@ public class RefreshTokenRepository {
      * 새 해시. 쓴 토큰의 남은 시간을 줄이고 같은 사용자의 새 토큰을 건다.
      */
     private static final RedisScript<String> ROTATE = new DefaultRedisScript<>("""
-            local userId = redis.call('GET', KEYS[1])
-            if userId then
-                local userKey = ARGV[3] .. userId
+            local session = redis.call('GET', KEYS[1])
+            if session then
+                local userKey = ARGV[3] .. string.match(session, '^%d+')
                 redis.call('PEXPIRE', KEYS[1], ARGV[1], 'LT')
-                redis.call('SET', KEYS[2], userId, 'PX', ARGV[2])
+                redis.call('SET', KEYS[2], session, 'PX', ARGV[2])
                 redis.call('SADD', userKey, ARGV[4])
                 redis.call('PEXPIRE', userKey, ARGV[2])
             end
-            return userId
+            return session
             """, String.class);
 
     /** KEYS[1] 사용자 키. ARGV[1] 토큰 키 앞부분. 모음에 있는 토큰과 모음을 함께 지운다. */
@@ -56,10 +56,15 @@ public class RefreshTokenRepository {
 
     private final StringRedisTemplate redis;
 
-    public void save(String token, long userId, Duration ttl) {
+    /**
+     * 토큰을 저장한다.
+     *
+     * @param passwordStamp 토큰을 만들 때의 비밀번호 표식. 토큰을 바꿔도 그대로 따라간다. 비밀번호가 없는 계정은 빈 문자열
+     */
+    public void save(String token, long userId, String passwordStamp, Duration ttl) {
         String hash = hash(token);
         String userKey = USER_KEY_PREFIX + userId;
-        redis.opsForValue().set(TOKEN_KEY_PREFIX + hash, Long.toString(userId), ttl);
+        redis.opsForValue().set(TOKEN_KEY_PREFIX + hash, new RefreshSession(userId, passwordStamp).toValue(), ttl);
         redis.opsForSet().add(userKey, hash);
         // 모음은 가장 늦게 만든 토큰만큼 남긴다. 그 안의 지난 해시는 가리키는 키가 이미 없어 해가 없다.
         redis.expire(userKey, ttl);
@@ -75,27 +80,28 @@ public class RefreshTokenRepository {
      * <p>꺼내기와 새로 걸기를 스크립트 하나로 한 번에 한다. 나눠 하면 그 사이에 {@link #deleteAllByUserId} 가 끼어들어, 모두 로그아웃시킨 뒤에도 새
      * 토큰이 남을 수 있다.
      */
-    public Optional<Long> rotate(String token, String newToken, Duration newTtl, Duration grace) {
+    public Optional<RefreshSession> rotate(String token, String newToken, Duration newTtl, Duration grace) {
         String newHash = hash(newToken);
-        String userId = redis.execute(
+        String session = redis.execute(
                 ROTATE,
                 List.of(tokenKey(token), TOKEN_KEY_PREFIX + newHash),
                 Long.toString(grace.toMillis()),
                 Long.toString(newTtl.toMillis()),
                 USER_KEY_PREFIX,
                 newHash);
-        return Optional.ofNullable(userId).map(Long::parseLong);
+        return Optional.ofNullable(session).map(RefreshSession::parse);
     }
 
     /** 토큰을 꺼내면서 바로 지운다. 로그아웃처럼 다시 쓰면 안 될 때 쓴다. 없거나 만료됐으면 빈 값. */
     public Optional<Long> consume(String token) {
         String hash = hash(token);
-        String userId = redis.opsForValue().getAndDelete(TOKEN_KEY_PREFIX + hash);
-        if (userId == null) {
+        String session = redis.opsForValue().getAndDelete(TOKEN_KEY_PREFIX + hash);
+        if (session == null) {
             return Optional.empty();
         }
+        long userId = RefreshSession.parse(session).userId();
         redis.opsForSet().remove(USER_KEY_PREFIX + userId, hash);
-        return Optional.of(Long.parseLong(userId));
+        return Optional.of(userId);
     }
 
     /**
@@ -105,6 +111,26 @@ public class RefreshTokenRepository {
      */
     public void deleteAllByUserId(long userId) {
         redis.execute(DELETE_ALL, List.of(USER_KEY_PREFIX + userId), TOKEN_KEY_PREFIX);
+    }
+
+    /**
+     * 토큰에 묶인 값.
+     *
+     * @param passwordStamp 토큰을 만들 때의 비밀번호 표식. 지금 비밀번호의 표식과 다르면 그 토큰은 쓸 수 없다.
+     */
+    public record RefreshSession(long userId, String passwordStamp) {
+
+        private String toValue() {
+            return userId + ":" + passwordStamp;
+        }
+
+        private static RefreshSession parse(String value) {
+            int colon = value.indexOf(':');
+            // 표식을 넣기 전에 만든 토큰에는 사용자 ID 만 있다.
+            return colon < 0
+                    ? new RefreshSession(Long.parseLong(value), "")
+                    : new RefreshSession(Long.parseLong(value.substring(0, colon)), value.substring(colon + 1));
+        }
     }
 
     static String tokenKey(String token) {

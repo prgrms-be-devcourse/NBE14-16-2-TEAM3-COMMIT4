@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 import com.back.domain.auth.config.RefreshTokenProperties;
 import com.back.domain.auth.dto.PasswordResetConfirmRequest;
+import com.back.domain.auth.repository.PasswordResetTokenRepository;
 import com.back.domain.auth.repository.RefreshTokenRepository;
 import com.back.domain.auth.service.AuthService;
 import com.back.domain.auth.service.PasswordResetService;
@@ -20,6 +22,7 @@ import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import com.back.global.security.JwtProvider;
 import com.back.support.IntegrationTest;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -62,6 +66,9 @@ class PasswordResetLogoutTest {
 
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
+
+    @Autowired
+    private PasswordResetTokenRepository passwordResetTokenRepository;
 
     @Autowired
     private RefreshTokenProperties refreshTokenProperties;
@@ -152,11 +159,12 @@ class PasswordResetLogoutTest {
         String otherDevice = login(authService, PASSWORD);
         UserRepository slowRepository = mock(UserRepository.class, delegatesTo(userRepository));
         doAnswer(invocation -> {
+                    Optional<User> beforeReset = userRepository.findById(userId);
                     resetPassword();
-                    return true;
+                    return beforeReset;
                 })
                 .when(slowRepository)
-                .existsById(anyLong());
+                .findById(anyLong());
 
         try {
             authService(slowRepository, passwordEncoder).refresh(otherDevice);
@@ -165,6 +173,33 @@ class PasswordResetLogoutTest {
         }
 
         assertNoRefreshTokens();
+    }
+
+    @Test
+    @DisplayName("재설정할 때 Redis 가 끊겨 토큰을 지우지 못해도, Redis 가 돌아온 뒤 옛 기기는 토큰을 다시 받을 수 없다")
+    void redisFailureWhileDeletingTokens() {
+        String otherDevice = login(authService, PASSWORD);
+        RefreshTokenRepository disconnected = mock(RefreshTokenRepository.class);
+        doThrow(new RedisConnectionFailureException("연결 끊김")).when(disconnected).deleteAllByUserId(userId);
+        PasswordResetService resetWithoutRedis = new PasswordResetService(
+                userRepository,
+                passwordResetTokenRepository,
+                disconnected,
+                emailSender,
+                passwordEncoder,
+                "http://localhost:3000");
+
+        // 비밀번호는 바뀌었으므로 오류 없이 끝난다.
+        transactionTemplate.executeWithoutResult(status -> resetPassword(resetWithoutRedis));
+
+        // 옛 토큰이 Redis 에 정말 남아 있는데도 쓸 수 없어야 한다.
+        assertThat(redis.opsForSet().members("auth:refresh-user:" + userId)).hasSize(1);
+        assertCannotRefresh(otherDevice);
+        assertCannotRefresh(otherDevice);
+
+        String newLogin = login(authService, NEW_PASSWORD);
+        String rotated = authService.refresh(newLogin).refreshToken();
+        assertThat(authService.refresh(rotated).refreshToken()).isNotNull();
     }
 
     private AuthService authService(UserRepository users, PasswordEncoder encoder) {
@@ -176,12 +211,16 @@ class PasswordResetLogoutTest {
     }
 
     private void resetPassword() {
-        passwordResetService.sendResetLink(email);
+        resetPassword(passwordResetService);
+    }
+
+    private void resetPassword(PasswordResetService service) {
+        service.sendResetLink(email);
         String token = UriComponentsBuilder.fromUriString(emailSender.lastLink(email))
                 .build()
                 .getQueryParams()
                 .getFirst("token");
-        passwordResetService.confirm(new PasswordResetConfirmRequest(token, NEW_PASSWORD, NEW_PASSWORD));
+        service.confirm(new PasswordResetConfirmRequest(token, NEW_PASSWORD, NEW_PASSWORD));
     }
 
     private void assertCannotRefresh(String refreshToken) {

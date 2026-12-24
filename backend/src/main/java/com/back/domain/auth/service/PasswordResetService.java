@@ -8,9 +8,12 @@ import com.back.domain.user.entity.User;
 import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -25,6 +28,7 @@ import org.springframework.web.util.UriComponentsBuilder;
  * <p>메일의 링크는 {@code {프론트 주소}/password-reset?token=...} 이다. 프론트 주소는 {@code app.frontend-url} 이고, 없으면 내 컴퓨터의
  * 프론트({@code http://localhost:3000})다. 배포 환경은 환경변수 {@code FRONTEND_URL} 로 반드시 넣어야 하고, 빠뜨리면 앱이 켜지지 않는다.
  */
+@Slf4j
 @Service
 public class PasswordResetService {
 
@@ -54,8 +58,8 @@ public class PasswordResetService {
             EmailSender emailSender,
             PasswordEncoder passwordEncoder,
             @Value("${app.frontend-url:http://localhost:3000}") String frontendUrl) {
-        if (!frontendUrl.startsWith("http://") && !frontendUrl.startsWith("https://")) {
-            throw new IllegalArgumentException("app.frontend-url 은 http:// 나 https:// 로 시작해야 합니다.");
+        if (!isHttpUrl(frontendUrl)) {
+            throw new IllegalArgumentException("app.frontend-url 은 https://example.com 처럼 호스트가 있는 http(s) 주소여야 합니다.");
         }
         this.userRepository = userRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -104,6 +108,9 @@ public class PasswordResetService {
      * <p>Refresh 토큰은 커밋한 뒤에 지운다. 먼저 지우면 커밋 전까지 옛 비밀번호로 로그인한 기기의 토큰이 남는다. 커밋과 겹친 로그인과 토큰 다시 받기는
      * {@link AuthService} 가 막는다.
      *
+     * <p>Redis 가 끊겨 지우지 못해도 비밀번호는 이미 바뀌었으므로 성공으로 답한다. 남은 토큰은 비밀번호 표식이 달라 {@link AuthService#refresh} 가
+     * 받지 않는다.
+     *
      * <p>재설정 토큰은 꺼내면서 지워 한 번만 쓸 수 있다. 확인이 다를 때는 토큰을 쓰지 않으므로 같은 링크로 다시 해 볼 수 있다.
      *
      * @throws BusinessException 새 비밀번호와 확인이 다르면 {@link ErrorCode#PASSWORD_MISMATCH}, 토큰이 틀리거나 만료됐거나 이미 썼으면
@@ -131,9 +138,23 @@ public class PasswordResetService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                refreshTokenRepository.deleteAllByUserId(userId);
+                try {
+                    refreshTokenRepository.deleteAllByUserId(userId);
+                } catch (RuntimeException e) {
+                    log.warn("비밀번호를 재설정한 뒤 Refresh 토큰을 지우지 못했습니다. userId={}", userId, e);
+                }
             }
         });
+    }
+
+    private static boolean isHttpUrl(String url) {
+        try {
+            URI uri = new URI(url);
+            return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     private String resetLink(String token) {

@@ -28,8 +28,8 @@ class PasswordResetFrontendUrlTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", " ", "example.com"})
-    @DisplayName("운영에서 FRONTEND_URL 이 비었거나 http 주소가 아니어도 앱이 켜지지 않는다")
+    @ValueSource(strings = {"", " ", "example.com", "ftp://example.com", "https://", "https:///path", "https://:3000"})
+    @DisplayName("운영에서 FRONTEND_URL 이 비었거나, http 주소가 아니거나, 호스트가 없어도 앱이 켜지지 않는다")
     void invalidInProd(String url) {
         runner("prod")
                 .withPropertyValues("FRONTEND_URL=" + url)

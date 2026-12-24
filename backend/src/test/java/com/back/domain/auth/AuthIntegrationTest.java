@@ -195,9 +195,9 @@ class AuthIntegrationTest {
     @Test
     @DisplayName("한 사용자의 Refresh 토큰을 모두 지울 수 있다")
     void deleteAllByUserId() {
-        refreshTokenRepository.save("token-a", 777L, Duration.ofMinutes(5));
-        refreshTokenRepository.save("token-b", 777L, Duration.ofMinutes(5));
-        refreshTokenRepository.save("token-c", 778L, Duration.ofMinutes(5));
+        refreshTokenRepository.save("token-a", 777L, "", Duration.ofMinutes(5));
+        refreshTokenRepository.save("token-b", 777L, "", Duration.ofMinutes(5));
+        refreshTokenRepository.save("token-c", 778L, "", Duration.ofMinutes(5));
 
         refreshTokenRepository.deleteAllByUserId(777L);
 
