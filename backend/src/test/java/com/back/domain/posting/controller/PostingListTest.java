@@ -107,6 +107,9 @@ class PostingListTest {
 
         assertThat(readAll(2, true, 7))
                 .containsExactlyElementsOf(idsOf(List.of(soon1, soon2, soon3, later, open1, open2, open3)));
+        // 커서 모양은 배포 전과 같다. 마지막이 마감일 있는 공고면 "날짜_id", 상시 채용이면 "_id" 다.
+        filtered("size", "1").andExpect(jsonPath("$.data.nextCursor").value(today.plusDays(1) + "_" + soon1.getId()));
+        filtered("size", "5").andExpect(jsonPath("$.data.nextCursor").value("_" + open1.getId()));
     }
 
     @Test
