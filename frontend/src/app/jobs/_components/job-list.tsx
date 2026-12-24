@@ -6,7 +6,7 @@ import {
   useInfiniteQuery,
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import { fetchPostings, retryServerError } from "../_lib/api";
 import { toListQuery } from "../_lib/search-params";
@@ -14,11 +14,26 @@ import type { PostingList } from "../_lib/types";
 import { Lock } from "./icons";
 import { JobRow } from "./job-row";
 import { LoadFailed, Loading } from "./load-state";
+import { SearchBox } from "./search-box";
 
 /** 공고 목록 화면. 조건은 주소에 둔다. */
 export function JobList() {
-  const address = useSearchParams();
-  const query = toListQuery(new URLSearchParams(address.toString()));
+  const router = useRouter();
+  const address = useSearchParams().toString();
+  const query = toListQuery(new URLSearchParams(address));
+  const keyword = query.get("query");
+
+  /** 주소의 조건을 바꾼다. 바꿀 때마다 방문 기록을 늘리지 않는다. */
+  function change(edit: (params: URLSearchParams) => void) {
+    const params = new URLSearchParams(address);
+    edit(params);
+    const search = params.toString();
+    router.replace(search ? `/jobs?${search}` : "/jobs", { scroll: false });
+  }
+
+  function search(value: string) {
+    change((params) => (value ? params.set("q", value) : params.delete("q")));
+  }
 
   const list = useInfiniteQuery({
     queryKey: ["postings", query.toString()],
@@ -40,6 +55,8 @@ export function JobList() {
         </div>
       </div>
 
+      <SearchBox value={new URLSearchParams(address).get("q") ?? ""} onSearch={search} />
+
       <div className="row wrap filter-bar">
         <div className="segmented">
           <button type="button" className="is-on" aria-pressed="true">
@@ -55,12 +72,18 @@ export function JobList() {
         </div>
       </div>
 
-      <Results list={list} />
+      <Results list={list} keyword={keyword} />
     </>
   );
 }
 
-function Results({ list }: { list: UseInfiniteQueryResult<InfiniteData<PostingList>> }) {
+function Results({
+  list,
+  keyword,
+}: {
+  list: UseInfiniteQueryResult<InfiniteData<PostingList>>;
+  keyword: string | null;
+}) {
   if (!list.data) {
     return list.error ? <LoadFailed error={list.error} onRetry={list.refetch} /> : <Loading />;
   }
@@ -68,6 +91,14 @@ function Results({ list }: { list: UseInfiniteQueryResult<InfiniteData<PostingLi
   const items = list.data.pages.flatMap((page) => page.items);
   const { totalCount } = list.data.pages[list.data.pages.length - 1];
   const now = new Date();
+
+  if (items.length === 0) {
+    return (
+      <div className="empty">
+        <b>{keyword ? `'${keyword}'가 들어간 공고가 없어요` : "조건에 맞는 공고가 없어요"}</b>
+      </div>
+    );
+  }
 
   return (
     <>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -97,5 +97,48 @@ describe("공고 목록: 로그인 없이 보기", () => {
     broken = false;
     screen.getByRole("button", { name: "다시 시도" }).click();
     expect(await screen.findByText("공고 1")).toBeTruthy();
+  });
+});
+
+const type = (value: string) =>
+  fireEvent.change(screen.getByRole("searchbox", { name: "공고 검색" }), { target: { value } });
+
+describe("공고 목록: 검색", () => {
+  it("검색어를 넣으면 그 조건으로 부르고, 결과가 없으면 알린다", async () => {
+    const calls = server((url) => ok(page(url.searchParams.has("query") ? [] : [1])));
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+
+    type("백엔드");
+
+    expect(await screen.findByText("'백엔드'가 들어간 공고가 없어요")).toBeTruthy();
+    expect(calls).toContain("/postings?query=백엔드");
+    // 치는 동안에는 부르지 않는다.
+    expect(calls.filter((call) => call.includes("query="))).toHaveLength(1);
+  });
+
+  it("한 글자면 부르지 않고 안내한다", async () => {
+    const calls = server();
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+
+    type("백");
+
+    expect(screen.getByText("두 글자부터 찾아요")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(calls.filter((call) => call.startsWith("/postings"))).toEqual(["/postings"]);
+    expect(screen.getByText("공고 1")).toBeTruthy();
+  });
+
+  it("주소의 검색어를 입력칸에 채우고, 주소가 바뀌면 따라간다", async () => {
+    address.query = "q=서버";
+    server();
+    renderPage(<JobList />);
+    const box = screen.getByRole<HTMLInputElement>("searchbox", { name: "공고 검색" });
+    expect(box.value).toBe("서버");
+
+    act(() => address.replace("/jobs"));
+
+    expect(box.value).toBe("");
   });
 });
