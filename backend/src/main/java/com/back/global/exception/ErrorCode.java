@@ -15,13 +15,15 @@ import org.springframework.http.HttpStatusCode;
 @Getter
 @RequiredArgsConstructor
 public enum ErrorCode {
-    // 공통 (API 명세 0-4). 명세에 없는 상태(403, 405, 406, 413, 415)는 상태 이름을 코드로 쓴다.
+    // 공통 (API 명세 0-4). 명세에 없는 상태(403, 405, 406, 409, 413, 415)는 상태 이름을 코드로 쓴다.
+    // fromStatus() 는 상태 코드가 같은 첫 값을 고르므로, 도메인 코드는 모두 공통 코드 뒤에 둔다.
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "입력값을 확인해 주세요."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없어요."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "NOT_FOUND", "찾는 대상이 없어요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "NOT_ACCEPTABLE", "지원하지 않는 응답 형식이에요."),
     PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "PAYLOAD_TOO_LARGE", "요청 크기가 너무 커요."),
+    CONFLICT(HttpStatus.CONFLICT, "CONFLICT", "지금 상태와 맞지 않는 요청이에요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "지원하지 않는 요청 형식이에요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "서버에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요."),
 
@@ -35,6 +37,12 @@ public enum ErrorCode {
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않아요."),
     SOCIAL_ACCOUNT(HttpStatus.UNAUTHORIZED, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이에요. 가입한 소셜 계정으로 로그인해 주세요."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", "로그인이 만료됐어요. 다시 로그인해 주세요."),
+
+    // AI (API 명세 0-4, 4-5)
+    AI_CONSENT_REQUIRED(HttpStatus.CONFLICT, "AI_CONSENT_REQUIRED", "외부 AI 처리에 먼저 동의해 주세요."),
+    DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요."),
+    DAILY_AI_CALL_LIMIT_EXCEEDED(
+            HttpStatus.TOO_MANY_REQUESTS, "DAILY_AI_CALL_LIMIT_EXCEEDED", "오늘 AI를 부를 수 있는 횟수를 다 썼어요."),
 
     // 가입 (API 명세 1-1, 1-2). 인증 코드 코드는 휴대폰 인증(0-A, 0-B)도 같이 쓴다.
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입한 이메일이에요."),
@@ -73,6 +81,8 @@ public enum ErrorCode {
             METHOD_NOT_ALLOWED,
             NOT_ACCEPTABLE,
             PAYLOAD_TOO_LARGE,
+            CONFLICT,
+            TOO_MANY_REQUESTS,
             UNSUPPORTED_MEDIA_TYPE,
             INTERNAL_ERROR);
 
