@@ -137,7 +137,7 @@ public class RequirementOrganizer {
         boolean capFull = collectedCapReached();
         return jobPostingRepository.findRequirementTargets().stream()
                 .filter(target ->
-                        target.getOwnerUserId() != null || (!capFull && properties.allows(target.getSourceUrl())))
+                        target.getOwnerUserId() != null || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
                 .map(JobPostingRepository.RequirementTarget::getId)
                 .toList();
     }
@@ -150,7 +150,7 @@ public class RequirementOrganizer {
         if (target.sourceType() == SourceType.USER && transaction.execute(status -> copyFromSameUrl(target))) {
             return Outcome.DONE;
         }
-        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl()) || failedTooOften(target)) {
+        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl(), target.ownerUserId()) || failedTooOften(target)) {
             return Outcome.SKIPPED;
         }
         // 상한이 찼으면 원문을 열지 않는다. 상한을 지키는 확인은 부르기 직전에 다시 한다.

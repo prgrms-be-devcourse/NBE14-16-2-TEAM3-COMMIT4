@@ -31,7 +31,6 @@ class PublicJobsCollector implements PostingCollector {
 
     private static final String HOST = "apis.data.go.kr";
     private static final String LIST = "https://" + HOST + "/1051000/recruitment/list";
-    private static final String POSTING = "https://job.alio.go.kr/recruitview.do?idx=";
     // 글이 긴 항목이 많아도 받는 응답 크기 상한(2MB)을 넘지 않게 작게 나눈다.
     private static final int PAGE_SIZE = 50;
     // 한 달에 올라오는 공고가 2,000건 안쪽이다(2026-12 확인).
@@ -81,7 +80,7 @@ class PublicJobsCollector implements PostingCollector {
 
     @Override
     public String urlPrefix() {
-        return POSTING;
+        return PUBLIC_JOBS_PREFIX;
     }
 
     @Override
@@ -183,7 +182,7 @@ class PublicJobsCollector implements PostingCollector {
                     region(),
                     experience,
                     deadline.isEmpty() ? null : LocalDate.parse(deadline, DateTimeFormatter.BASIC_ISO_DATE),
-                    POSTING + number,
+                    PUBLIC_JOBS_PREFIX + number,
                     category());
         }
 

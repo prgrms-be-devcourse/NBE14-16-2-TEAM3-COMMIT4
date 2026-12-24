@@ -265,9 +265,31 @@ class RequirementOrganizerTest {
 
         assertThat(aiClient.prompts()).isEmpty();
         assertThat(fixture.status(real)).isEqualTo("PENDING");
+    }
 
+    @Test
+    @DisplayName("실제 공고를 켜도 공공기관에서 수집한 공고만 AI 에 보낸다")
+    void onlyPublicInstitutionsWhenOn() {
+        String alio = "https://job.alio.go.kr/recruitview.do?idx=";
+        Long company = fixture.crawled("https://jobs.real-company.co.kr/on-1");
+        Long lookalike = fixture.crawled("https://job.alio.go.kr.real-company.co.kr/recruitview.do?idx=1");
+        Long imported = fixture.imported(userId, "https://jobs.real-company.co.kr/on-2", BODY);
+        // 주소가 공공기관 것이어도 사용자가 가져온 글은 무엇인지 알 수 없다.
+        Long importedAlio = fixture.imported(userId, alio + "9000001", BODY);
+        Long publicPosting = fixture.crawled(alio + "9000002");
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
+        RequirementOrganizer organizer = organizers.organizer(aiClient, true, reader);
         aiClient.reply(EMPTY);
-        assertThat(organizer(aiClient, true).organize(real)).isEqualTo(Outcome.DONE);
+
+        for (Long blocked : List.of(company, lookalike, imported, importedAlio)) {
+            assertThat(organizer.organize(blocked)).isEqualTo(Outcome.SKIPPED);
+        }
+        assertThat(organizer.targets()).contains(publicPosting).doesNotContain(company, lookalike);
+        assertThat(organizer.organize(publicPosting)).isEqualTo(Outcome.DONE);
+
+        assertThat(aiClient.prompts()).hasSize(1);
+        verify(reader, times(1)).read(anyLong(), anyString(), anyString());
     }
 
     @Test

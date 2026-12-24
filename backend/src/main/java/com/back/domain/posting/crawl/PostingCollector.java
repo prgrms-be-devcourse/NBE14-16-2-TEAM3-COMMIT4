@@ -11,6 +11,9 @@ import java.util.Set;
  */
 public interface PostingCollector {
 
+    /** 공공기관 채용정보 공고의 원문 링크 앞부분. AI 에 실제 글을 보내도 되는 공고를 가르는 데에도 쓴다. */
+    String PUBLIC_JOBS_PREFIX = "https://job.alio.go.kr/recruitview.do?idx=";
+
     /** 설정과 숫자 이름표에 쓰는 이름. 영문 소문자와 '-'. */
     String key();
 
