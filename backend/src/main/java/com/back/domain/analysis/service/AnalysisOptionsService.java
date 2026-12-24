@@ -1,5 +1,7 @@
 package com.back.domain.analysis.service;
 
+import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.ai.service.AiUsageService;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse.Option;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse.Source;
@@ -15,6 +17,10 @@ import com.back.domain.document.entity.DocumentVersion;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.VersionChoice;
+import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.user.repository.UserRepository;
+import com.back.global.exception.BusinessException;
+import com.back.global.exception.ErrorCode;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -31,6 +37,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AnalysisOptionsService {
 
+    private final JobPostingRepository jobPostingRepository;
+    private final UserRepository userRepository;
+    private final AiUsageService aiUsageService;
     private final BaseDocumentRepository baseDocumentRepository;
     private final DocumentVersionRepository documentVersionRepository;
     private final ApplicationRepository applicationRepository;
@@ -38,10 +47,10 @@ public class AnalysisOptionsService {
     private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
 
     public AnalysisOptionsResponse getOptions(Long userId, Long postingId, Long applicationId) {
-        // 공고 상세에서 열면 applicationId 가 없다. 담은 공고면 그 지원에 붙인 문서가 처음 값이다.
-        Optional<Application> application = applicationId == null
-                ? applicationRepository.findByUserIdAndPostingId(userId, postingId)
-                : applicationRepository.findByIdAndUserId(applicationId, userId);
+        if (jobPostingRepository.findVisibleWithCompany(postingId, userId).isEmpty()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        Optional<Application> application = findApplication(userId, postingId, applicationId);
         Map<DocType, Long> baseVersionIds = baseDocumentRepository.findByUserId(userId).stream()
                 .collect(Collectors.toMap(
                         BaseDocument::getDocType,
@@ -70,7 +79,24 @@ public class AnalysisOptionsService {
                 new AnalysisOptionsResponse.Choices(
                         choices.getOrDefault(DocType.RESUME, List.of()),
                         choices.getOrDefault(DocType.PORTFOLIO, List.of()),
-                        choices.getOrDefault(DocType.COVER_LETTER, List.of())));
+                        choices.getOrDefault(DocType.COVER_LETTER, List.of())),
+                aiUsageService.today(userId).get(AiCallType.ANALYSIS),
+                userRepository
+                                .findById(userId)
+                                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_REQUIRED)) // 로그인한 뒤 탈퇴한 사용자
+                                .getAiConsentAt()
+                        == null);
+    }
+
+    /** 공고 상세에서 열면 applicationId 가 없다. 그래도 담은 공고면 그 지원에 붙인 문서가 처음 값이다. */
+    private Optional<Application> findApplication(Long userId, Long postingId, Long applicationId) {
+        if (applicationId == null) {
+            return applicationRepository.findByUserIdAndPostingId(userId, postingId);
+        }
+        return Optional.of(applicationRepository
+                .findByIdAndUserId(applicationId, userId)
+                .filter(application -> application.getPosting().getId().equals(postingId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)));
     }
 
     /** 붙인 문서가 있는 종류는 처음 값을 바꾼다. 공고 안 버전이 있으면 최신 것, 없으면 붙인 원본 버전이다. */

@@ -11,6 +11,7 @@ import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -140,6 +141,57 @@ class AnalysisOptionsTest {
                             option("APPLICATION_VERSION", second, "백엔드 이력서 v1에서 시작, 공고 안 v2"),
                             option("DOCUMENT_VERSION", sourceId, "백엔드 이력서 v1"));
         }
+    }
+
+    @Test
+    @DisplayName("남의 지원, 없는 지원, 다른 공고의 지원 id 는 404 다")
+    void othersApplication() throws Exception {
+        Long othersApplicationId = fixture.addApplication(fixture.createUser(), postingId);
+        Long otherPostingId = fixture.addPosting(null, "당근", "Backend Developer");
+        Long otherPostingApplicationId = fixture.addApplication(userId, otherPostingId);
+
+        for (Long applicationId : List.of(othersApplicationId, Long.MAX_VALUE, otherPostingApplicationId)) {
+            options("applicationId", applicationId.toString())
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        }
+    }
+
+    @Test
+    @DisplayName("없는 공고와 남이 가져온 공고는 404 다")
+    void invisiblePosting() throws Exception {
+        Long othersPostingId = fixture.addPosting(fixture.createUser(), "비공개", "남이 가져온 공고");
+
+        for (Long id : List.of(othersPostingId, Long.MAX_VALUE)) {
+            perform(get("/api/v1/analyses/options").param("postingId", id.toString()))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    @DisplayName("오늘 남은 분석 횟수와 외부 AI 동의가 필요한지를 함께 준다")
+    void usageAndConsent() throws Exception {
+        options()
+                .andExpect(jsonPath("$.data.usage.usageType").value("ANALYSIS"))
+                .andExpect(jsonPath("$.data.usage.limit").value(5))
+                .andExpect(jsonPath("$.data.usage.used").value(0))
+                .andExpect(jsonPath("$.data.usage.remaining").value(5))
+                .andExpect(jsonPath("$.data.usage.resetAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.aiConsentRequired").value(true));
+
+        jdbc.update("update users set ai_consent_at = now() where id = ?", userId);
+        fixture.insert(
+                "insert into ai_call_logs (user_id, call_type, result, counted, started_at, finished_at)"
+                        + " values (?, 'ANALYSIS', 'SUCCESS', true, ?, ?)",
+                userId,
+                LocalDateTime.now(),
+                LocalDateTime.now());
+
+        options()
+                .andExpect(jsonPath("$.data.usage.used").value(1))
+                .andExpect(jsonPath("$.data.usage.remaining").value(4))
+                .andExpect(jsonPath("$.data.aiConsentRequired").value(false));
+        jdbc.update("delete from ai_call_logs where user_id = ?", userId);
     }
 
     private Long version(String docType, String name) {

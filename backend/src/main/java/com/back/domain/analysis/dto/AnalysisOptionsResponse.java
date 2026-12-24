@@ -1,10 +1,12 @@
 package com.back.domain.analysis.dto;
 
+import com.back.domain.ai.dto.AiUsage;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
 /** 분석 창을 열 때의 값 (API 명세 4-2). */
-public record AnalysisOptionsResponse(Long postingId, Defaults defaults, Choices choices) {
+public record AnalysisOptionsResponse(
+        Long postingId, Defaults defaults, Choices choices, AiUsage usage, boolean aiConsentRequired) {
 
     /** 고를 수 있는 문서 버전. 내 문서의 버전과 공고 안 버전은 id 가 겹칠 수 있어 source 와 함께 쓴다. */
     public record Option(Source source, Long versionId, String label) {}
