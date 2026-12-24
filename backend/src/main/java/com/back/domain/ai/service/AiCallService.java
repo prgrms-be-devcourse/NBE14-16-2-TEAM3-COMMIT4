@@ -66,8 +66,16 @@ public class AiCallService {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("AI 는 트랜잭션 밖에서 불러야 합니다.");
         }
-        aiUsageService.checkAvailable(request.callType(), request.userId());
+        AiUsageService.Slot slot = aiUsageService.reserve(request.callType(), request.userId());
+        // 성공이든 실패든 기록을 남긴 뒤에 자리를 푼다.
+        try {
+            return callReserved(request, save);
+        } finally {
+            slot.release();
+        }
+    }
 
+    private <T, R> R callReserved(AiCallRequest<T> request, Function<? super T, AiSaved<R>> save) {
         LocalDateTime startedAt = LocalDateTime.now(clock);
         try {
             AiReply reply = ask(request);

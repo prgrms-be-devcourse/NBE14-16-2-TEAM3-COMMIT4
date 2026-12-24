@@ -11,6 +11,6 @@ public interface AiCallLogRepository extends JpaRepository<AiCallLog, Long> {
     long countByUserIdAndCallTypeAndCountedTrueAndStartedAtGreaterThanEqual(
             Long userId, AiCallType callType, LocalDateTime from);
 
-    /** 종류, 성공 여부, 횟수에 넣었는지와 상관없이 부른 수. */
-    long countByUserIdAndStartedAtGreaterThanEqual(Long userId, LocalDateTime from);
+    /** 성공 여부, 횟수에 넣었는지와 상관없이 부른 수. 한 종류는 뺀다. */
+    long countByUserIdAndCallTypeNotAndStartedAtGreaterThanEqual(Long userId, AiCallType excluded, LocalDateTime from);
 }
