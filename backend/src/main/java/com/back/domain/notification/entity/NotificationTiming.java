@@ -9,6 +9,7 @@ import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
 import java.io.Serializable;
 import java.util.List;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -29,6 +30,9 @@ public class NotificationTiming {
 
     /** 가입할 때의 처음 값: 일정, 마감 둘 다 3일 전. */
     public static final int DEFAULT_DAYS_BEFORE = 3;
+
+    /** 고를 수 있는 시점: 당일, 1일, 3일, 7일 전. DB 의 CHECK 와 같다. */
+    public static final Set<Integer> SELECTABLE_DAYS = Set.of(0, 1, 3, 7);
 
     @Id
     @Column(name = "user_id")
