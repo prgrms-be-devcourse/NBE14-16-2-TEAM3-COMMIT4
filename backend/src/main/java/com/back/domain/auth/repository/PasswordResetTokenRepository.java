@@ -18,8 +18,8 @@ import org.springframework.stereotype.Repository;
  *
  * <ul>
  *   <li>{@code auth:password-reset:{토큰의 SHA-256}} → userId. Redis 가 새어도 링크를 만들 수 없게 토큰 그대로가 아니라 해시를 키로 쓴다.
- *   <li>{@code auth:password-reset-user:{userId}} → 그 사용자의 가장 최근 토큰 해시. 새 링크를 보내면 이전 링크를 무효로 하는 데 쓴다.
- *   <li>{@code auth:password-reset-cooldown:{이메일}} → 다시 보내기를 막는 표시.
+ *   <li>{@code auth:password-reset-user:{userId}} → 그 사용자의 가장 최근에 보낸 토큰 해시. 새 링크를 보내면 이전 링크를 무효로 하는 데 쓴다.
+ *   <li>{@code auth:password-reset-cooldown:{userId}} → 다시 보내기를 막는 표시.
  * </ul>
  */
 @Repository
@@ -30,17 +30,13 @@ public class PasswordResetTokenRepository {
     private static final String USER_KEY_PREFIX = "auth:password-reset-user:";
     private static final String COOLDOWN_KEY_PREFIX = "auth:password-reset-cooldown:";
 
-    /**
-     * KEYS[1] 토큰 키, KEYS[2] 사용자 키. ARGV[1] userId, ARGV[2] 새 해시, ARGV[3] 유효 시간(밀리초), ARGV[4] 토큰 키 앞부분. 사용자의 이전
-     * 토큰을 지우고 새 토큰을 건다.
-     */
-    private static final RedisScript<Long> SAVE = new DefaultRedisScript<>("""
-            local previous = redis.call('GET', KEYS[2])
-            if previous then
-                redis.call('DEL', ARGV[4] .. previous)
+    /** KEYS[1] 사용자 키. ARGV[1] 새 해시, ARGV[2] 유효 시간(밀리초), ARGV[3] 토큰 키 앞부분. 이전 토큰을 지우고 새 토큰을 최근 것으로 적는다. */
+    private static final RedisScript<Long> REPLACE_PREVIOUS = new DefaultRedisScript<>("""
+            local previous = redis.call('GET', KEYS[1])
+            if previous and previous ~= ARGV[1] then
+                redis.call('DEL', ARGV[3] .. previous)
             end
-            redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[3])
-            redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[3])
+            redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
             return 1
             """, Long.class);
 
@@ -63,26 +59,34 @@ public class PasswordResetTokenRepository {
      *
      * <p>있는지 보고 거는 것을 한 번에 해서, 동시에 두 번 눌러도 한 번만 통과한다.
      */
-    public boolean tryStartCooldown(String email, Duration cooldown) {
-        Boolean started = redis.opsForValue().setIfAbsent(COOLDOWN_KEY_PREFIX + email, "1", cooldown);
+    public boolean tryStartCooldown(long userId, Duration cooldown) {
+        Boolean started = redis.opsForValue().setIfAbsent(COOLDOWN_KEY_PREFIX + userId, "1", cooldown);
         return Boolean.TRUE.equals(started);
     }
 
     /** 다시 보내기 대기 표시를 지운다. 메일을 보내지 못했을 때 바로 다시 받을 수 있게 한다. */
-    public void clearCooldown(String email) {
-        redis.delete(COOLDOWN_KEY_PREFIX + email);
+    public void clearCooldown(long userId) {
+        redis.delete(COOLDOWN_KEY_PREFIX + userId);
     }
 
-    /** 새 토큰을 저장한다. 그 사용자의 이전 토큰은 지워져 이전 링크는 쓸 수 없게 된다. */
+    /** 새 토큰을 저장한다. 이전 토큰은 그대로 둔다. 메일을 보낸 뒤 {@link #replacePrevious} 로 이전 토큰을 무효로 한다. */
     public void save(String token, long userId, Duration ttl) {
-        String hash = hash(token);
+        redis.opsForValue().set(tokenKey(token), Long.toString(userId), ttl);
+    }
+
+    /** 메일을 보낸 토큰을 최근 것으로 적고, 그 사용자의 이전 토큰을 지워 이전 링크를 쓸 수 없게 한다. */
+    public void replacePrevious(String token, long userId, Duration ttl) {
         redis.execute(
-                SAVE,
-                List.of(TOKEN_KEY_PREFIX + hash, USER_KEY_PREFIX + userId),
-                Long.toString(userId),
-                hash,
+                REPLACE_PREVIOUS,
+                List.of(USER_KEY_PREFIX + userId),
+                hash(token),
                 Long.toString(ttl.toMillis()),
                 TOKEN_KEY_PREFIX);
+    }
+
+    /** 메일을 보내지 못한 토큰을 지운다. */
+    public void delete(String token) {
+        redis.delete(tokenKey(token));
     }
 
     /**

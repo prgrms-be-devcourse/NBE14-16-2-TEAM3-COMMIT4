@@ -6,5 +6,7 @@ import jakarta.validation.constraints.Size;
 
 /** 가입 이메일 코드 보내기 요청 (명세 1-1). */
 public record EmailCodeRequest(
-        @NotBlank(message = "이메일을 입력해 주세요.") @Email(message = "이메일 형식이 아니에요.") @Size(max = 255)
+        @NotBlank(message = "이메일을 입력해 주세요.")
+        @Email(message = "이메일 형식이 아니에요.")
+        @Size(max = 255, message = "이메일은 255자까지 쓸 수 있어요.")
         String email) {}

@@ -13,15 +13,16 @@ import java.util.Base64;
 import java.util.Locale;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 로그인, 토큰 다시 받기, 로그아웃 (명세 1-3, 1-4, 1-5).
  *
  * <p>Access 토큰은 JWT, Refresh 토큰은 아무 뜻 없는 무작위 문자열이다. Refresh 토큰은 Redis 에 두고, 쓰면 새것으로 바꾼다.
+ *
+ * <p>일부러 {@code @Transactional} 을 붙이지 않는다. 트랜잭션 안에서는 MySQL 이 처음 읽은 때의 값을 계속 보여 줘서, {@link #login} 이 그
+ * 사이 바뀐 비밀번호를 알아챌 수 없다.
  */
 @Service
-@Transactional(readOnly = true)
 public class AuthService {
 
     private static final int REFRESH_TOKEN_BYTES = 32;
@@ -56,6 +57,9 @@ public class AuthService {
     /**
      * 이메일과 비밀번호로 로그인한다.
      *
+     * <p>토큰을 저장한 뒤 비밀번호가 그대로인지 다시 본다. 비밀번호를 확인하고 토큰을 저장하는 사이에 비밀번호 재설정이 끝나면, 재설정이 토큰을 모두 지운
+     * 뒤에 옛 비밀번호로 만든 토큰이 남기 때문이다. 재설정은 커밋한 뒤에 토큰을 지우므로, 여기서 옛 값이 보이면 이 토큰도 곧 지워진다.
+     *
      * @throws BusinessException 이메일이나 비밀번호가 틀리면 {@link ErrorCode#INVALID_CREDENTIALS}, 소셜로 가입한 계정이면 {@link
      *     ErrorCode#SOCIAL_ACCOUNT}
      */
@@ -69,10 +73,20 @@ public class AuthService {
         if (!user.hasPassword()) {
             throw new BusinessException(ErrorCode.SOCIAL_ACCOUNT);
         }
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+        String checkedHash = user.getPasswordHash();
+        if (!passwordEncoder.matches(password, checkedHash)) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
-        return new LoginResult(issueTokens(user.getId()), user);
+        IssuedTokens tokens = issueTokens(user.getId());
+        boolean unchanged = userRepository
+                .findPasswordHashById(user.getId())
+                .filter(checkedHash::equals)
+                .isPresent();
+        if (!unchanged) {
+            refreshTokenRepository.consume(tokens.refreshToken());
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        return new LoginResult(tokens, user);
     }
 
     /**
@@ -86,13 +100,15 @@ public class AuthService {
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
+        String newRefreshToken = newRefreshToken();
         long userId = refreshTokenRepository
-                .consumeWithGrace(refreshToken, REFRESH_REUSE_GRACE)
+                .rotate(refreshToken, newRefreshToken, refreshTokenProperties.ttl(), REFRESH_REUSE_GRACE)
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
         if (!userRepository.existsById(userId)) {
+            refreshTokenRepository.consume(newRefreshToken);
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
-        return issueTokens(userId);
+        return new IssuedTokens(jwtProvider.createAccessToken(userId), newRefreshToken);
     }
 
     /** 이 기기의 Refresh 토큰을 지운다. 토큰이 없거나 이미 무효여도 성공으로 본다. */

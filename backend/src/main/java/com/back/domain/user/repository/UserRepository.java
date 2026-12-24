@@ -5,6 +5,7 @@ import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
@@ -15,4 +16,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** 회원 행을 잠그고 읽는다. 같은 회원의 요청을 한 줄로 세울 때 트랜잭션의 첫 조회로 부른다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<User> findWithLockById(Long id);
+
+    /** 지금 DB 에 있는 비밀번호 해시. 이미 읽어 둔 엔티티가 아니라 DB 의 값을 다시 본다. */
+    @Query("select u.passwordHash from User u where u.id = :userId")
+    Optional<String> findPasswordHashById(long userId);
 }

@@ -15,13 +15,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * 비밀번호 재설정 메일 보내기와 새 비밀번호 정하기 (명세 1-8, 1-9).
  *
- * <p>메일의 링크는 {@code {프론트 주소}/password-reset?token=...} 이다. 프론트 주소는 {@code app.frontend-url} 로 바꿀 수 있고, 없으면
- * 내 컴퓨터의 프론트({@code http://localhost:3000})다.
+ * <p>메일의 링크는 {@code {프론트 주소}/password-reset?token=...} 이다. 프론트 주소는 {@code app.frontend-url} 이고, 없으면 내 컴퓨터의
+ * 프론트({@code http://localhost:3000})다. 배포 환경은 환경변수 {@code FRONTEND_URL} 로 반드시 넣어야 하고, 빠뜨리면 앱이 켜지지 않는다.
  */
 @Service
 public class PasswordResetService {
@@ -52,6 +54,9 @@ public class PasswordResetService {
             EmailSender emailSender,
             PasswordEncoder passwordEncoder,
             @Value("${app.frontend-url:http://localhost:3000}") String frontendUrl) {
+        if (!frontendUrl.startsWith("http://") && !frontendUrl.startsWith("https://")) {
+            throw new IllegalArgumentException("app.frontend-url 은 http:// 나 https:// 로 시작해야 합니다.");
+        }
         this.userRepository = userRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -61,7 +66,10 @@ public class PasswordResetService {
     }
 
     /**
-     * 재설정 링크를 메일로 보낸다. 다시 부르면 새 링크를 보내고 이전 링크는 쓸 수 없게 된다.
+     * 재설정 링크를 메일로 보낸다. 다시 부르면 새 링크를 보내고 이전 링크는 쓸 수 없게 된다. 새 메일을 보내지 못하면 이전 링크를 그대로 쓸 수 있다.
+     *
+     * <p>링크는 요청에 적힌 주소가 아니라 가입할 때 저장한 주소로 보낸다. DB 는 {@code victím@} 과 {@code victim@} 을 같은 값으로 보지만 둘은 다른
+     * 메일함이라, 적힌 주소로 보내면 남의 링크를 받을 수 있다. 다시 보내기 대기도 같은 까닭으로 이메일이 아니라 계정에 건다.
      *
      * @throws BusinessException 가입하지 않은 이메일이면 {@link ErrorCode#EMAIL_NOT_FOUND}, 소셜 계정이면 {@link
      *     ErrorCode#SOCIAL_ACCOUNT_NO_PASSWORD}, 1분 안에 다시 부르면 {@link ErrorCode#TOO_MANY_REQUESTS}
@@ -73,24 +81,30 @@ public class PasswordResetService {
         if (!user.hasPassword()) {
             throw new BusinessException(ErrorCode.SOCIAL_ACCOUNT_NO_PASSWORD);
         }
-        if (!passwordResetTokenRepository.tryStartCooldown(email, RESEND_COOLDOWN)) {
+        long userId = user.getId();
+        if (!passwordResetTokenRepository.tryStartCooldown(userId, RESEND_COOLDOWN)) {
             throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS);
         }
         String token = newToken();
         try {
-            passwordResetTokenRepository.save(token, user.getId(), TOKEN_TTL);
-            emailSender.sendPasswordResetLink(email, resetLink(token));
+            passwordResetTokenRepository.save(token, userId, TOKEN_TTL);
+            emailSender.sendPasswordResetLink(user.getEmail(), resetLink(token));
         } catch (RuntimeException e) {
-            // 메일을 못 보냈으면 대기 표시를 지워 바로 다시 받을 수 있게 한다 (가입 코드와 같다).
-            passwordResetTokenRepository.clearCooldown(email);
+            // 메일을 못 보냈으면 새 토큰을 버리고, 대기 표시를 지워 바로 다시 받을 수 있게 한다 (가입 코드와 같다).
+            passwordResetTokenRepository.clearCooldown(userId);
+            passwordResetTokenRepository.delete(token);
             throw e;
         }
+        passwordResetTokenRepository.replacePrevious(token, userId, TOKEN_TTL);
     }
 
     /**
      * 새 비밀번호로 바꾸고, 그 사용자의 Refresh 토큰을 모두 지워 모든 기기에서 로그아웃시킨다.
      *
-     * <p>토큰은 꺼내면서 지워 한 번만 쓸 수 있다. 확인이 다를 때는 토큰을 쓰지 않으므로 같은 링크로 다시 해 볼 수 있다.
+     * <p>Refresh 토큰은 커밋한 뒤에 지운다. 먼저 지우면 커밋 전까지 옛 비밀번호로 로그인한 기기의 토큰이 남는다. 커밋과 겹친 로그인과 토큰 다시 받기는
+     * {@link AuthService} 가 막는다.
+     *
+     * <p>재설정 토큰은 꺼내면서 지워 한 번만 쓸 수 있다. 확인이 다를 때는 토큰을 쓰지 않으므로 같은 링크로 다시 해 볼 수 있다.
      *
      * @throws BusinessException 새 비밀번호와 확인이 다르면 {@link ErrorCode#PASSWORD_MISMATCH}, 토큰이 틀리거나 만료됐거나 이미 썼으면
      *     {@link ErrorCode#INVALID_RESET_TOKEN}
@@ -114,8 +128,12 @@ public class PasswordResetService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_RESET_TOKEN));
 
         user.changePassword(passwordEncoder.encode(request.newPassword()));
-        userRepository.flush();
-        refreshTokenRepository.deleteAllByUserId(userId);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                refreshTokenRepository.deleteAllByUserId(userId);
+            }
+        });
     }
 
     private String resetLink(String token) {

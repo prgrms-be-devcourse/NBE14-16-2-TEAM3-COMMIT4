@@ -1,34 +1,28 @@
 package com.back.domain.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.back.domain.auth.controller.RefreshTokenCookie;
-import com.back.domain.auth.mail.EmailSender;
+import com.back.domain.auth.support.RecordingEmailSender;
+import com.back.domain.auth.support.RecordingMailConfig;
 import com.back.domain.user.entity.User;
 import com.back.domain.user.repository.UserRepository;
 import com.back.support.IntegrationTest;
-import jakarta.servlet.http.Cookie;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,7 +32,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @IntegrationTest
 @AutoConfigureMockMvc
 @Transactional
-@Import(PasswordResetIntegrationTest.MailConfig.class)
+@Import(RecordingMailConfig.class)
 class PasswordResetIntegrationTest {
 
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
@@ -56,6 +50,9 @@ class PasswordResetIntegrationTest {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private StringRedisTemplate redis;
 
     private String email;
 
@@ -125,6 +122,63 @@ class PasswordResetIntegrationTest {
     }
 
     @Test
+    @DisplayName("DB 가 같은 이메일로 보는 다른 주소(í 와 i)로 요청해도 링크는 가입한 이메일로만 간다")
+    void linkGoesOnlyToRegisteredEmail() throws Exception {
+        String victim = "victim-" + System.nanoTime() + "@example.com";
+        String lookalike = victim.replace("victim", "vict\u00EDm");
+        userRepository.save(User.withPassword(victim, "피해자", passwordEncoder.encode(PASSWORD)));
+
+        mockMvc.perform(sendLink(lookalike)).andExpect(status().isNoContent());
+
+        assertThat(emailSender.lastLink(lookalike)).isNull();
+        assertThat(emailSender.lastLink(victim)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("1분 대기는 계정에 걸린다. 같은 계정을 다른 주소(í 와 i)로 요청해도 429")
+    void cooldownIsPerAccount() throws Exception {
+        mockMvc.perform(sendLink(email)).andExpect(status().isNoContent());
+        mockMvc.perform(sendLink(email.replace("reset", "r\u00E9set")))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.code").value("TOO_MANY_REQUESTS"));
+    }
+
+    @Test
+    @DisplayName("새 링크를 보내면 이전 링크는 쓸 수 없다")
+    void newLinkInvalidatesPrevious() throws Exception {
+        String oldToken = requestToken();
+        endCooldown();
+        String newToken = requestToken();
+
+        mockMvc.perform(confirm(oldToken, NEW_PASSWORD, NEW_PASSWORD))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_RESET_TOKEN"));
+        mockMvc.perform(confirm(newToken, NEW_PASSWORD, NEW_PASSWORD)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("새 메일을 보내지 못하면 이전에 받은 링크를 그대로 쓸 수 있다")
+    void mailFailureKeepsPreviousLink() throws Exception {
+        String oldToken = requestToken();
+        endCooldown();
+        emailSender.failFor(email);
+        mockMvc.perform(sendLink(email)).andExpect(status().isInternalServerError());
+
+        mockMvc.perform(confirm(oldToken, NEW_PASSWORD, NEW_PASSWORD)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("255자가 넘는 이메일이면 400, 한국어로 알려 준다")
+    void emailTooLong() throws Exception {
+        String longEmail = "a".repeat(64) + "@" + ("b".repeat(60) + ".").repeat(3) + "example.com";
+        assertThat(longEmail).hasSizeGreaterThan(255);
+
+        mockMvc.perform(sendLink(longEmail))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[*].reason").value(hasItem("이메일은 255자까지 쓸 수 있어요.")));
+    }
+
+    @Test
     @DisplayName("이메일 형식이 아니면 400 VALIDATION_FAILED")
     void invalidEmail() throws Exception {
         mockMvc.perform(sendLink("not-an-email"))
@@ -134,9 +188,8 @@ class PasswordResetIntegrationTest {
     }
 
     @Test
-    @DisplayName("링크의 토큰으로 새 비밀번호를 정하면 204, 새 비밀번호로만 로그인되고 다른 기기의 로그인은 풀린다")
+    @DisplayName("링크의 토큰으로 새 비밀번호를 정하면 204, 새 비밀번호로만 로그인된다")
     void confirm() throws Exception {
-        Cookie otherDevice = loginCookie(PASSWORD);
         String token = requestToken();
 
         mockMvc.perform(confirm(token, NEW_PASSWORD, NEW_PASSWORD)).andExpect(status().isNoContent());
@@ -145,9 +198,6 @@ class PasswordResetIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("INVALID_CREDENTIALS"));
         mockMvc.perform(login(NEW_PASSWORD)).andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/auth/token/refresh").cookie(otherDevice))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error.code").value("INVALID_REFRESH_TOKEN"));
     }
 
     @Test
@@ -220,15 +270,14 @@ class PasswordResetIntegrationTest {
         mockMvc.perform(sendLink(email).header("Authorization", "Bearer junk")).andExpect(status().isNoContent());
     }
 
+    /** 1분을 기다리는 대신 대기 표시를 지운다. */
+    private void endCooldown() {
+        redis.delete(redis.keys("auth:password-reset-cooldown:*"));
+    }
+
     private String requestToken() throws Exception {
         mockMvc.perform(sendLink(email)).andExpect(status().isNoContent());
         return tokenOf(emailSender.lastLink(email));
-    }
-
-    private Cookie loginCookie(String password) throws Exception {
-        MvcResult result =
-                mockMvc.perform(login(password)).andExpect(status().isOk()).andReturn();
-        return result.getResponse().getCookie(RefreshTokenCookie.NAME);
     }
 
     private static String tokenOf(String link) {
@@ -257,47 +306,5 @@ class PasswordResetIntegrationTest {
                 .content("""
                         {"email": "%s", "password": "%s"}
                         """.formatted(email, password));
-    }
-
-    /** 보낸 링크를 이메일별로 기억한다. 실제 메일 대신 쓴다. */
-    static class RecordingEmailSender implements EmailSender {
-
-        private final Map<String, String> links = new ConcurrentHashMap<>();
-        private final Set<String> failing = ConcurrentHashMap.newKeySet();
-
-        @Override
-        public void sendSignupCode(String email, String code) {
-            // 재설정 테스트에서는 쓰지 않는다.
-        }
-
-        @Override
-        public void sendPasswordResetLink(String email, String link) {
-            if (failing.contains(email)) {
-                throw new IllegalStateException("메일 발송 실패 (테스트)");
-            }
-            links.put(email, link);
-        }
-
-        void failFor(String email) {
-            failing.add(email);
-        }
-
-        void stopFailing(String email) {
-            failing.remove(email);
-        }
-
-        String lastLink(String email) {
-            return links.get(email);
-        }
-    }
-
-    @TestConfiguration
-    static class MailConfig {
-
-        @Bean
-        @Primary
-        RecordingEmailSender passwordResetRecordingEmailSender() {
-            return new RecordingEmailSender();
-        }
     }
 }

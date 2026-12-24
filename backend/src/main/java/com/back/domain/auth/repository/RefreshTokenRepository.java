@@ -7,7 +7,6 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -31,14 +30,29 @@ public class RefreshTokenRepository {
     private static final String TOKEN_KEY_PREFIX = "auth:refresh:";
     private static final String USER_KEY_PREFIX = "auth:refresh-user:";
 
-    /** KEYS[1] 의 값을 돌려주고, 남은 시간이 ARGV[1] 밀리초보다 길면 그만큼으로 줄인다. */
-    private static final RedisScript<String> CONSUME_WITH_GRACE = new DefaultRedisScript<>("""
+    /**
+     * KEYS[1] 쓴 토큰 키, KEYS[2] 새 토큰 키. ARGV[1] 유예 시간(밀리초), ARGV[2] 새 토큰의 유효 시간(밀리초), ARGV[3] 사용자 키 앞부분, ARGV[4]
+     * 새 해시. 쓴 토큰의 남은 시간을 줄이고 같은 사용자의 새 토큰을 건다.
+     */
+    private static final RedisScript<String> ROTATE = new DefaultRedisScript<>("""
             local userId = redis.call('GET', KEYS[1])
             if userId then
+                local userKey = ARGV[3] .. userId
                 redis.call('PEXPIRE', KEYS[1], ARGV[1], 'LT')
+                redis.call('SET', KEYS[2], userId, 'PX', ARGV[2])
+                redis.call('SADD', userKey, ARGV[4])
+                redis.call('PEXPIRE', userKey, ARGV[2])
             end
             return userId
             """, String.class);
+
+    /** KEYS[1] 사용자 키. ARGV[1] 토큰 키 앞부분. 모음에 있는 토큰과 모음을 함께 지운다. */
+    private static final RedisScript<Long> DELETE_ALL = new DefaultRedisScript<>("""
+            for _, hash in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+                redis.call('DEL', ARGV[1] .. hash)
+            end
+            return redis.call('DEL', KEYS[1])
+            """, Long.class);
 
     private final StringRedisTemplate redis;
 
@@ -52,13 +66,24 @@ public class RefreshTokenRepository {
     }
 
     /**
-     * 토큰을 꺼내고, 남은 시간을 {@code grace} 로 줄인다. 그 시간 안에는 같은 토큰을 다시 쓸 수 있다. 없거나 만료됐으면 빈 값.
+     * 토큰을 새 토큰으로 바꾼다. 쓴 토큰은 남은 시간이 {@code grace} 로 줄고, 그 시간 안에는 다시 쓸 수 있다. 쓴 토큰이 없거나 만료됐으면 새 토큰을
+     * 만들지 않고 빈 값을 돌려준다.
      *
      * <p>탭 여러 개가 같은 쿠키로 동시에 토큰을 다시 받아도 모두 성공하게 하려는 것이다. 남은 시간은 줄이기만 하고 늘리지 않으므로(PEXPIRE LT), 유예 시간
-     * 안에 계속 불러도 토큰을 살려 둘 수 없다. 꺼내기와 시간 줄이기는 스크립트 하나로 한 번에 한다.
+     * 안에 계속 불러도 토큰을 살려 둘 수 없다.
+     *
+     * <p>꺼내기와 새로 걸기를 스크립트 하나로 한 번에 한다. 나눠 하면 그 사이에 {@link #deleteAllByUserId} 가 끼어들어, 모두 로그아웃시킨 뒤에도 새
+     * 토큰이 남을 수 있다.
      */
-    public Optional<Long> consumeWithGrace(String token, Duration grace) {
-        String userId = redis.execute(CONSUME_WITH_GRACE, List.of(tokenKey(token)), Long.toString(grace.toMillis()));
+    public Optional<Long> rotate(String token, String newToken, Duration newTtl, Duration grace) {
+        String newHash = hash(newToken);
+        String userId = redis.execute(
+                ROTATE,
+                List.of(tokenKey(token), TOKEN_KEY_PREFIX + newHash),
+                Long.toString(grace.toMillis()),
+                Long.toString(newTtl.toMillis()),
+                USER_KEY_PREFIX,
+                newHash);
         return Optional.ofNullable(userId).map(Long::parseLong);
     }
 
@@ -73,14 +98,13 @@ public class RefreshTokenRepository {
         return Optional.of(Long.parseLong(userId));
     }
 
-    /** 그 사용자의 Refresh 토큰을 모두 지운다. 모든 기기에서 로그아웃된다. */
+    /**
+     * 그 사용자의 Refresh 토큰을 모두 지운다. 모든 기기에서 로그아웃된다.
+     *
+     * <p>모음을 읽고 지우는 것을 한 번에 해서, 그 사이에 생긴 토큰이 모음에서만 빠져 다음에 지우지 못하게 되는 일을 막는다.
+     */
     public void deleteAllByUserId(long userId) {
-        String userKey = USER_KEY_PREFIX + userId;
-        Set<String> hashes = redis.opsForSet().members(userKey);
-        if (hashes != null && !hashes.isEmpty()) {
-            redis.delete(hashes.stream().map(hash -> TOKEN_KEY_PREFIX + hash).toList());
-        }
-        redis.delete(userKey);
+        redis.execute(DELETE_ALL, List.of(USER_KEY_PREFIX + userId), TOKEN_KEY_PREFIX);
     }
 
     static String tokenKey(String token) {

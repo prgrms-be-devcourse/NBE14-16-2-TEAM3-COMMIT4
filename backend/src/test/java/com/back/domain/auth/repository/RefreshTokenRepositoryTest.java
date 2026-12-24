@@ -32,7 +32,7 @@ class RefreshTokenRepositoryTest {
 
     @Test
     @DisplayName("같은 토큰을 동시에 네 번 써도 모두 사용자를 찾는다")
-    void concurrentConsumeWithGrace() throws Exception {
+    void concurrentRotate() throws Exception {
         refreshTokenRepository.save("shared-token", 41L, TTL);
         CountDownLatch start = new CountDownLatch(1);
 
@@ -40,7 +40,7 @@ class RefreshTokenRepositoryTest {
             List<Future<Optional<Long>>> results = IntStream.range(0, 4)
                     .mapToObj(i -> executor.submit(() -> {
                         start.await();
-                        return refreshTokenRepository.consumeWithGrace("shared-token", GRACE);
+                        return refreshTokenRepository.rotate("shared-token", "shared-token-new" + i, TTL, GRACE);
                     }))
                     .toList();
             start.countDown();
@@ -57,12 +57,12 @@ class RefreshTokenRepositoryTest {
         refreshTokenRepository.save("grace-token", 42L, TTL);
         String key = RefreshTokenRepository.tokenKey("grace-token");
 
-        refreshTokenRepository.consumeWithGrace("grace-token", GRACE);
+        refreshTokenRepository.rotate("grace-token", "grace-token-new2", TTL, GRACE);
         long afterFirst = redis.getExpire(key, TimeUnit.MILLISECONDS);
         assertThat(afterFirst).isPositive().isLessThanOrEqualTo(GRACE.toMillis());
 
         Thread.sleep(50);
-        refreshTokenRepository.consumeWithGrace("grace-token", GRACE);
+        refreshTokenRepository.rotate("grace-token", "grace-token-new3", TTL, GRACE);
         assertThat(redis.getExpire(key, TimeUnit.MILLISECONDS)).isLessThan(afterFirst);
     }
 
@@ -71,12 +71,26 @@ class RefreshTokenRepositoryTest {
     void expiresAfterGrace() throws Exception {
         refreshTokenRepository.save("short-token", 43L, TTL);
 
-        assertThat(refreshTokenRepository.consumeWithGrace("short-token", Duration.ofMillis(200)))
+        assertThat(refreshTokenRepository.rotate("short-token", "short-token-new4", TTL, Duration.ofMillis(200)))
                 .contains(43L);
         Thread.sleep(400);
 
-        assertThat(refreshTokenRepository.consumeWithGrace("short-token", GRACE))
+        assertThat(refreshTokenRepository.rotate("short-token", "short-token-new5", TTL, GRACE))
                 .isEmpty();
+    }
+
+    @Test
+    @DisplayName("새 토큰도 모두 로그아웃에 들어가고, 모두 로그아웃한 뒤에는 쓰던 토큰으로 새 토큰을 만들 수 없다")
+    void deleteAllCoversRotatedTokens() {
+        refreshTokenRepository.save("before-token", 45L, TTL);
+        refreshTokenRepository.rotate("before-token", "after-token", TTL, GRACE);
+
+        refreshTokenRepository.deleteAllByUserId(45L);
+
+        assertThat(refreshTokenRepository.rotate("before-token", "late-token", TTL, GRACE))
+                .isEmpty();
+        assertThat(refreshTokenRepository.consume("after-token")).isEmpty();
+        assertThat(refreshTokenRepository.consume("late-token")).isEmpty();
     }
 
     @Test
@@ -85,7 +99,7 @@ class RefreshTokenRepositoryTest {
         refreshTokenRepository.save("logout-token", 44L, TTL);
 
         assertThat(refreshTokenRepository.consume("logout-token")).contains(44L);
-        assertThat(refreshTokenRepository.consumeWithGrace("logout-token", GRACE))
+        assertThat(refreshTokenRepository.rotate("logout-token", "logout-token-new6", TTL, GRACE))
                 .isEmpty();
     }
 }

@@ -40,10 +40,15 @@ class PasswordResetTokenRepositoryTest {
     }
 
     @Test
-    @DisplayName("새 토큰을 저장하면 같은 사용자의 이전 토큰은 쓸 수 없다")
+    @DisplayName("새 토큰을 저장만 하면 이전 토큰도 쓸 수 있고, 최근 것으로 바꾸면 이전 토큰은 쓸 수 없다")
     void newTokenInvalidatesPrevious() {
         repository.save("old-token", 902L, TTL);
+        repository.replacePrevious("old-token", 902L, TTL);
         repository.save("new-token", 902L, TTL);
+        assertThat(redis.hasKey(PasswordResetTokenRepository.tokenKey("old-token")))
+                .isTrue();
+
+        repository.replacePrevious("new-token", 902L, TTL);
 
         assertThat(repository.consume("old-token")).isEmpty();
         assertThat(repository.consume("new-token")).contains(902L);
@@ -54,6 +59,8 @@ class PasswordResetTokenRepositoryTest {
     void otherUsersTokenStays() {
         repository.save("user-a-token", 903L, TTL);
         repository.save("user-b-token", 904L, TTL);
+        repository.replacePrevious("user-a-token", 903L, TTL);
+        repository.replacePrevious("user-b-token", 904L, TTL);
 
         assertThat(repository.consume("user-a-token")).contains(903L);
         assertThat(repository.consume("user-b-token")).contains(904L);
@@ -63,6 +70,8 @@ class PasswordResetTokenRepositoryTest {
     @DisplayName("쓰면 토큰과 사용자 표시가 함께 지워진다")
     void consumeDeletesBoth() {
         repository.save("used-token", 905L, TTL);
+        repository.replacePrevious("used-token", 905L, TTL);
+        assertThat(redis.hasKey("auth:password-reset-user:905")).isTrue();
 
         assertThat(repository.consume("used-token")).contains(905L);
         assertThat(repository.consume("used-token")).isEmpty();
@@ -97,9 +106,7 @@ class PasswordResetTokenRepositoryTest {
     @Test
     @DisplayName("다시 보내기 대기는 한 번만 걸린다")
     void cooldown() {
-        String email = "cooldown-" + System.nanoTime() + "@example.com";
-
-        assertThat(repository.tryStartCooldown(email, Duration.ofMinutes(1))).isTrue();
-        assertThat(repository.tryStartCooldown(email, Duration.ofMinutes(1))).isFalse();
+        assertThat(repository.tryStartCooldown(907L, Duration.ofMinutes(1))).isTrue();
+        assertThat(repository.tryStartCooldown(907L, Duration.ofMinutes(1))).isFalse();
     }
 }
