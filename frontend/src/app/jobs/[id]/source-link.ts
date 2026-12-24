@@ -1,5 +1,5 @@
 // 원문 링크를 보여 줄지 정하는 곳. 마감되거나 내려간 공고의 링크 규칙은 여기만 고친다.
-// 지금은 상태와 상관없이 보여 준다(오너 결정 전의 추천안).
+// 상태와 상관없이 보여 준다(12-24 오너 결정).
 import type { PostingDetail } from "../_lib/types";
 
 const PUBLIC_JOBS_PREFIX = "https://job.alio.go.kr/";

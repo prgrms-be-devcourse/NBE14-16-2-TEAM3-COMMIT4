@@ -6,11 +6,11 @@ import {
   useInfiniteQuery,
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
-import { useRouter, useSearchParams } from "next/navigation";
 
 import { fetchPostings, retryServerError } from "../_lib/api";
 import { toListQuery } from "../_lib/search-params";
 import type { PostingList } from "../_lib/types";
+import { useAddress } from "../_lib/use-address";
 import { Lock } from "./icons";
 import { JobFilters } from "./job-filters";
 import { JobRow } from "./job-row";
@@ -19,18 +19,9 @@ import { SearchBox } from "./search-box";
 
 /** 공고 목록 화면. 조건은 주소에 둔다. */
 export function JobList() {
-  const router = useRouter();
-  const address = useSearchParams().toString();
+  const [address, change] = useAddress();
   const query = toListQuery(new URLSearchParams(address));
   const keyword = query.get("query");
-
-  /** 주소의 조건을 바꾼다. 바꿀 때마다 방문 기록을 늘리지 않는다. */
-  function change(edit: (params: URLSearchParams) => void) {
-    const params = new URLSearchParams(address);
-    edit(params);
-    const search = params.toString();
-    router.replace(search ? `/jobs?${search}` : "/jobs", { scroll: false });
-  }
 
   function search(value: string) {
     change((params) => (value ? params.set("q", value) : params.delete("q")));
@@ -93,7 +84,13 @@ function Results({
   const { totalCount } = list.data.pages[list.data.pages.length - 1];
   const now = new Date();
 
+  // 새 조건의 응답을 기다리는 동안 보이는 것은 이전 조건의 결과다.
+  const waiting = list.isPlaceholderData;
+
   if (items.length === 0) {
+    if (waiting) {
+      return <Loading />;
+    }
     return (
       <div className="empty">
         <b>{keyword ? `'${keyword}'가 들어간 공고가 없어요` : "조건에 맞는 공고가 없어요"}</b>
@@ -103,15 +100,21 @@ function Results({
 
   return (
     <>
-      <p className="count-line">
-        공고 <b>{totalCount}개</b>
-      </p>
+      {waiting ? (
+        <p className="count-line" role="status">
+          찾는 중이에요
+        </p>
+      ) : (
+        <p className="count-line">
+          공고 <b>{totalCount}개</b>
+        </p>
+      )}
       <div className="job-list">
         {items.map((item) => (
           <JobRow key={item.id} posting={item} now={now} />
         ))}
       </div>
-      {list.hasNextPage && (
+      {list.hasNextPage && !waiting && (
         <div className="more">
           {/* 실패하면 받은 목록은 두고 같은 자리에서 다시 부른다. */}
           <button

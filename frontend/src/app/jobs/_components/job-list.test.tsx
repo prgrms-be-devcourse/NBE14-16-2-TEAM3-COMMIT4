@@ -12,7 +12,21 @@ const address = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {
     query: "",
+    /** 켜면 replace 를 바로 반영하지 않고 모아 둔다. 실제 화면에서는 주소가 늦게 바뀐다. */
+    delayed: false,
+    waiting: [] as string[],
     replace(href: string) {
+      if (this.delayed) {
+        this.waiting.push(href);
+        return;
+      }
+      this.apply(href);
+    },
+    /** 모아 둔 것 가운데 가장 오래된 하나를 반영한다. */
+    arrive() {
+      this.apply(this.waiting.shift()!);
+    },
+    apply(href: string) {
       this.query = href.split("?")[1] ?? "";
       listeners.forEach((listener) => listener());
     },
@@ -58,6 +72,8 @@ function server(list: (url: URL) => Response = () => ok(page([1, 2]))) {
 
 beforeEach(() => {
   address.query = "";
+  address.delayed = false;
+  address.waiting = [];
 });
 
 afterEach(() => {
@@ -280,5 +296,173 @@ describe("공고 목록: 더 보기", () => {
     broken = false;
     fireEvent.click(retry);
     expect(await screen.findByText("공고 3")).toBeTruthy();
+  });
+});
+
+describe("공고 목록: 주소가 늦게 반영될 때", () => {
+  const box = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "공고 검색" });
+  const checked = (name: string) =>
+    screen.getByRole<HTMLInputElement>("checkbox", { name }).checked;
+
+  it("앞선 검색어가 늦게 도착해도 이어서 친 글자를 지우지 않는다", async () => {
+    address.delayed = true;
+    const calls = server();
+    renderPage(<JobList />);
+
+    type("개발");
+    await vi.waitFor(() => expect(address.waiting).toHaveLength(1));
+    type("개발자");
+    act(() => address.arrive());
+
+    expect(box().value).toBe("개발자");
+    await vi.waitFor(() => expect(address.waiting).toHaveLength(1));
+    act(() => address.arrive());
+    expect(box().value).toBe("개발자");
+    await vi.waitFor(() => expect(lastList(calls).get("query")).toBe("개발자"));
+  });
+
+  it("조건을 이어서 바꾸면 앞의 선택이 남는다", async () => {
+    address.delayed = true;
+    const calls = server();
+    renderPage(<JobList />);
+
+    press(/^경력/);
+    pick("신입");
+    expect(checked("신입")).toBe(true);
+    pick("1~3년");
+    act(() => address.arrive());
+
+    expect(checked("신입")).toBe(true);
+    expect(checked("1~3년")).toBe(true);
+    act(() => address.arrive());
+    expect(address.query).toBe("career=NEW&career=Y1_3");
+    await vi.waitFor(() => expect(lastList(calls).getAll("careerRanges")).toEqual(["NEW", "Y1_3"]));
+  });
+
+  it("검색어가 반영되기 전에 조건을 골라도 검색어가 남는다", async () => {
+    address.delayed = true;
+    server();
+    renderPage(<JobList />);
+
+    type("개발");
+    await vi.waitFor(() => expect(address.waiting).toHaveLength(1));
+    press(/^경력/);
+    pick("신입");
+
+    expect(new URLSearchParams(address.waiting.at(-1)!.split("?")[1]).get("q")).toBe("개발");
+  });
+
+  it("반영을 기다리는 중에도 뒤로 가기는 따라간다", async () => {
+    address.delayed = true;
+    server();
+    renderPage(<JobList />);
+    type("개발");
+    await vi.waitFor(() => expect(address.waiting).toHaveLength(1));
+
+    act(() => address.apply("/jobs?q=서버"));
+
+    expect(box().value).toBe("서버");
+  });
+});
+
+describe("공고 목록: 새 조건의 응답을 기다릴 때", () => {
+  /** `검색어` 가 든 요청의 응답은 release 를 부를 때까지 보류한다. */
+  function slowServer(keyword: string, ids: number[]) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server((url) => ok(page(url.searchParams.get("query") === "없음" ? [] : ids)));
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (new URL(input).searchParams.get("query") === keyword) {
+        await held;
+      }
+      return answer(input, init);
+    });
+    return () => release();
+  }
+
+  it("결과 0건에서 검색어를 바꾸면 응답 전에는 없다고 하지 않는다", async () => {
+    address.query = "q=없음";
+    const release = slowServer("있음", [1]);
+    renderPage(<JobList />);
+    await screen.findByText("'없음'가 들어간 공고가 없어요");
+
+    act(() => address.apply("/jobs?q=있음"));
+
+    expect(screen.queryByText(/들어간 공고가 없어요/)).toBeNull();
+    expect(screen.getByRole("status", { name: "불러오는 중" })).toBeTruthy();
+    release();
+    expect(await screen.findByText("공고 1")).toBeTruthy();
+  });
+
+  it("이전 목록이 보이는 동안에는 찾는 중이라고 알린다", async () => {
+    const release = slowServer("있음", [1]);
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+
+    act(() => address.apply("/jobs?q=있음"));
+
+    expect(screen.getByRole("status").textContent).toBe("찾는 중이에요");
+    expect(screen.getByText("공고 1")).toBeTruthy();
+    release();
+    await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+});
+
+describe("공고 목록: 조건 메뉴", () => {
+  /** 보기 목록 요청이 broken 이면 실패하게 한다. */
+  function breakable(path: "/regions" | "/skills") {
+    const state = { broken: true };
+    server();
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+      state.broken && new URL(input).pathname.endsWith(path)
+        ? fail(500, "ERROR", "보기를 못 불렀어요")
+        : answer(input, init),
+    );
+    return state;
+  }
+
+  it.each([
+    ["/regions", /^지역/, "서울"],
+    ["/skills", /^기술/, "Java"],
+  ] as const)("%s 가 실패하면 알리고 다시 시도한다", async (path, menu, option) => {
+    const state = breakable(path);
+    renderPage(<JobList />);
+    press(menu);
+    expect(await screen.findByText("보기를 못 불렀어요")).toBeTruthy();
+
+    state.broken = false;
+    press("다시 시도");
+
+    expect(await screen.findByRole("checkbox", { name: option })).toBeTruthy();
+  });
+
+  it("불러오는 중과 검색 결과 없음을 구분한다", async () => {
+    server();
+    renderPage(<JobList />);
+    press(/^기술/);
+    const menu = screen.getByRole("group", { name: "기술 고르기" });
+    expect(menu.querySelector('[role="status"]')).toBeTruthy();
+    expect(screen.queryByText("찾는 기술이 없어요")).toBeNull();
+    await screen.findByRole("checkbox", { name: "Java" });
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "기술 검색" }), {
+      target: { value: "zzz" },
+    });
+
+    expect(await screen.findByText("찾는 기술이 없어요")).toBeTruthy();
+  });
+
+  it("Esc 로 닫으면 열었던 버튼으로 초점이 돌아온다", () => {
+    server();
+    renderPage(<JobList />);
+    const opener = screen.getByRole("button", { name: /^경력/ });
+    fireEvent.click(opener);
+    screen.getByRole("checkbox", { name: "신입" }).focus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(document.activeElement).toBe(opener);
   });
 });

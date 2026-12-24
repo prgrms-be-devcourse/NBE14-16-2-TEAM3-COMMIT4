@@ -7,6 +7,7 @@ import { fetchRegions, fetchSkills } from "../_lib/api";
 import { CAREER_RANGE_NAMES, JOB_CATEGORY_NAMES } from "../_lib/format";
 import type { Reference } from "../_lib/types";
 import styles from "./job-filters.module.css";
+import { LoadFailed, Loading } from "./load-state";
 
 type Option = { value: string; label: string };
 
@@ -35,12 +36,19 @@ export function JobFilters({
   const [open, setOpen] = useState<string | null>(null);
   const [skillKeyword, setSkillKeyword] = useState("");
   const bar = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) {
       return;
     }
-    const closeByKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(null);
+    const closeByKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(null);
+        // 초점이 있던 칸이 사라지므로 열었던 버튼으로 돌려놓는다.
+        opener.current?.focus();
+      }
+    };
     const closeOutside = (event: PointerEvent) =>
       !bar.current?.contains(event.target as Node) && setOpen(null);
     document.addEventListener("keydown", closeByKey);
@@ -113,6 +121,10 @@ export function JobFilters({
   );
   const hideClosed = query.get("hideClosed") !== "false";
   const menu = filters.find((filter) => filter.key === open);
+  // 서버에서 받는 보기는 지역과 기술이다.
+  const source = open === "region" ? regions : open === "skill" ? foundSkills : null;
+  // 앞선 검색 결과가 비어 있었으면 새 검색의 결과가 올 때까지 없다고 하지 않는다.
+  const loading = source?.isPending || (source?.isPlaceholderData && menu?.options.length === 0);
 
   return (
     <>
@@ -125,7 +137,10 @@ export function JobFilters({
               type="button"
               className="btn sm"
               aria-expanded={open === key}
-              onClick={() => setOpen(open === key ? null : key)}
+              onClick={(event) => {
+                opener.current = event.currentTarget;
+                setOpen(open === key ? null : key);
+              }}
             >
               {title} {query.getAll(api).length || ""} ▾
             </button>
@@ -147,18 +162,26 @@ export function JobFilters({
                 onChange={(event) => setSkillKeyword(event.target.value)}
               />
             )}
-            <div className="tags">
-              {menu.options.map(({ value, label }) => (
-                <label key={value} className="chip">
-                  <input
-                    type="checkbox"
-                    checked={query.getAll(menu.api).includes(value)}
-                    onChange={() => toggle(menu.key, value)}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
+            {source?.error ? (
+              <LoadFailed error={source.error} onRetry={source.refetch} />
+            ) : loading ? (
+              <Loading />
+            ) : menu.key === "skill" && menu.options.length === 0 ? (
+              <p className="text-sub">찾는 기술이 없어요</p>
+            ) : (
+              <div className="tags">
+                {menu.options.map(({ value, label }) => (
+                  <label key={value} className="chip">
+                    <input
+                      type="checkbox"
+                      checked={query.getAll(menu.api).includes(value)}
+                      onChange={() => toggle(menu.key, value)}
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <span className="grow" />
