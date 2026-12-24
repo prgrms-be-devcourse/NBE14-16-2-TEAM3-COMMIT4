@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * 수집기 하나의 한 번 실행에서 밖으로 나가는 통로.
@@ -29,7 +30,7 @@ public class CrawlSession {
 
     private final PageFetcher fetcher;
     private final RequestThrottle throttle;
-    private final Set<String> hosts;
+    private final Predicate<URI> allowed;
     private final Set<String> apiHosts;
     private final String userAgent;
     private final Map<String, BaseRobotRules> robots = new HashMap<>();
@@ -41,11 +42,26 @@ public class CrawlSession {
     /** @param apiHosts 키를 받아 쓰는 공식 API 호스트. 활용 신청이 허락이라 robots.txt 를 읽지 않는다 */
     CrawlSession(
             PageFetcher fetcher, RequestThrottle throttle, Set<String> hosts, Set<String> apiHosts, String contact) {
+        this(fetcher, throttle, listed(Set.copyOf(hosts)), apiHosts, contact);
+    }
+
+    private CrawlSession(
+            PageFetcher fetcher,
+            RequestThrottle throttle,
+            Predicate<URI> allowed,
+            Set<String> apiHosts,
+            String contact) {
         this.fetcher = fetcher;
         this.throttle = throttle;
-        this.hosts = Set.copyOf(hosts);
+        this.allowed = allowed;
         this.apiHosts = Set.copyOf(apiHosts);
         this.userAgent = "ChoichoijongBot (+" + contact + ")";
+    }
+
+    /** 사용자가 넣은 주소용. 호스트 목록 대신 바깥 주소인지를 요청마다 본다. robots.txt 와 넘김도 같다. */
+    static CrawlSession forUserUrl(
+            PageFetcher fetcher, RequestThrottle throttle, Predicate<URI> allowed, String contact) {
+        return new CrawlSession(fetcher, throttle, allowed, Set.of(), contact);
     }
 
     public Page get(URI uri) {
@@ -117,6 +133,8 @@ public class CrawlSession {
     private FetchedPage request(URI uri, Duration delay) {
         try {
             return throttle.execute(uri.getHost(), delay, () -> fetcher.fetch(uri, userAgent));
+        } catch (PageTooLargeException e) {
+            throw CrawlException.tooLarge(uri);
         } catch (IOException e) {
             throw new CrawlException(Reason.REQUEST, uri);
         } catch (InterruptedException e) {
@@ -126,9 +144,14 @@ public class CrawlSession {
     }
 
     private void requireAllowedAddress(URI uri) {
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || !hosts.contains(uri.getHost())) {
+        if (!allowed.test(uri)) {
             throw new CrawlException(Reason.REQUEST, uri);
         }
+    }
+
+    private static Predicate<URI> listed(Set<String> hosts) {
+        return uri ->
+                "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && hosts.contains(uri.getHost());
     }
 
     private static boolean isRedirect(FetchedPage page) {

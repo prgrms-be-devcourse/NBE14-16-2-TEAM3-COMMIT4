@@ -19,19 +19,45 @@ public final class CrawlException extends RuntimeException {
     }
 
     private final Reason reason;
+    private final int status;
+    private final boolean tooLarge;
 
     CrawlException(Reason reason, URI uri) {
         super(reason + " " + describe(uri));
         this.reason = reason;
+        this.status = 0;
+        this.tooLarge = false;
     }
 
     CrawlException(Reason reason, URI uri, int status) {
         super(reason + " " + describe(uri) + " status=" + status);
         this.reason = reason;
+        this.status = status;
+        this.tooLarge = false;
+    }
+
+    private CrawlException(URI uri) {
+        super(Reason.REQUEST + " " + describe(uri) + " too-large");
+        this.reason = Reason.REQUEST;
+        this.status = 0;
+        this.tooLarge = true;
+    }
+
+    static CrawlException tooLarge(URI uri) {
+        return new CrawlException(uri);
     }
 
     public Reason reason() {
         return reason;
+    }
+
+    /** 받은 상태 코드. 응답을 받지 못했으면 0. */
+    int status() {
+        return status;
+    }
+
+    boolean isTooLarge() {
+        return tooLarge;
     }
 
     /** API 키가 붙을 수 있어 물음표 뒤는 뺀다. */

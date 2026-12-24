@@ -26,6 +26,15 @@ public final class Page {
         this.body = body;
     }
 
+    /** 넘김을 따라간 마지막 주소. */
+    URI uri() {
+        return uri;
+    }
+
+    String contentType() {
+        return contentType;
+    }
+
     /** HTML 로 읽는다. 글자 인코딩은 머리글, 없으면 문서의 meta 를 따른다(EUC-KR 사이트가 있다). */
     public Document html() {
         try {

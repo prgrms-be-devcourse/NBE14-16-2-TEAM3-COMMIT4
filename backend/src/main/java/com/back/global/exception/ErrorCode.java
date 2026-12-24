@@ -111,7 +111,15 @@ public enum ErrorCode {
     DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요."),
 
     // 공고 (API 명세 2-1)
-    CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요.");
+    CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요."),
+
+    // 공고 가져오기 (API 명세 2-3, 2-4)
+    INVALID_URL(HttpStatus.BAD_REQUEST, "INVALID_URL", "주소를 확인해 주세요. https 로 시작하는 채용 공고 주소를 넣어 주세요."),
+    POSTING_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "POSTING_NOT_FOUND", "공고를 찾을 수 없어요."),
+    POSTING_UNREADABLE(HttpStatus.UNPROCESSABLE_CONTENT, "POSTING_UNREADABLE", "이 주소는 읽지 못했어요."),
+    IMPORT_IN_PROGRESS(HttpStatus.CONFLICT, "IMPORT_IN_PROGRESS", "앞에서 가져오는 공고를 처리하고 있어요."),
+    DAILY_IMPORT_LIMIT_EXCEEDED(
+            HttpStatus.TOO_MANY_REQUESTS, "DAILY_IMPORT_LIMIT_EXCEEDED", "오늘 새로 가져올 수 있는 공고를 다 가져왔어요.");
 
     /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
     private static final Set<ErrorCode> COMMON = EnumSet.of(
