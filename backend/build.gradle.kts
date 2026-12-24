@@ -25,6 +25,8 @@ val querydslVersion = "7.8"
 val springdocVersion = "3.3.0"
 val jjwtVersion = "0.13.0"
 val tikaVersion = "4.3.0"
+val jsoupVersion = "1.24.1"
+val crawlerCommonsVersion = "1.6"
 
 dependencies {
     // 웹, DB, 보안
@@ -39,6 +41,10 @@ dependencies {
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
     implementation("org.flywaydb:flyway-mysql")
     runtimeOnly("com.mysql:mysql-connector-j")
+
+    // 공고 수집: HTML 읽기, robots.txt 해석
+    implementation("org.jsoup:jsoup:$jsoupVersion")
+    implementation("com.github.crawler-commons:crawler-commons:$crawlerCommonsVersion")
 
     // 로그인 토큰 (JWT)
     implementation("io.jsonwebtoken:jjwt-api:$jjwtVersion")
@@ -96,6 +102,8 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // 기본 512MB 로는 전체 테스트에서 메모리가 모자란다
+    maxHeapSize = "1g"
 }
 
 spotless {

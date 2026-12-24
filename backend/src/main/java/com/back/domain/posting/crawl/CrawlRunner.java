@@ -1,0 +1,130 @@
+package com.back.domain.posting.crawl;
+
+import com.back.domain.posting.crawl.CrawlException.Reason;
+import com.back.domain.posting.crawl.CrawlMetrics.PostingResult;
+import com.back.domain.posting.crawl.CrawlMetrics.RunOutcome;
+import com.back.domain.posting.crawl.PostingCollector.PostingTask;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.stereotype.Component;
+
+/**
+ * 켜진 수집기를 차례로 돌린다. 공고 하나, 수집기 하나가 실패해도 나머지는 계속한다.
+ *
+ * <p>로그에는 수집기 이름, 주소, 상태 코드, 오류 종류만 남긴다. 다른 예외의 메시지와 스택은 본문 조각을 담을 수 있어 남기지 않는다.
+ */
+@Slf4j
+@Component
+public class CrawlRunner implements ApplicationRunner {
+
+    private static final String ALL = "all";
+    static final int MAX_POSTINGS_PER_RUN = 100;
+
+    private final Map<String, PostingCollector> collectors;
+    private final CrawlProperties properties;
+    private final PageFetcher fetcher;
+    private final RequestThrottle throttle;
+    private final PostingSaver saver;
+    private final CrawlMetrics metrics;
+
+    public CrawlRunner(
+            List<PostingCollector> collectors,
+            CrawlProperties properties,
+            PageFetcher fetcher,
+            RequestThrottle throttle,
+            PostingSaver saver,
+            CrawlMetrics metrics) {
+        // 이름이 겹치면 여기서 멈춘다.
+        this.collectors = collectors.stream().collect(Collectors.toMap(PostingCollector::key, Function.identity()));
+        this.properties = properties;
+        this.fetcher = fetcher;
+        this.throttle = throttle;
+        this.saver = saver;
+        this.metrics = metrics;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        String target = properties.runOnce().strip();
+        if (!target.isEmpty()) {
+            run(target);
+        }
+    }
+
+    /**
+     * 고른 수집기를 지금 돌린다.
+     *
+     * @param target 수집기 이름 또는 all. 꺼진 수집기는 이름을 적어도 돌지 않는다.
+     */
+    public void run(String target) {
+        if (properties.contact().isBlank()) {
+            log.error("수집하지 않음: app.crawl.contact(CRAWL_CONTACT) 가 비어 있습니다.");
+            return;
+        }
+        List<PostingCollector> selected = collectors.values().stream()
+                .filter(collector -> ALL.equals(target) || collector.key().equals(target))
+                .filter(collector -> properties.isEnabled(collector.key()))
+                .sorted((a, b) -> a.key().compareTo(b.key()))
+                .toList();
+        if (selected.isEmpty()) {
+            log.warn("돌릴 수집기가 없습니다. target={}", target);
+        }
+        selected.forEach(this::runOne);
+    }
+
+    private void runOne(PostingCollector collector) {
+        String key = collector.key();
+        long start = System.nanoTime();
+        RunOutcome outcome;
+        try {
+            outcome = collect(collector);
+        } catch (CrawlException e) {
+            log.warn("수집 중단 collector={} {}", key, e.getMessage());
+            outcome = e.reason() == Reason.REQUEST ? RunOutcome.FAILED : RunOutcome.BLOCKED;
+        } catch (RuntimeException e) {
+            log.warn("수집 실패 collector={} error={}", key, e.getClass().getName());
+            outcome = RunOutcome.FAILED;
+        }
+        Duration duration = Duration.ofNanos(System.nanoTime() - start);
+        metrics.run(key, outcome, duration);
+        log.info("수집 끝 collector={} outcome={} millis={}", key, outcome, duration.toMillis());
+    }
+
+    private RunOutcome collect(PostingCollector collector) {
+        String key = collector.key();
+        CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
+        List<PostingTask> tasks = collector.list(session);
+        int attempted = 0;
+        int failed = 0;
+        for (PostingTask task : tasks) {
+            if (attempted >= MAX_POSTINGS_PER_RUN || Thread.currentThread().isInterrupted()) {
+                break;
+            }
+            attempted++;
+            try {
+                CollectedPosting posting = task.read();
+                metrics.posting(key, PostingResult.FETCHED);
+                metrics.posting(key, PostingResult.valueOf(saver.save(posting).name()));
+            } catch (CrawlException e) {
+                if (e.reason() == Reason.BLOCKED) {
+                    throw e;
+                }
+                failed++;
+                metrics.posting(key, PostingResult.FAILED);
+                log.warn("공고 하나 실패 collector={} {}", key, e.getMessage());
+            } catch (RuntimeException e) {
+                failed++;
+                metrics.posting(key, PostingResult.FAILED);
+                log.warn("공고 하나 실패 collector={} error={}", key, e.getClass().getName());
+            }
+        }
+        // 모두 실패했으면 화면이 바뀌었을 가능성이 높으니 성공으로 세지 않는다.
+        return attempted > 0 && failed == attempted ? RunOutcome.FAILED : RunOutcome.SUCCESS;
+    }
+}
