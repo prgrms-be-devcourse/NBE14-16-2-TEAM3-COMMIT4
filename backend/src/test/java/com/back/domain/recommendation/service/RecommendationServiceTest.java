@@ -1,0 +1,232 @@
+package com.back.domain.recommendation.service;
+
+import static com.back.domain.recommendation.service.RecommendationStatus.BASE_RESUME_REQUIRED;
+import static com.back.domain.recommendation.service.RecommendationStatus.CAREER_PROFILE_REQUIRED;
+import static com.back.domain.recommendation.service.RecommendationStatus.NOT_ENOUGH_REQUIREMENTS;
+import static com.back.domain.recommendation.service.RecommendationStatus.REQUIREMENTS_FAILED;
+import static com.back.domain.recommendation.service.RecommendationStatus.REQUIREMENTS_NOT_READY;
+import static com.back.domain.recommendation.service.RecommendationStatus.SCORED;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.back.global.exception.BusinessException;
+import com.back.support.IntegrationTest;
+import com.back.support.RecommendationFixture;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@IntegrationTest
+class RecommendationServiceTest {
+
+    @Autowired
+    private RecommendationService service;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate transaction;
+
+    private RecommendationFixture fixture;
+    private long userId;
+    private long postingId;
+    private long javaLine;
+    private long awsLine;
+
+    @BeforeEach
+    void setUp() {
+        fixture = new RecommendationFixture(jdbc);
+        userId = fixture.user();
+        postingId = fixture.posting();
+        javaLine = fixture.requirement(postingId, "REQUIRED", "Java");
+        awsLine = fixture.requirement(postingId, "REQUIRED", "AWS");
+        fixture.requirement(postingId, "REQUIRED");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        fixture.cleanUp();
+    }
+
+    @Test
+    @DisplayName("프로필과 베이스 문서의 기술을 합쳐 점수와 요건별 결과를 저장한다")
+    void storesScoreAndMatches() {
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        fixture.base(userId, "PORTFOLIO", "AWS");
+
+        assertThat(service.calculate(userId, postingId)).isEqualTo(SCORED);
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("60.00|1|-");
+        assertThat(fixture.matches(userId, postingId)).containsExactly(javaLine + "|1|-", awsLine + "|1|PORTFOLIO");
+    }
+
+    @Test
+    @DisplayName("프로필이나 베이스 이력서가 없으면 계산하지 않고 줄도 만들지 않는다")
+    void needsProfileAndResume() {
+        assertThat(service.calculate(userId, postingId)).isEqualTo(CAREER_PROFILE_REQUIRED);
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "PORTFOLIO", "Java");
+        assertThat(service.calculate(userId, postingId)).isEqualTo(BASE_RESUME_REQUIRED);
+
+        service.calculateForUser(userId);
+
+        assertThat(fixture.scores(userId, postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("요건 부족과 요건 정리 전후를 구분한다")
+    void distinguishesPostingStates() {
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        long few = fixture.posting();
+        fixture.requirement(few, "REQUIRED", "Java");
+
+        assertThat(service.calculate(userId, few)).isEqualTo(NOT_ENOUGH_REQUIREMENTS);
+        assertThat(fixture.scores(userId, few)).isEmpty();
+        jdbc.update("update job_postings set requirement_status = 'PENDING' where id = ?", few);
+        assertThat(service.calculate(userId, few)).isEqualTo(REQUIREMENTS_NOT_READY);
+        jdbc.update("update job_postings set requirement_status = 'FAILED' where id = ?", few);
+        assertThat(service.calculate(userId, few)).isEqualTo(REQUIREMENTS_FAILED);
+    }
+
+    @Test
+    @DisplayName("다시 계산해도 알림을 보낸 시각은 남는다")
+    void keepsNotifiedAt() {
+        fixture.profile(userId, 3, "Java", "AWS");
+        fixture.base(userId, "RESUME");
+        service.calculate(userId, postingId);
+        jdbc.update("update recommendation_scores set notified_at = '2026-12-24 09:00:00' where user_id = ?", userId);
+
+        jdbc.update("delete from career_profile_skills where user_id = ?", userId);
+        service.calculateForUser(userId);
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("0.00|0|2026-12-24 09:00:00.000000");
+    }
+
+    @Test
+    @DisplayName("점수를 줄 수 없게 되면 줄은 두고 점수를 비우고 추천을 뺀다")
+    void clearsScoreButKeepsRow() {
+        fixture.profile(userId, 3, "Java", "AWS");
+        fixture.base(userId, "RESUME");
+        service.calculate(userId, postingId);
+        jdbc.update("update recommendation_scores set notified_at = '2026-12-24 09:00:00' where user_id = ?", userId);
+
+        jdbc.update("delete from base_documents where user_id = ?", userId);
+        service.calculateForUser(userId);
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("-|0|2026-12-24 09:00:00.000000");
+        assertThat(fixture.matches(userId, postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("회원 한 명의 전체 공고를 계산한다. 마감 공고는 이미 줄이 있을 때만 고친다")
+    void calculatesEveryPostingOfUser() {
+        fixture.profile(userId, 3, "Java", "AWS");
+        fixture.base(userId, "RESUME");
+        service.calculate(userId, postingId);
+        long closed = fixture.posting();
+        fixture.requirement(closed, "REQUIRED", "Java");
+        fixture.requirement(closed, "REQUIRED", "Java");
+        long open = fixture.posting();
+        fixture.requirement(open, "REQUIRED", "Java");
+        fixture.requirement(open, "REQUIRED", "Java");
+        jdbc.update("update job_postings set status = 'CLOSED' where id in (?, ?)", postingId, closed);
+        jdbc.update("delete from career_profile_skills where user_id = ?", userId);
+
+        service.calculateForUser(userId);
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("0.00|0|-");
+        assertThat(fixture.scores(userId, open)).containsExactly("0.00|0|-");
+        assertThat(fixture.scores(userId, closed)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("공고 하나를 대상 회원 모두에게 계산한다")
+    void calculatesEveryUserOfPosting() {
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        long other = fixture.user();
+        fixture.profile(other, 3, "Java", "AWS");
+        fixture.base(other, "RESUME");
+        long notReady = fixture.user();
+
+        service.calculateForPosting(postingId);
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("30.00|0|-");
+        assertThat(fixture.scores(other, postingId)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(notReady, postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("가져온 공고는 가져온 사람만 계산한다")
+    void importedPostingOnlyForOwner() {
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        long owner = fixture.user();
+        fixture.profile(owner, 3, "Java");
+        fixture.base(owner, "RESUME");
+        long imported = fixture.posting(owner);
+        fixture.requirement(imported, "REQUIRED", "Java");
+        fixture.requirement(imported, "REQUIRED", "Java");
+
+        service.calculateForPosting(imported);
+        service.calculateForUser(userId);
+
+        assertThat(fixture.scores(owner, imported)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(userId, imported)).isEmpty();
+        assertThatThrownBy(() -> service.calculate(userId, imported)).isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("같은 회원과 공고를 동시에 계산해도 오류 없이 한 줄만 남는다")
+    void concurrentCalculations() throws Exception {
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+
+        try (var executor = Executors.newFixedThreadPool(4)) {
+            List<Future<RecommendationStatus>> results = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                results.add(executor.submit(() -> service.calculate(userId, postingId)));
+            }
+            for (Future<RecommendationStatus> result : results) {
+                assertThat(result.get()).isEqualTo(SCORED);
+            }
+        }
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("30.00|0|-");
+        assertThat(fixture.matches(userId, postingId)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("프로필을 저장하는 중에 시작한 계산은 저장이 끝난 값을 읽는다")
+    void waitsForProfileSave() throws Exception {
+        fixture.profile(userId, 3, "Java", "AWS");
+        fixture.base(userId, "RESUME");
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            // 프로필 저장처럼 회원 행을 잠그고 고치는 중
+            Future<RecommendationStatus> result = transaction.execute(status -> {
+                jdbc.queryForList("select id from users where id = ? for update", userId);
+                jdbc.update("delete from career_profile_skills where user_id = ?", userId);
+                Future<RecommendationStatus> running = executor.submit(() -> service.calculate(userId, postingId));
+                assertThatThrownBy(() -> running.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+                return running;
+            });
+            assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(SCORED);
+        }
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("0.00|0|-");
+    }
+}

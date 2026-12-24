@@ -6,6 +6,7 @@ import com.back.domain.posting.entity.SourceType;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -102,4 +103,16 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     @Query("update JobPosting p set p.status = com.back.domain.posting.entity.PostingStatus.CLOSED"
             + " where p.status = com.back.domain.posting.entity.PostingStatus.OPEN and p.deadline < :today")
     int closeExpired(LocalDate today);
+
+    /** 추천 점수를 새로 낼 수 있는 공고: 열려 있고 요건 정리를 마친, 그 회원이 볼 수 있는 공고. */
+    @Query("select p.id from JobPosting p where p.status = com.back.domain.posting.entity.PostingStatus.OPEN"
+            + " and p.requirementStatus = com.back.domain.posting.entity.RequirementStatus.DONE"
+            + " and (p.ownerUserId is null or p.ownerUserId = :userId)")
+    List<Long> findRecommendableIds(long userId);
+
+    /** 그 회원이 볼 수 있는 공고. 점수를 쓰는 동안 요건이 바뀌지 않게 공유 잠금을 건다. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select p from JobPosting p where p.id in :ids and (p.ownerUserId is null or p.ownerUserId = :userId)"
+            + " order by p.id")
+    List<JobPosting> findVisibleForShare(Collection<Long> ids, long userId);
 }
