@@ -21,7 +21,7 @@ import java.util.Set;
  */
 public class CrawlSession {
 
-    static final String ROBOT_NAME = "choechoejongbot";
+    static final String ROBOT_NAME = "choichoijongbot";
 
     private static final int MAX_REDIRECTS = 3;
     // 같은 호스트에 요청하는 최소 간격
@@ -45,7 +45,7 @@ public class CrawlSession {
         this.throttle = throttle;
         this.hosts = Set.copyOf(hosts);
         this.apiHosts = Set.copyOf(apiHosts);
-        this.userAgent = "ChoechoejongBot (+" + contact + ")";
+        this.userAgent = "ChoichoijongBot (+" + contact + ")";
     }
 
     public Page get(URI uri) {
