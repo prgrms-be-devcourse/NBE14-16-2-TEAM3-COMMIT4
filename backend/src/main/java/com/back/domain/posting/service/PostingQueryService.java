@@ -9,9 +9,11 @@ import com.back.domain.posting.dto.PostingSummaryResponse;
 import com.back.domain.posting.dto.PostingSummaryResponse.MyApplication;
 import com.back.domain.posting.dto.PostingView;
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingQueryRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
+import com.back.domain.posting.repository.PostingRequirementSkillRepository;
 import com.back.domain.reference.dto.ReferenceResponse;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -34,6 +36,7 @@ public class PostingQueryService {
     private final CareerProfileRepository careerProfileRepository;
     private final JobPostingRepository jobPostingRepository;
     private final PostingRequirementRepository postingRequirementRepository;
+    private final PostingRequirementSkillRepository postingRequirementSkillRepository;
 
     /** userId 는 로그인하지 않았으면 null 이다. */
     public PostingListResponse getList(Long userId, PostingSearchRequest request) {
@@ -76,10 +79,23 @@ public class PostingQueryService {
     public PostingDetailResponse getDetail(Long userId, Long postingId) {
         JobPosting posting =
                 jobPostingRepository.findById(postingId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        List<PostingRequirement> requirements = postingRequirementRepository.findAllOfPosting(posting);
         return PostingDetailResponse.of(
                 posting,
                 PostingSummaryResponse.of(posting, List.of(), null, LocalDateTime.now(ZoneId.systemDefault())),
-                postingRequirementRepository.findAllOfPosting(posting));
+                requirements,
+                skillsOfRequirements(requirements));
+    }
+
+    /** 요건 id 별 기술. */
+    private Map<Long, List<ReferenceResponse>> skillsOfRequirements(List<PostingRequirement> requirements) {
+        return postingRequirementSkillRepository.findAllOfRequirements(requirements).stream()
+                .collect(Collectors.groupingBy(
+                        link -> link.getRequirement().getId(),
+                        Collectors.mapping(
+                                link -> new ReferenceResponse(
+                                        link.getSkill().getId(), link.getSkill().getName()),
+                                Collectors.toList())));
     }
 
     /** 추천 점수를 아직 계산하지 않아 커리어 정보가 있으면 빈 목록이다. */

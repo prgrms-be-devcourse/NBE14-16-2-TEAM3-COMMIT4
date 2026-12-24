@@ -1,16 +1,21 @@
 package com.back.domain.posting.controller;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.MatchMode;
 import com.back.domain.posting.entity.PostingContent;
 import com.back.domain.posting.entity.PostingRequirement;
+import com.back.domain.posting.entity.PostingRequirementSkill;
 import com.back.domain.posting.entity.RequirementKind;
 import com.back.domain.reference.entity.CompanySize;
+import com.back.domain.reference.entity.Education;
+import com.back.domain.reference.entity.Skill;
 import com.back.domain.reference.entity.TalentTag;
 import com.back.support.IntegrationTest;
 import jakarta.persistence.EntityManager;
@@ -92,6 +97,40 @@ class PostingDetailTest {
                 .andExpect(jsonPath("$.data.requirements.required").isEmpty())
                 .andExpect(jsonPath("$.data.requirements.preferred").isEmpty())
                 .andExpect(jsonPath("$.data.requirements.talent").isEmpty());
+    }
+
+    @Test
+    @DisplayName("기술, 연차, 학력 가운데 있는 것만 criteria 에 담고, 셋 다 없으면 null 이다")
+    void criteria() throws Exception {
+        JobPosting posting = crawled();
+        PostingRequirement bySkill = persist(
+                new PostingRequirement(posting, RequirementKind.REQUIRED, "기술", null, MatchMode.ANY, null, null, 0));
+        Skill first = persist(new Skill("상세시험기술1"));
+        Skill second = persist(new Skill("상세시험기술2"));
+        persist(new PostingRequirementSkill(bySkill, second));
+        persist(new PostingRequirementSkill(bySkill, first));
+        persist(new PostingRequirement(posting, RequirementKind.REQUIRED, "연차", null, null, 3, null, 1));
+        persist(new PostingRequirement(
+                posting, RequirementKind.PREFERRED, "학력", null, null, null, Education.BACHELOR, 0));
+        requirement(posting, RequirementKind.PREFERRED, "기준 없음", null, 1);
+
+        detail(posting)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.data.requirements.required[0].criteria.skills[*].name", contains("상세시험기술1", "상세시험기술2")))
+                .andExpect(jsonPath("$.data.requirements.required[0].criteria.skills[0].id")
+                        .value(first.getId()))
+                .andExpect(jsonPath("$.data.requirements.required[0].criteria.matchMode")
+                        .value("ANY"))
+                .andExpect(jsonPath("$.data.requirements.required[0].criteria.minCareerYears")
+                        .value(nullValue()))
+                .andExpect(jsonPath("$.data.requirements.required[1].criteria.skills")
+                        .isEmpty())
+                .andExpect(jsonPath("$.data.requirements.required[1].criteria.minCareerYears")
+                        .value(3))
+                .andExpect(jsonPath("$.data.requirements.preferred[0].criteria.minEducation")
+                        .value("BACHELOR"))
+                .andExpect(jsonPath("$.data.requirements.preferred[1].criteria").value(nullValue()));
     }
 
     private PostingRequirement requirement(
