@@ -52,7 +52,7 @@ const COMPANY_SIZE_NAMES: Record<CompanySize, string> = {
   FOREIGN: "외국계",
 };
 
-const SOURCE_NAMES: Record<SourceType, string> = {
+export const SOURCE_NAMES: Record<SourceType, string> = {
   CRAWLED: "수집",
   USER: "사용자",
   COMPANY: "기업",
@@ -102,3 +102,10 @@ export const APPLICATION_STATUSES: Record<ApplicationStatus, { name: string; ton
   FINAL_PASSED: { name: "최종 합격", tone: "tone-success" },
   REJECTED: { name: "불합격", tone: "tone-danger" },
 };
+
+/** `2027-01-07` 을 "1월 7일 (목)" 으로 */
+export function deadlineDate(deadline: string): string {
+  const date = new Date(deadline);
+  const weekday = "일월화수목금토"[date.getUTCDay()];
+  return `${date.getUTCMonth() + 1}월 ${date.getUTCDate()}일 (${weekday})`;
+}
