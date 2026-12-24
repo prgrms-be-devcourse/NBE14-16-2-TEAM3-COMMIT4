@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -40,6 +41,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -67,6 +69,9 @@ class RequirementOrganizerTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
     private final ScriptedAiClient aiClient = new ScriptedAiClient();
     private RequirementFixture fixture;
     private Long userId;
@@ -79,6 +84,7 @@ class RequirementOrganizerTest {
 
     @AfterEach
     void cleanUp() {
+        redis.delete(redis.keys("requirement:ai-*"));
         fixture.cleanUp();
     }
 
@@ -160,6 +166,52 @@ class RequirementOrganizerTest {
                 .doesNotContain("123-4567", "1588", "555-6666", "1234 5678", "9999", "@", "hong", "inst.")
                 .contains("총무 담당자", "사서 자격증 소지자", "2026.01.02 ~ 2026.12.31 근무 가능자")
                 .contains("경력 3년 이상 팀장 경력 우대, 담당 업무 경험자"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = AiFailure.class,
+            names = {"PROVIDER_ERROR", "TIMEOUT"})
+    @DisplayName("한 공고만 계속 AI 오류가 나면 세 번 뒤에는 하루 동안 건너뛰어 뒤 공고가 밀리지 않는다")
+    void stopsRetryingOnePostingForADay(AiFailure failure) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.fail(failure).fail(failure).fail(failure);
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
+        }
+        assertThat(organize(postingId)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(aiClient.prompts()).hasSize(3);
+        assertThat(redis.getExpire("requirement:ai-error:" + postingId)).isBetween(1L, 86_400L);
+    }
+
+    @Test
+    @DisplayName("저장이 계속 실패하면 세 번 뒤에는 AI 를 부르지 않는다")
+    void stopsRetryingSaveFailure() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        doThrow(new IllegalStateException()).when(requirementRepository).save(any());
+        for (int i = 0; i < 3; i++) {
+            aiClient.reply(requirements("첫 줄"));
+            assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+        }
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(aiClient.prompts()).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("무료 한도에 걸리면 그 회차는 멈추고, 몇 번이 걸려도 다음 회차에 이어 간다")
+    void resumesAfterRateLimit() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        for (int i = 0; i < 4; i++) {
+            aiClient.fail(AiFailure.RATE_LIMITED);
+            assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
+        }
+        aiClient.reply(EMPTY);
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
     }
 
     @Test
@@ -455,12 +507,16 @@ class RequirementOrganizerTest {
     @DisplayName("AI 쪽 실패는 세 번에 넣지 않고 이번 회차를 멈춘다")
     void serviceFailuresDoNotUseUpTries(AiFailure failure) {
         Long postingId = fixture.imported(userId, URL, BODY);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             aiClient.fail(failure);
             assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
         }
-        assertThat(aiClient.prompts()).hasSize(4);
         assertThat(fixture.status(postingId)).isEqualTo("FAILED");
+
+        // 하루가 지난 것처럼 한다. 30일 동안 빠지지 않는다.
+        redis.delete("requirement:ai-error:" + postingId);
+        aiClient.reply(EMPTY);
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
     }
 
     // 수집이 바뀐 값을 저장할 때처럼 해시를 바꾼다.

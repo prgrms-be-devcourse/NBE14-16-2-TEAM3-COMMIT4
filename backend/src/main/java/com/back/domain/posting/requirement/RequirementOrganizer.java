@@ -107,6 +107,10 @@ public class RequirementOrganizer {
     // 공고 내용 때문에 나는 실패만 세 번에 넣는다. AI 쪽 장애나 설정 문제로 공고가 30일 동안 빠지지 않게 한다.
     private static final Set<AiFailure> POSTING_FAILURES =
             Set.of(AiFailure.INVALID_RESPONSE, AiFailure.REFUSED, AiFailure.TRUNCATED);
+    // 한 공고만 계속 걸려 뒤 공고가 밀리거나 저장 실패를 끝없이 다시 부르지 않게 한다. AI 장애일 수도 있어 하루만 건너뛴다.
+    private static final Set<AiFailure> TRANSIENT_FAILURES =
+            Set.of(AiFailure.PROVIDER_ERROR, AiFailure.TIMEOUT, AiFailure.SAVE_FAILED);
+    private static final Duration TRANSIENT_KEPT = Duration.ofDays(1);
     private static final Pattern ORIGIN = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*");
     private static final Duration FAILURES_KEPT = Duration.ofDays(30);
 
@@ -123,6 +127,10 @@ public class RequirementOrganizer {
         // 공고 내용이 바뀌면 새로 세 번 해 본다.
         String failuresKey() {
             return "requirement:ai-failed:" + id + ":" + contentHash;
+        }
+
+        String errorsKey() {
+            return "requirement:ai-error:" + id;
         }
     }
 
@@ -179,8 +187,17 @@ public class RequirementOrganizer {
     }
 
     private boolean failedTooOften(Target target) {
-        String failures = redis.opsForValue().get(target.failuresKey());
+        return reachedMax(target.failuresKey()) || reachedMax(target.errorsKey());
+    }
+
+    private boolean reachedMax(String key) {
+        String failures = redis.opsForValue().get(key);
         return failures != null && Integer.parseInt(failures) >= MAX_FAILURES;
+    }
+
+    private void countFailure(String key, Duration kept) {
+        redis.opsForValue().increment(key);
+        redis.expire(key, kept);
     }
 
     // 주인 없는 호출은 사용자 상한에 걸리지 않아 서버 전체로 막는다. 넘은 공고는 그대로 두어 다음 날 정리한다.
@@ -242,7 +259,7 @@ public class RequirementOrganizer {
                 save(target, answer);
                 return AiSaved.notCounted(null);
             });
-            redis.delete(target.failuresKey());
+            redis.delete(List.of(target.failuresKey(), target.errorsKey()));
             return Outcome.DONE;
         } catch (CapReached e) {
             return Outcome.SKIPPED;
@@ -250,8 +267,9 @@ public class RequirementOrganizer {
             boolean postingFailure = POSTING_FAILURES.contains(e.getFailure());
             boolean current = transaction.execute(status -> markFailed(target));
             if (current && postingFailure) {
-                redis.opsForValue().increment(target.failuresKey());
-                redis.expire(target.failuresKey(), FAILURES_KEPT);
+                countFailure(target.failuresKey(), FAILURES_KEPT);
+            } else if (TRANSIENT_FAILURES.contains(e.getFailure())) {
+                countFailure(target.errorsKey(), TRANSIENT_KEPT);
             }
             // 저장 실패는 AI 쪽 문제가 아니어서 다음 공고를 이어서 한다.
             return postingFailure || e.getFailure() == AiFailure.SAVE_FAILED ? Outcome.FAILED : Outcome.STOP;
