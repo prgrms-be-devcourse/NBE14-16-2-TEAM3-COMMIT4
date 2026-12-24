@@ -269,6 +269,11 @@ class GreenhouseCollectorTest {
                 "Apply https://apply.example/x",
                 "Remote www.example",
                 "Remote open.example.com/abc",
+                "Remote 담당자 홍길동",
+                "Remote 문의 홍길동",
+                "Remote 연락 홍길동",
+                "Remote Contact Gildong",
+                "Remote RECRUITER Gildong",
                 "Remote. Please contact our recruiter Gildong Hong before you apply"
             })
     void hidesUnsafeLocations(String location, CapturedOutput output) {

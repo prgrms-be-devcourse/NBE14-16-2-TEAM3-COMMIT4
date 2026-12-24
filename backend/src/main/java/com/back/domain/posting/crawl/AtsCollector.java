@@ -37,6 +37,8 @@ abstract class AtsCollector implements PostingCollector {
     // 이메일이나 계정(@), 주소(://, www., 이름.com 꼴), 전화번호(글자 없이 이어지는 숫자 7개 이상)
     private static final Pattern CONTACT_OR_URL = Pattern.compile(
             "@|://|www\\.|[\\p{L}\\p{Nd}-]\\.[a-z]{2,}|(\\p{Nd}[^\\p{L}\\p{Nd}]*){7}", Pattern.CASE_INSENSITIVE);
+    // 이 낱말이 있으면 짧아도 담당자 이름이 적혀 있을 수 있다.
+    private static final Pattern CONTACT_WORD = Pattern.compile("담당|문의|연락|contact|recruiter", Pattern.CASE_INSENSITIVE);
 
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
@@ -162,7 +164,8 @@ abstract class AtsCollector implements PostingCollector {
     /** 근무지 칸에 연락처나 안내 글이 적혀 있을 수 있다. */
     private static boolean loggable(String location) {
         return location.length() <= MAX_LOGGED_LENGTH
-                && !CONTACT_OR_URL.matcher(location).find();
+                && !CONTACT_OR_URL.matcher(location).find()
+                && !CONTACT_WORD.matcher(location).find();
     }
 
     private CollectedPosting posting(Job job) {
