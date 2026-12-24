@@ -129,6 +129,7 @@ public class CrawlRunner implements ApplicationRunner {
         List<PostingCollector> selected = collectors.values().stream()
                 .filter(collector -> ALL.equals(target) || collector.key().equals(target))
                 .filter(collector -> properties.isEnabled(collector.key()))
+                .filter(this::isReady)
                 .sorted((a, b) -> a.key().compareTo(b.key()))
                 .toList();
         if (selected.isEmpty()) {
@@ -143,6 +144,14 @@ public class CrawlRunner implements ApplicationRunner {
         } finally {
             running.set(false);
         }
+    }
+
+    private boolean isReady(PostingCollector collector) {
+        if (collector.ready()) {
+            return true;
+        }
+        log.warn("필요한 설정(API 키)이 없어 돌지 않음 collector={}", collector.key());
+        return false;
     }
 
     private void runOne(PostingCollector collector) {
