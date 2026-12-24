@@ -36,6 +36,9 @@ public class CalendarService {
         if (to.isBefore(from) || to.isAfter(from.plusDays(MAX_DAYS - 1))) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "시작일부터 최대 " + MAX_DAYS + "일까지 조회할 수 있습니다.");
         }
+        if (layers.contains(null)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "layers에 빈 값을 넣을 수 없습니다.");
+        }
         List<Schedule> schedules =
                 layers.contains(CalendarLayer.MY) ? scheduleRepository.findBetween(userId, from, to) : List.of();
         Set<PostingView> views =

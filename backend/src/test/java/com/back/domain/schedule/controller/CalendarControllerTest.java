@@ -230,7 +230,10 @@ class CalendarControllerTest {
         ", 2031-05-01, MY, 400",
         "2031-05-01, , MY, 400",
         "2031-13-01, 2031-05-01, MY, 400",
-        "2031-05-01, 2031-05-31, OTHER, 400"
+        "2031-05-01, 2031-05-31, OTHER, 400",
+        "2031-05-01, 2031-05-31, 'MY,,ALL', 400",
+        "2031-05-01, 2031-05-31, 'MY,', 400",
+        "2031-05-01, 2031-05-31, ',', 400"
     })
     void validation(String from, String to, String layers, int expected) throws Exception {
         MockHttpServletRequestBuilder request = get("/api/v1/calendar").param("layers", layers);
