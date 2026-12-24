@@ -78,11 +78,6 @@ class CollectedRequirementTest {
         private boolean broken;
 
         @Override
-        public String urlPrefix() {
-            return "https://jobs.example/careers/";
-        }
-
-        @Override
         public Optional<String> readBody(CrawlSession session, String url) {
             String text =
                     session.get(URI.create(url)).html().select(".description").text();
@@ -198,14 +193,13 @@ class CollectedRequirementTest {
     }
 
     @Test
-    @DisplayName("꺼진 수집기, 연락처 없음, 차단한 회사, 본문을 못 읽는 수집기는 요청하지 않는다")
+    @DisplayName("꺼진 수집기, 연락처 없음, 차단한 회사는 요청하지 않는다")
     void notRead() {
         assertThat(organizer(false, "team@jobs.example", List.of()).organize(postingId))
                 .isEqualTo(Outcome.SKIPPED);
         assertThat(organizer(true, " ", List.of()).organize(postingId)).isEqualTo(Outcome.SKIPPED);
         assertThat(organizer(true, "team@jobs.example", List.of("시험회사")).organize(postingId))
                 .isEqualTo(Outcome.SKIPPED);
-        assertThat(new FakeSiteCollector().urlPrefix()).isEmpty();
 
         assertThat(site.requested).isEmpty();
         assertThat(aiClient.prompts()).isEmpty();

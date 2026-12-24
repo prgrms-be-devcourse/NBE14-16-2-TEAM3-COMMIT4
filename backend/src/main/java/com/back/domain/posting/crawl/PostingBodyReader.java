@@ -45,7 +45,7 @@ public class PostingBodyReader {
             return Optional.empty();
         }
         PostingCollector collector = collectors.stream()
-                .filter(candidate -> !candidate.urlPrefix().isBlank() && sourceUrl.startsWith(candidate.urlPrefix()))
+                .filter(candidate -> sourceUrl.startsWith(candidate.urlPrefix()))
                 .filter(candidate -> properties.isEnabled(candidate.key()))
                 .findFirst()
                 .orElse(null);
