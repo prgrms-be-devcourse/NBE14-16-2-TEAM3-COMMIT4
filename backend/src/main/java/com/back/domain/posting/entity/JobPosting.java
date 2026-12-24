@@ -173,6 +173,19 @@ public class JobPosting {
     }
 
     /**
+     * 수집처가 알려 준 직무만 고친다. 요건은 다시 정리하지 않는다. 알려 주지 않으면 그대로 둔다.
+     *
+     * @return 고쳤는지
+     */
+    public boolean recategorize(JobCategory category) {
+        if (category == null || category == jobCategory) {
+            return false;
+        }
+        this.jobCategory = category;
+        return true;
+    }
+
+    /**
      * 수집에서 다시 보인 공고. 원문이 내려갔다는 표시를 지우고, 마감일이 지나지 않았으면 다시 연다.
      *
      * @return 다시 열었는지
