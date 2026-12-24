@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,5 +41,11 @@ public class ScheduleController {
             @PathVariable Long scheduleId,
             @Valid @RequestBody ScheduleUpdateRequest request) {
         return ApiResponse.ok(scheduleService.update(loginUser.id(), scheduleId, request));
+    }
+
+    @DeleteMapping("/schedules/{scheduleId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal LoginUser loginUser, @PathVariable Long scheduleId) {
+        scheduleService.delete(loginUser.id(), scheduleId);
     }
 }

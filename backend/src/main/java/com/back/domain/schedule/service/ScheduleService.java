@@ -62,6 +62,12 @@ public class ScheduleService {
         return ScheduleResponse.of(schedule, scheduleRepository.findOverlaps(scheduleId));
     }
 
+    public void delete(Long userId, Long scheduleId) {
+        if (scheduleRepository.deleteByIdAndUserId(scheduleId, userId) == 0) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+    }
+
     private static void checkTime(LocalTime startTime, LocalTime endTime) {
         if (endTime != null && (startTime == null || !endTime.isAfter(startTime))) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "끝 시간은 시작 시간과 함께, 시작 시간보다 늦게 넣어 주세요.");

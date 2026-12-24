@@ -29,6 +29,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 @IntegrationTest
 @AutoConfigureMockMvc
@@ -311,6 +312,37 @@ class ScheduleControllerTest {
         }
     }
 
+    @Test
+    @DisplayName("지운 일정은 지원 상세에서 사라지고 다른 일정은 남는다")
+    void deleteSchedule() throws Exception {
+        Long applicationId = saveApplication("토스");
+        Integer id = addedId(applicationId, schedule("2026-12-23", null, null));
+        Integer otherId = addedId(applicationId, schedule("2026-12-24", null, null));
+
+        delete(id).andExpect(status().isNoContent());
+
+        assertThat(JsonPath.<List<Integer>>read(detail(applicationId), "$.data.timeline[0].schedules[*].id"))
+                .containsExactly(otherId);
+    }
+
+    @Test
+    @DisplayName("없는 일정과 다른 사용자의 일정은 지울 수 없다")
+    void deleteMissingSchedule() throws Exception {
+        Long applicationId = saveApplication("토스");
+        Integer othersId = addedId(applicationId, schedule("2026-12-23", null, null));
+        Long owner = userId;
+        userId = fixture.createUser();
+
+        for (Integer id : List.of(othersId, 999_999_999)) {
+            delete(id)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        }
+        userId = owner;
+        assertThat(JsonPath.<List<Integer>>read(detail(applicationId), "$.data.timeline[0].schedules[*].id"))
+                .containsExactly(othersId);
+    }
+
     private Long saveApplication(String companyName) throws Exception {
         Long postingId = jdbc.queryForObject(
                 "select posting_id from applications where id = ?",
@@ -349,6 +381,10 @@ class ScheduleControllerTest {
 
     private ResultActions update(Integer scheduleId, String changes) throws Exception {
         return perform(patch("/api/v1/schedules/{id}", scheduleId), changes);
+    }
+
+    private ResultActions delete(Integer scheduleId) throws Exception {
+        return perform(MockMvcRequestBuilders.delete("/api/v1/schedules/{id}", scheduleId));
     }
 
     private Integer addedId(Long applicationId, String schedule) throws Exception {
