@@ -33,7 +33,7 @@ class AtsCollectorsTest {
     private static final String GREENHOUSE = "https://boards-api.greenhouse.io/v1/boards/addedboard/jobs";
     private static final String LEVER = "https://api.lever.co/v0/postings/addedsite?mode=json&limit=50&skip=0";
     private static final String GREENHOUSE_LINK = "https://job-boards.greenhouse.io/addedboard/jobs/1";
-    private static final String LEVER_LINK = "https://jobs.lever.co/addedsite/1";
+    private static final String LEVER_LINK = "https://jobs.lever.co/addedsite/";
 
     @Autowired
     private List<PostingCollector> collectors;
@@ -51,6 +51,9 @@ class AtsCollectorsTest {
     private Clock clock;
 
     @Autowired
+    private TakedownService takedownService;
+
+    @Autowired
     private PostingCloser closer;
 
     @Autowired
@@ -66,7 +69,7 @@ class AtsCollectorsTest {
             site.put("https://" + host + "/robots.txt", 200, "text/plain", null, "User-agent: *\nAllow: /\n");
         }
         greenhouse();
-        lever();
+        lever(1);
     }
 
     private void greenhouse() {
@@ -80,13 +83,14 @@ class AtsCollectorsTest {
                         + "\"}],\"meta\":{\"total\":1}}");
     }
 
-    private void lever() {
+    private void lever(int number) {
         site.put(
                 LEVER,
                 200,
                 "application/json",
                 null,
-                "[{\"id\":\"a\",\"text\":\"지어낸 직무\",\"country\":\"KR\",\"hostedUrl\":\"" + LEVER_LINK + "\"}]");
+                "[{\"id\":\"a%1$d\",\"text\":\"지어낸 직무\",\"country\":\"KR\",\"hostedUrl\":\"%2$s%1$d\"}]"
+                        .formatted(number, LEVER_LINK));
     }
 
     private void crawl(Map<String, CrawlProperties.Collector> enabled, List<String> blocked) {
@@ -127,7 +131,7 @@ class AtsCollectorsTest {
         crawl(on(true, true), List.of());
 
         assertThat(statusOf(GREENHOUSE_LINK)).isEqualTo(PostingStatus.OPEN);
-        assertThat(statusOf(LEVER_LINK)).isEqualTo(PostingStatus.OPEN);
+        assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.OPEN);
     }
 
     @Test
@@ -163,26 +167,43 @@ class AtsCollectorsTest {
     }
 
     @Test
-    @DisplayName("한 회사가 실패하거나 꺼져도 다른 회사는 돌고, 그 회사의 공고는 마감하지 않는다")
-    void companiesDoNotAffectEachOther() {
+    @DisplayName("한 회사가 실패해도 다른 회사는 돌고, 실패한 회사의 공고는 마감하지 않는다")
+    void failureStaysInOneCompany() {
         crawl(on(true, true), List.of());
 
         site.status(GREENHOUSE, 500);
-        site.put(LEVER, 200, "application/json", null, "[]");
-        crawl(on(true, false), List.of());
-        lever();
+        lever(2);
         crawl(on(true, true), List.of());
 
+        assertThat(statusOf(LEVER_LINK + 2)).isEqualTo(PostingStatus.OPEN);
+        assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.CLOSED);
         assertThat(statusOf(GREENHOUSE_LINK)).isEqualTo(PostingStatus.OPEN);
-        assertThat(statusOf(LEVER_LINK)).isEqualTo(PostingStatus.OPEN);
     }
 
     @Test
-    @DisplayName("내려 달라고 한 회사는 모으지 않는다")
-    void skipsBlockedCompany() {
+    @DisplayName("꺼진 회사는 요청하지 않고 마감하지도 않는다")
+    void disabledCompanyIsLeftAlone() {
+        crawl(on(true, true), List.of());
+
+        lever(2);
+        crawl(on(true, false), List.of());
+
+        assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.OPEN);
+        assertThat(statusOf(LEVER_LINK + 2)).isNull();
+    }
+
+    @Test
+    @DisplayName("내려 달라고 하면 모은 공고를 내리고 다시 모으지 않는다")
+    void takesDownAndDoesNotCollectAgain() {
+        crawl(on(true, true), List.of());
+
+        takedownService.takeDown("(주)더한회사", false);
+        entityManager.flush();
+        assertThat(statusOf(GREENHOUSE_LINK)).isNull();
+
         crawl(on(true, true), List.of("(주)더한회사"));
 
         assertThat(statusOf(GREENHOUSE_LINK)).isNull();
-        assertThat(statusOf(LEVER_LINK)).isEqualTo(PostingStatus.OPEN);
+        assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.OPEN);
     }
 }
