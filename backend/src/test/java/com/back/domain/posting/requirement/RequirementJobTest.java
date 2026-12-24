@@ -3,12 +3,17 @@ package com.back.domain.posting.requirement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiReply;
+import com.back.domain.ai.client.DisabledAiClient;
 import com.back.domain.posting.crawl.PostingBodyReader;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
@@ -35,13 +40,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @IntegrationTest
 @Import(RequirementOrganizers.class)
 class RequirementJobTest {
 
-    @Autowired
+    @MockitoSpyBean
     private JobPostingRepository jobPostingRepository;
 
     @Autowired
@@ -99,9 +105,58 @@ class RequirementJobTest {
         Long removed = posting("PENDING");
         jdbcTemplate.update("update job_postings set source_url = ? where id = ?", "removed:" + removed, removed);
 
-        List<Long> targets = jobPostingRepository.findRequirementTargetIds();
+        List<Long> targets = jobPostingRepository.findRequirementTargets().stream()
+                .map(JobPostingRepository.RequirementTarget::getId)
+                .toList();
 
         assertThat(targets).contains(pending, retry, busy, again, failedOften).doesNotContain(done, closed, removed);
+    }
+
+    private static RequirementOrganizer only(RequirementOrganizer organizer, Long... ids) {
+        RequirementOrganizer spied = spy(organizer);
+        doReturn(List.of(ids)).when(spied).targets();
+        return spied;
+    }
+
+    private List<Long> targets(AiClient client, boolean realPostingsEnabled, int cap) {
+        return organizers
+                .organizer(client, realPostingsEnabled, cap, mock(PostingBodyReader.class))
+                .targets();
+    }
+
+    @Test
+    @DisplayName("AI 연결이 없으면 공고를 조회하지 않고 회차를 끝낸다")
+    void notConnectedQueriesNothing() {
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        posting("PENDING");
+
+        assertThat(targets(new DisabledAiClient(), true, Integer.MAX_VALUE)).isEmpty();
+
+        verify(jobPostingRepository, never()).findRequirementTargets();
+    }
+
+    @Test
+    @DisplayName("실제 공고 분석이 꺼져 있으면 시험 주소의 공고와 가져온 공고만 고른다")
+    void realPostingsOffTargets() {
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        Long test = posting("PENDING");
+        Long real = fixture.crawled("https://jobs.real-company.co.kr/" + System.nanoTime());
+        Long imported = fixture.imported(fixture.user(), "https://jobs.real-company.co.kr/imported", "본문");
+
+        assertThat(targets(new ScriptedAiClient(), false, Integer.MAX_VALUE))
+                .contains(test, imported)
+                .doesNotContain(real);
+        assertThat(targets(new ScriptedAiClient(), true, Integer.MAX_VALUE)).contains(test, imported, real);
+    }
+
+    @Test
+    @DisplayName("수집 공고의 하루 상한이 찼으면 가져온 공고만 고른다")
+    void capReachedTargets() {
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        Long collected = posting("PENDING");
+        Long imported = fixture.imported(fixture.user(), "https://example.com/jobs/imported", "본문");
+
+        assertThat(targets(new ScriptedAiClient(), true, 0)).contains(imported).doesNotContain(collected);
     }
 
     @Test
@@ -112,26 +167,25 @@ class RequirementJobTest {
         Long second = posting("PENDING");
         PostingBodyReader reader = mock(PostingBodyReader.class);
         when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 원문"));
-        JobPostingRepository repository = mock(JobPostingRepository.class);
-        when(repository.findRequirementTargetIds()).thenReturn(List.of(first, second));
         ScriptedAiClient aiClient = new ScriptedAiClient();
-        RequirementOrganizer organizer = organizers.organizer(aiClient, false, reader);
-        RequirementJob other = new RequirementJob(repository, organizer, redis);
+        RequirementOrganizer organizer = only(organizers.organizer(aiClient, false, reader), first, second);
+        RequirementJob other = new RequirementJob(organizer, redis);
         aiClient.then(prompt -> {
             other.runRound();
             return new AiReply("{\"requirements\": []}", ScriptedAiClient.MODEL, 1, 1);
         });
         aiClient.reply("{\"requirements\": []}").reply("{\"requirements\": []}").reply("{\"requirements\": []}");
 
-        new RequirementJob(repository, organizer, redis).runRound();
+        new RequirementJob(organizer, redis).runRound();
 
         assertThat(aiClient.prompts()).hasSize(2);
         assertThat(fixture.status(first)).isEqualTo("DONE");
         assertThat(fixture.status(second)).isEqualTo("DONE");
         // 끝난 회차는 다음 회차를 막지 않는다.
         RequirementOrganizer next = mock(RequirementOrganizer.class);
+        when(next.targets()).thenReturn(List.of(first, second));
         when(next.organize(anyLong())).thenReturn(Outcome.SKIPPED);
-        new RequirementJob(repository, next, redis).runRound();
+        new RequirementJob(next, redis).runRound();
         verify(next, times(2)).organize(anyLong());
     }
 
@@ -148,22 +202,21 @@ class RequirementJobTest {
         fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
         Long first = posting("PENDING");
         Long second = posting("PENDING");
-        JobPostingRepository repository = mock(JobPostingRepository.class);
-        when(repository.findRequirementTargetIds()).thenReturn(List.of(first, second));
         ScriptedAiClient aiClient = new ScriptedAiClient();
         aiClient.reply("{\"requirements\": []}").reply("{\"requirements\": []}");
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        RequirementOrganizer organizer = organizers.organizer(aiClient, false, collectedToday() + 1, reader);
+        RequirementOrganizer organizer =
+                only(organizers.organizer(aiClient, false, collectedToday() + 1, reader), first, second);
         AtomicBoolean taken = new AtomicBoolean();
         when(reader.read(anyLong(), anyString(), anyString())).thenAnswer(call -> {
             if (taken.compareAndSet(false, true)) {
                 redis.delete("requirement:round");
-                new RequirementJob(repository, organizer, redis).runRound();
+                new RequirementJob(organizer, redis).runRound();
             }
             return Optional.of("지어낸 원문");
         });
 
-        new RequirementJob(repository, organizer, redis).runRound();
+        new RequirementJob(organizer, redis).runRound();
 
         assertThat(aiClient.prompts()).hasSize(1);
     }
@@ -199,15 +252,14 @@ class RequirementJobTest {
     @Test
     @DisplayName("회차 잠금을 잃은 서버는 멈추고, 남의 잠금을 늘리거나 풀지 않는다")
     void leavesAnotherServersLock() {
-        JobPostingRepository repository = mock(JobPostingRepository.class);
-        when(repository.findRequirementTargetIds()).thenReturn(List.of(1L, 2L));
         RequirementOrganizer organizer = mock(RequirementOrganizer.class);
+        when(organizer.targets()).thenReturn(List.of(1L, 2L));
         when(organizer.organize(1L)).thenAnswer(call -> {
             redis.opsForValue().set("requirement:round", "other-server", Duration.ofSeconds(30));
             return Outcome.DONE;
         });
 
-        new RequirementJob(repository, organizer, redis).runRound();
+        new RequirementJob(organizer, redis).runRound();
 
         verify(organizer, times(1)).organize(anyLong());
         assertThat(redis.opsForValue().get("requirement:round")).isEqualTo("other-server");
@@ -217,14 +269,13 @@ class RequirementJobTest {
     @Test
     @DisplayName("한 회차에 스무 건까지만 해 보고, 건너뛴 공고는 세지 않는다")
     void batch() {
-        JobPostingRepository repository = mock(JobPostingRepository.class);
         RequirementOrganizer organizer = mock(RequirementOrganizer.class);
-        when(repository.findRequirementTargetIds())
+        when(organizer.targets())
                 .thenReturn(LongStream.rangeClosed(1, 50).boxed().toList());
         when(organizer.organize(anyLong()))
                 .thenAnswer(call -> call.<Long>getArgument(0) <= 10 ? Outcome.SKIPPED : Outcome.DONE);
 
-        new RequirementJob(repository, organizer, redis).runRound();
+        new RequirementJob(organizer, redis).runRound();
 
         verify(organizer, times(30)).organize(anyLong());
     }
@@ -232,13 +283,12 @@ class RequirementJobTest {
     @Test
     @DisplayName("AI 서비스가 바쁘면 회차를 멈추고, 공고 하나의 예외는 다음 공고를 막지 않는다")
     void stopAndIsolate() {
-        JobPostingRepository repository = mock(JobPostingRepository.class);
         RequirementOrganizer organizer = mock(RequirementOrganizer.class);
-        when(repository.findRequirementTargetIds()).thenReturn(List.of(1L, 2L, 3L));
+        when(organizer.targets()).thenReturn(List.of(1L, 2L, 3L));
         when(organizer.organize(1L)).thenThrow(new IllegalStateException());
         when(organizer.organize(2L)).thenReturn(Outcome.STOP);
 
-        new RequirementJob(repository, organizer, redis).runRound();
+        new RequirementJob(organizer, redis).runRound();
 
         verify(organizer, times(2)).organize(anyLong());
     }

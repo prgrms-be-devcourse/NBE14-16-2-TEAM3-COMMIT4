@@ -29,11 +29,19 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     Optional<JobPosting> findByOwnerUserIdIsNullAndSourceUrl(String sourceUrl);
 
     /** 요건을 정리할 공고. 열려 있고 내려가지 않은 것 가운데 대기 중이거나 실패한 것. 몇 번까지 다시 해 볼지는 정리기가 본다. */
-    @Query("select p.id from JobPosting p"
+    @Query("select p.id as id, p.ownerUserId as ownerUserId, p.sourceUrl as sourceUrl from JobPosting p"
             + " where p.status = com.back.domain.posting.entity.PostingStatus.OPEN and p.sourceUrl not like 'removed:%'"
             + " and p.requirementStatus <> com.back.domain.posting.entity.RequirementStatus.DONE"
             + " order by p.id")
-    List<Long> findRequirementTargetIds();
+    List<RequirementTarget> findRequirementTargets();
+
+    interface RequirementTarget {
+        Long getId();
+
+        Long getOwnerUserId();
+
+        String getSourceUrl();
+    }
 
     /** 같은 주소를 가져와 이미 요건을 정리한 공고들. 주소의 대소문자를 구분하지 않으므로 부르는 쪽에서 다시 고른다. */
     List<JobPosting> findBySourceTypeAndSourceUrlAndRequirementStatusOrderById(

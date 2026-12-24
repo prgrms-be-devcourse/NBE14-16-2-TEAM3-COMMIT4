@@ -126,6 +126,22 @@ public class RequirementOrganizer {
         }
     }
 
+    /**
+     * 이번 회차에 해 볼 수 있는 공고. AI 연결이 없으면 조회하지 않는다. 가져온 공고는 AI 없이 복사될 수 있어 늘 넣고, 수집 공고는 AI 에 보낼 수 있고 하루
+     * 상한이 남았을 때만 넣는다.
+     */
+    public List<Long> targets() {
+        if (!aiClient.isConnected()) {
+            return List.of();
+        }
+        boolean capFull = collectedCapReached();
+        return jobPostingRepository.findRequirementTargets().stream()
+                .filter(target ->
+                        target.getOwnerUserId() != null || (!capFull && properties.allows(target.getSourceUrl())))
+                .map(JobPostingRepository.RequirementTarget::getId)
+                .toList();
+    }
+
     public Outcome organize(long postingId) {
         Target target = transaction.execute(status -> target(postingId));
         if (target == null) {

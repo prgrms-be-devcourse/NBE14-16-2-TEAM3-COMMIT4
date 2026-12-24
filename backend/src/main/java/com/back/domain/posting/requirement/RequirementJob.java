@@ -1,6 +1,5 @@
 package com.back.domain.posting.requirement;
 
-import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -37,7 +36,6 @@ public class RequirementJob {
     private static final RedisScript<Long> RELEASE = RedisScript.of(
             "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0", Long.class);
 
-    private final JobPostingRepository jobPostingRepository;
     private final RequirementOrganizer organizer;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().name("requirement").factory());
@@ -45,10 +43,8 @@ public class RequirementJob {
 
     private final StringRedisTemplate redis;
 
-    public RequirementJob(
-            JobPostingRepository jobPostingRepository, RequirementOrganizer organizer, StringRedisTemplate redis) {
+    public RequirementJob(RequirementOrganizer organizer, StringRedisTemplate redis) {
         this.redis = redis;
-        this.jobPostingRepository = jobPostingRepository;
         this.organizer = organizer;
     }
 
@@ -81,7 +77,7 @@ public class RequirementJob {
 
     private void organizeTargets(String mine) {
         int attempted = 0;
-        for (Long postingId : jobPostingRepository.findRequirementTargetIds()) {
+        for (Long postingId : organizer.targets()) {
             if (attempted >= BATCH || Thread.currentThread().isInterrupted()) {
                 return;
             }
