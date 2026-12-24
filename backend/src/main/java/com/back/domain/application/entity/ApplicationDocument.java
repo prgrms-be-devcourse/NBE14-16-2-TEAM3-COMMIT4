@@ -59,6 +59,10 @@ public class ApplicationDocument {
         this.lastVersionNo = 1;
     }
 
+    public int nextVersionNo() {
+        return ++lastVersionNo;
+    }
+
     public void replaceSource(DocumentVersion sourceVersion) {
         this.sourceVersion = sourceVersion;
         this.lastVersionNo = 1;
