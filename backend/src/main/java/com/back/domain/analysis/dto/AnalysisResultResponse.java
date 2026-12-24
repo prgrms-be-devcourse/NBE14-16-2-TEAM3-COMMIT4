@@ -11,6 +11,7 @@ import com.back.domain.posting.entity.RequirementKind;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.List;
 
 /** 분석 결과 하나 (API 명세 4-7). */
@@ -36,7 +37,11 @@ public record AnalysisResultResponse(
                 analysis.getUnavailableReason(),
                 analysis.getRequiredMatchRate(),
                 analysis.getVerdict(),
-                items.stream().map(Item::from).toList(),
+                // DB 의 kind 는 글자라 그대로 정렬하면 우대사항이 먼저 온다. enum 에 적은 순서로 다시 놓는다.
+                items.stream()
+                        .sorted(Comparator.comparing(TailoredAnalysisItem::getRequirementKind))
+                        .map(Item::from)
+                        .toList(),
                 documents.stream().map(Document::from).toList(),
                 analysis.getCreatedAt().atZone(ZoneId.systemDefault()).toOffsetDateTime());
     }

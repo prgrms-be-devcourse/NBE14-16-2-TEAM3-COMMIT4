@@ -21,8 +21,9 @@ public class AnalysisQueryService {
     private final TailoredAnalysisDocumentRepository documentRepository;
 
     public AnalysisResultResponse getResult(Long userId, Long analysisId) {
-        TailoredAnalysis analysis =
-                analysisRepository.findById(analysisId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        TailoredAnalysis analysis = analysisRepository
+                .findByIdAndUserId(analysisId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         return AnalysisResultResponse.of(
                 analysis,
                 itemRepository.findByAnalysisIdOrderById(analysisId),

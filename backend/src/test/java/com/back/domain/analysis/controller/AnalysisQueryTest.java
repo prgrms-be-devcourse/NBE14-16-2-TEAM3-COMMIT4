@@ -9,6 +9,7 @@ import com.back.domain.document.support.DocumentFixture;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import java.util.List;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -85,6 +86,32 @@ class AnalysisQueryTest {
                 .andExpect(jsonPath("$.data.documents[0].label").value("이력서 v3"))
                 .andExpect(jsonPath("$.data.documents[0].fileAvailable").value(true))
                 .andExpect(jsonPath("$.data.createdAt").value("2026-12-21T10:00:00+09:00"));
+    }
+
+    @Test
+    @DisplayName("남의 분석과 없는 분석은 404 다")
+    void othersResult() throws Exception {
+        Long otherId = fixture.createUser();
+        Long analysisId = done(otherId, posting("토스", "Server Developer"), null);
+
+        open(analysisId)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        open(Long.MAX_VALUE).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("항목은 필수, 우대, 인재상 순서이고 같은 종류는 저장한 순서다")
+    void itemOrder() throws Exception {
+        Long postingId = posting("토스", "Server Developer");
+        Long analysisId = done(userId, postingId, null);
+        for (String[] each :
+                new String[][] {{"TALENT", "협업"}, {"PREFERRED", "우대"}, {"REQUIRED", "필수1"}, {"REQUIRED", "필수2"}}) {
+            item(analysisId, requirement(postingId, each[0], each[1]), each[0], each[1], null, null);
+        }
+
+        open(analysisId)
+                .andExpect(jsonPath("$.data.items[*].postingQuote", Matchers.contains("필수1", "필수2", "우대", "협업")));
     }
 
     private ResultActions open(Long analysisId) throws Exception {
