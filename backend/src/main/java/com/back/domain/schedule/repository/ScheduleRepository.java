@@ -1,6 +1,7 @@
 package com.back.domain.schedule.repository;
 
 import com.back.domain.schedule.entity.Schedule;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +16,13 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
             order by s.date, s.startTime nulls last, s.id
             """)
     List<Schedule> findByApplicationId(Long applicationId);
+
+    @Query("""
+            select s from Schedule s join fetch s.application a
+            where a.userId = :userId and s.date between :from and :to
+            order by s.id
+            """)
+    List<Schedule> findBetween(Long userId, LocalDate from, LocalDate to);
 
     Optional<Schedule> findByIdAndApplicationUserId(Long id, Long userId);
 

@@ -12,6 +12,8 @@ import com.back.domain.document.repository.DocumentQueryRepository;
 import com.back.domain.document.repository.DocumentRepository;
 import com.back.domain.document.repository.DocumentRow;
 import com.back.domain.document.repository.DocumentVersionRepository;
+import com.back.domain.document.repository.NormalizedDocumentRepository;
+import com.back.domain.document.repository.NormalizedDocumentRepository.ReviewInfo;
 import com.back.domain.document.repository.StoredFileRepository;
 import com.back.domain.document.repository.VersionInfo;
 import com.back.global.exception.BusinessException;
@@ -20,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -46,6 +49,7 @@ public class DocumentQueryService {
     private final DocumentVersionRepository documentVersionRepository;
     private final StoredFileRepository storedFileRepository;
     private final BaseDocumentRepository baseDocumentRepository;
+    private final NormalizedDocumentRepository normalizedDocumentRepository;
 
     public StorageResponse getStorage(Long userId) {
         return new StorageResponse(storedFileRepository.sumSizeBytes(userId), DocumentService.MAX_TOTAL_BYTES);
@@ -64,6 +68,9 @@ public class DocumentQueryService {
         Map<Long, Long> attachedCounts = attached.stream()
                 .collect(Collectors.groupingBy(AttachedApplicationInfo::getVersionId, Collectors.counting()));
 
+        Map<Long, ReviewInfo> reviews = normalizedDocumentRepository.findInfos(documentId).stream()
+                .collect(Collectors.toMap(ReviewInfo::getVersionId, Function.identity()));
+
         return new DocumentDetailResponse(
                 document.getId(),
                 document.getDocType(),
@@ -72,7 +79,8 @@ public class DocumentQueryService {
                         .map(version -> toVersion(
                                 version,
                                 version.id().equals(baseVersionId),
-                                attachedCounts.getOrDefault(version.id(), 0L)))
+                                attachedCounts.getOrDefault(version.id(), 0L),
+                                reviews.get(version.id())))
                         .toList(),
                 attached.stream()
                         .map(application -> new DocumentDetailResponse.AttachedApplication(
@@ -102,7 +110,8 @@ public class DocumentQueryService {
         return new DocumentListResponse(toItems(userId, page), countsByType, nextCursor, hasNext, totalCount);
     }
 
-    private static DocumentDetailResponse.Version toVersion(VersionInfo version, boolean isBase, long attachedCount) {
+    private static DocumentDetailResponse.Version toVersion(
+            VersionInfo version, boolean isBase, long attachedCount, ReviewInfo review) {
         return new DocumentDetailResponse.Version(
                 version.id(),
                 version.versionNo(),
@@ -114,7 +123,10 @@ public class DocumentQueryService {
                 version.extractFailed(),
                 attachedCount,
                 attachedCount == 0 && !isBase,
-                null);
+                review == null
+                        ? null
+                        : new DocumentDetailResponse.Review(
+                                review.getId(), review.getMethod().name(), "DONE"));
     }
 
     private Map<String, Long> countByType(Long userId) {

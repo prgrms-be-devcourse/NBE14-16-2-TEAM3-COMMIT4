@@ -1,0 +1,89 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { posting } from "../_lib/fixture";
+import type { PostingDetail } from "../_lib/types";
+import { JobDetail } from "./job-detail";
+
+const NOW = new Date("2027-01-01T00:00:00+09:00");
+const html = (over: Partial<PostingDetail> = {}) =>
+  renderToStaticMarkup(<JobDetail posting={posting(over)} now={NOW} />);
+
+const GUIDE = "자세한 내용은 회사 채용 페이지에서 볼 수 있어요";
+const SOURCE = "출처: 공공데이터포털(재정경제부)";
+
+describe("공고 상세", () => {
+  it("회사, 설명줄, 마감일, 기술, 내 지원 상태와 목록 링크를 보여 준다", () => {
+    const page = html({
+      experience: "신입",
+      region: { id: 1, name: "서울" },
+      deadline: "2027-01-07",
+      skills: [{ id: 1, name: "Java" }],
+      myApplication: { id: 3, status: "PREPARING" },
+    });
+    expect(page).toContain("<h1>채움소프트</h1>");
+    expect(page).toContain("백엔드 개발자 · 신입 · 서울</p>");
+    expect(page).toContain("D-6");
+    expect(page).toContain("1월 7일 (목)");
+    expect(page).toContain('<span class="tag">Java</span>');
+    expect(page).toContain("준비 중");
+    expect(page).toContain('href="/jobs"');
+  });
+
+  it("담기와 분석 버튼은 잠긴 자리다", () => {
+    const page = html();
+    expect(page).toMatch(/<button[^>]*disabled=""[^>]*>담기/);
+    expect(page).toMatch(/<button[^>]*disabled=""[^>]*>맞춤 서류 분석하기/);
+  });
+
+  it("본문이 없으면 정리 중이어도 원문 안내를 보여 준다", () => {
+    const page = html({ requirementStatus: "PENDING" });
+    expect(page).toContain(GUIDE);
+    expect(page).toContain(">원문 보기</a>");
+    expect(page).not.toContain("정리하고 있어요");
+  });
+
+  it("요건은 있고 본문이 없으면 요건과 원문 안내를 함께 보여 준다", () => {
+    const page = html({
+      requirementStatus: "DONE",
+      requirements: {
+        required: [{ id: 1, content: "Java 개발 경험", criteria: null }],
+        preferred: [],
+        talent: [],
+      },
+    });
+    expect(page).toContain("Java 개발 경험");
+    expect(page).toContain(GUIDE);
+  });
+
+  it("본문이 있으면 원문 주소를 새 창 링크로 보여 준다", () => {
+    const page = html({ description: "서버를 만듭니다" });
+    expect(page).not.toContain(GUIDE);
+    expect(page).toMatch(
+      /<a [^>]*href="https:\/\/example.com\/jobs\/7" target="_blank" rel="noopener noreferrer">https:\/\/example.com\/jobs\/7<\/a>/,
+    );
+    expect(page).not.toContain(SOURCE);
+  });
+
+  it("공공기관 공고는 원문 링크 옆에 출처를 적는다", () => {
+    const sourceUrl = "https://job.alio.go.kr/recruitview.do?idx=1";
+    expect(html({ sourceUrl })).toContain(SOURCE);
+    expect(html({ sourceUrl, description: "본문" })).toContain(SOURCE);
+  });
+
+  it("http(s) 가 아닌 주소는 링크로 만들지 않는다", () => {
+    for (const sourceUrl of ["javascript:alert(1)", "removed:7", null]) {
+      const page = html({ sourceUrl });
+      expect(page).not.toContain('target="_blank"');
+      expect(page).not.toContain("javascript:");
+    }
+  });
+
+  it("마감되거나 내려간 공고도 원문 링크를 보여 주고, 내려간 것은 알린다", () => {
+    expect(html({ status: "CLOSED" })).toContain(">원문 보기</a>");
+    const removed = html({ status: "CLOSED", sourceRemoved: true });
+    expect(removed).toContain("원문이 내려간 공고예요. 링크가 안 열릴 수 있어요");
+    expect(removed).toContain(">원문 보기</a>");
+    expect(html()).not.toContain("원문이 내려간");
+  });
+});

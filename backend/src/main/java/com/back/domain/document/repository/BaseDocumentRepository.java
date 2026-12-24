@@ -21,8 +21,6 @@ public interface BaseDocumentRepository extends JpaRepository<BaseDocument, Base
     @Query("select v.document.id from BaseDocument b join b.documentVersion v where b.userId = :userId")
     Set<Long> findDocumentIds(Long userId);
 
-    // 검토 결과(normalized_documents)는 CM4-10 에서 만든다. 아직 엔티티가 없어서 SQL 로 읽기만 한다.
-
     /** 내 베이스 문서와 검토 결과. 베이스가 없는 종류는 나오지 않는다. */
     @Query(value = """
             select b.doc_type as docType, d.id as documentId, d.name as documentName,
