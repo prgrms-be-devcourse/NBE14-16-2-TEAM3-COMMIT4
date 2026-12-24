@@ -453,6 +453,42 @@ class CrawlRunnerTest {
                 .orElseThrow();
     }
 
+    @Test
+    @DisplayName("#36: 주소 앞부분을 대문자로 적어도 수집한 링크와 같게 보고 마감한다")
+    void comparesPrefixIgnoringCase() {
+        crawl();
+        list("/1");
+        PostingCollector upper = new FakeSiteCollector() {
+            @Override
+            public String urlPrefix() {
+                return "https://Jobs.Example/careers/";
+            }
+        };
+
+        runner("team@jobs.example", true, upper).run("all");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(skippedRemovals()).isZero();
+    }
+
+    @Test
+    @DisplayName("#36: 마감일이 지나 먼저 닫힌 공고도 목록에서 사라지면 원문이 내려간 시각을 적는다")
+    void marksClosedPostingRemoved() {
+        posting("/2", "다라물산", "영업 관리", "신입", "2000-01-01");
+        crawl();
+        closer.closeExpired();
+        list("/1");
+
+        crawl();
+
+        assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(at("/2").getSourceRemovedAt()).isNotNull();
+        // 새로 닫은 것이 없으므로 숫자는 늘지 않는다.
+        assertThat(count("removed")).isZero();
+    }
+
     private double skippedRemovals() {
         return registry.find("crawl.removal.skipped").tag("collector", "fake-site").counters().stream()
                 .mapToDouble(Counter::count)
