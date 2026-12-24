@@ -57,7 +57,10 @@ public class PostingBodyReader {
         }
         try {
             CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
-            return collector.readBody(session, sourceUrl).filter(body -> !body.isBlank());
+            Optional<String> read = collector.readBody(session, sourceUrl).filter(body -> !body.isBlank());
+            if (read.isPresent()) {
+                return read;
+            }
         } catch (CrawlException e) {
             if (e.reason() == Reason.BLOCKED) {
                 redis.opsForValue().set("requirement:blocked:" + collector.key(), "1", PAUSE);

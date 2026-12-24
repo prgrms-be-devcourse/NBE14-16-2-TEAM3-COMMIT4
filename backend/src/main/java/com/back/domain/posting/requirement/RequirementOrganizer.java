@@ -28,14 +28,20 @@ import com.back.domain.reference.repository.TalentTagRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -94,6 +100,11 @@ public class RequirementOrganizer {
     private final TalentTagRepository talentTagRepository;
     private final TransactionOperations transaction;
     private final EntityManager entityManager;
+    private final StringRedisTemplate redis;
+
+    private static final int MAX_FAILURES = 3;
+    private static final Pattern ORIGIN = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*");
+    private static final Duration FAILURES_KEPT = Duration.ofDays(30);
 
     private record Target(
             long id,
@@ -102,7 +113,14 @@ public class RequirementOrganizer {
             String sourceUrl,
             String companyName,
             String title,
-            String description) {}
+            String description,
+            String contentHash) {
+
+        // 공고 내용이 바뀌면 새로 세 번 해 본다.
+        String failuresKey() {
+            return "requirement:ai-failed:" + id + ":" + contentHash;
+        }
+    }
 
     public Outcome organize(long postingId) {
         Target target = transaction.execute(status -> target(postingId));
@@ -112,7 +130,7 @@ public class RequirementOrganizer {
         if (target.sourceType() == SourceType.USER && transaction.execute(status -> copyFromSameUrl(target))) {
             return Outcome.DONE;
         }
-        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl())) {
+        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl()) || failedTooOften(target)) {
             return Outcome.SKIPPED;
         }
         // 주인 없는 호출은 사용자 상한에 걸리지 않아 서버 전체로 막는다. 넘은 공고는 그대로 두어 다음 날 정리한다.
@@ -120,9 +138,8 @@ public class RequirementOrganizer {
             return Outcome.SKIPPED;
         }
         // 저장된 본문이 없는 수집 공고는 원문을 다시 읽는다. 읽은 글은 이 메서드 밖에 남기지 않는다.
-        boolean notStored = target.description() == null;
         String body = target.description();
-        if (notStored) {
+        if (body == null) {
             if (target.sourceType() != SourceType.CRAWLED) {
                 return Outcome.SKIPPED;
             }
@@ -133,7 +150,12 @@ public class RequirementOrganizer {
                 return Outcome.SKIPPED;
             }
         }
-        return ask(target, body, notStored);
+        return ask(target, body);
+    }
+
+    private boolean failedTooOften(Target target) {
+        String failures = redis.opsForValue().get(target.failuresKey());
+        return failures != null && Integer.parseInt(failures) >= MAX_FAILURES;
     }
 
     private long collectedCallsToday() {
@@ -154,39 +176,58 @@ public class RequirementOrganizer {
                         posting.getSourceUrl(),
                         posting.getCompany().getName(),
                         posting.getTitle(),
-                        posting.getDescription()))
+                        posting.getDescription(),
+                        posting.getContentHash()))
                 .orElse(null);
     }
 
-    private Outcome ask(Target target, String body, boolean notStored) {
+    private Outcome ask(Target target, String body) {
+        // 가져온 공고의 제목, 회사 이름, 마감일은 사용자가 고칠 수 있다. 요건은 다른 사용자에게 복사되므로 보내지 않는다.
+        String content = target.sourceType() == SourceType.USER ? body : target.title() + "\n" + body;
         AiCallRequest<RequirementAnswer> request = new AiCallRequest<>(
                 AiCallType.REQUIREMENT,
                 target.ownerUserId(),
                 null,
                 target.id(),
                 INSTRUCTIONS,
-                target.title() + "\n" + body,
+                content,
                 RequirementAnswer.class,
-                answer -> !notStored || answer.isRewrittenFrom(body));
+                answer -> answer.isRewrittenFrom(content));
         try {
             aiCallService.call(request, answer -> {
-                save(target.id(), answer);
+                save(target, answer);
                 return AiSaved.notCounted(null);
             });
+            redis.delete(target.failuresKey());
             return Outcome.DONE;
         } catch (AiCallException e) {
-            transaction.executeWithoutResult(
-                    status -> jobPostingRepository.findById(target.id()).ifPresent(JobPosting::requirementsFailed));
-            return e.getFailure() == AiFailure.RATE_LIMITED || e.getFailure() == AiFailure.INTERRUPTED
-                    ? Outcome.STOP
-                    : Outcome.FAILED;
+            boolean busy = e.getFailure() == AiFailure.RATE_LIMITED;
+            boolean current = transaction.execute(status -> markFailed(target));
+            if (current && !busy) {
+                redis.opsForValue().increment(target.failuresKey());
+                redis.expire(target.failuresKey(), FAILURES_KEPT);
+            }
+            return busy || e.getFailure() == AiFailure.INTERRUPTED ? Outcome.STOP : Outcome.FAILED;
         }
     }
 
-    private void save(long postingId, RequirementAnswer answer) {
+    /** AI 를 기다리는 사이에 내용이 바뀌었으면 손대지 않는다. */
+    private boolean markFailed(Target target) {
+        JobPosting posting = entityManager.find(JobPosting.class, target.id(), LockModeType.PESSIMISTIC_WRITE);
+        if (posting == null || !Objects.equals(posting.getContentHash(), target.contentHash())) {
+            return false;
+        }
+        posting.requirementsFailed();
+        return true;
+    }
+
+    private void save(Target target, RequirementAnswer answer) {
+        long postingId = target.id();
         JobPosting posting = entityManager.find(JobPosting.class, postingId, LockModeType.PESSIMISTIC_WRITE);
-        // AI 를 기다리는 사이에 지워졌거나 회사 요청으로 내려간 공고에는 저장하지 않는다.
-        if (posting == null || posting.isTakenDown()) {
+        // AI 를 기다리는 사이에 지워졌거나 회사 요청으로 내려갔거나 내용이 바뀐 공고에는 저장하지 않는다. 바뀐 공고는 PENDING 으로 남는다.
+        if (posting == null
+                || posting.isTakenDown()
+                || !Objects.equals(posting.getContentHash(), target.contentHash())) {
             return;
         }
         clear(postingId);
@@ -237,9 +278,13 @@ public class RequirementOrganizer {
 
     /** 다른 사람이 같은 주소를 가져와 이미 정리했으면 요건, 연차, 직무만 복사한다. 회사, 제목, 본문은 옮기지 않는다. */
     private boolean copyFromSameUrl(Target target) {
+        // DB 는 주소의 대소문자를 구분하지 않아 후보를 받아 다시 고른다.
         JobPosting source = jobPostingRepository
-                .findFirstBySourceTypeAndSourceUrlAndRequirementStatusOrderById(
+                .findBySourceTypeAndSourceUrlAndRequirementStatusOrderById(
                         SourceType.USER, target.sourceUrl(), RequirementStatus.DONE)
+                .stream()
+                .filter(candidate -> sameAddress(candidate.getSourceUrl(), target.sourceUrl()))
+                .findFirst()
                 .orElse(null);
         if (source == null) {
             return false;
@@ -263,6 +308,16 @@ public class RequirementOrganizer {
         }
         posting.requirementsOrganized(source.getMinCareerYears(), source.getMaxCareerYears(), source.getJobCategory());
         return true;
+    }
+
+    // 스킴과 호스트만 대소문자를 구분하지 않는다. 경로와 쿼리는 글자 그대로 같아야 한다.
+    private static boolean sameAddress(String one, String other) {
+        return lowerHost(one).equals(lowerHost(other));
+    }
+
+    private static String lowerHost(String url) {
+        Matcher origin = ORIGIN.matcher(url);
+        return origin.lookingAt() ? origin.group().toLowerCase(Locale.ROOT) + url.substring(origin.end()) : url;
     }
 
     // 요건이 바뀌면 그 요건으로 계산해 둔 추천 점수도 맞지 않는다.

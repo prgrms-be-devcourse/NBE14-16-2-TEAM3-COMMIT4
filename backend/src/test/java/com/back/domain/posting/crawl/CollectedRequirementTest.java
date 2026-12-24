@@ -76,6 +76,7 @@ class CollectedRequirementTest {
     private static class BodyCollector extends FakeSiteCollector {
 
         private boolean broken;
+        private boolean nothing;
 
         @Override
         public Optional<String> readBody(CrawlSession session, String url) {
@@ -84,7 +85,7 @@ class CollectedRequirementTest {
             if (broken) {
                 throw new IllegalStateException("읽다가 깨짐: " + text);
             }
-            return Optional.of(text);
+            return nothing ? Optional.empty() : Optional.of(text);
         }
     }
 
@@ -139,7 +140,7 @@ class CollectedRequirementTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"AI", "SHAPE", "COPY", "CONTACT", "SAVE"})
+    @ValueSource(strings = {"AI", "SHAPE", "COPY", "CONTACT", "PHONE", "SAVE"})
     @DisplayName("AI 쪽에서 실패해도 원문이 남지 않는다")
     void aiFailuresKeepNothing(String kind, CapturedOutput output) {
         switch (kind) {
@@ -147,6 +148,7 @@ class CollectedRequirementTest {
             case "SHAPE" -> aiClient.reply("{\"requirements\": \"" + BODY + "\"}");
             case "COPY" -> aiClient.reply(requirement(BODY.substring(MARK.length(), MARK.length() + 45)));
             case "CONTACT" -> aiClient.reply(requirement("문의는 hr@jobs.example 로"));
+            case "PHONE" -> aiClient.reply(requirement("문의는 +82 10 1234 5678"));
             default ->
                 aiClient.reply(
                         "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"" + MARK + "\", \"skills\": 1}]}");
@@ -177,6 +179,23 @@ class CollectedRequirementTest {
         assertThat(fixture.calls(postingId)).isEmpty();
         assertThat(aiClient.prompts()).isEmpty();
         assertNoBodyLeft(output);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("원문이 비어 있어도 읽기 실패로 세어, 세 번 뒤에는 요청하지 않는다")
+    void emptyBodyBacksOff(boolean nothing) {
+        collector.nothing = nothing;
+        if (!nothing) {
+            site.html(url, "<div class='description'> </div>");
+        }
+
+        for (int i = 0; i < 5; i++) {
+            assertThat(organize()).isEqualTo(Outcome.SKIPPED);
+        }
+
+        assertThat(site.requested.stream().filter(url::equals)).hasSize(3);
+        assertThat(aiClient.prompts()).isEmpty();
     }
 
     @ParameterizedTest

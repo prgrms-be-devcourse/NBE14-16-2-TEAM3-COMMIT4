@@ -1,18 +1,23 @@
 package com.back.domain.posting.requirement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.back.domain.ai.client.AiCallException;
 import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiFailure;
+import com.back.domain.ai.client.AiReply;
 import com.back.domain.ai.client.DisabledAiClient;
 import com.back.domain.ai.entity.AiCallType;
 import com.back.domain.posting.crawl.PostingBodyReader;
+import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.support.IntegrationTest;
@@ -22,6 +27,7 @@ import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,9 +35,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @IntegrationTest
@@ -47,6 +55,9 @@ class RequirementOrganizerTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @MockitoSpyBean
+    private PostingRequirementRepository requirementRepository;
 
     @Autowired
     private TransactionTemplate transaction;
@@ -123,7 +134,8 @@ class RequirementOrganizerTest {
         assertThat(fixture.calls(postingId)).containsExactly("SUCCESS:-:" + userId + ":0");
         assertThat(aiClient.prompts()).singleElement().satisfies(prompt -> {
             assertThat(prompt.callType()).isEqualTo(AiCallType.REQUIREMENT);
-            assertThat(prompt.content()).isEqualTo("총무 담당자\n" + BODY);
+            // 사용자가 고칠 수 있는 제목, 회사 이름, 마감일은 보내지 않는다.
+            assertThat(prompt.content()).isEqualTo(BODY);
             assertThat(prompt.instructions())
                     .contains(
                             Arrays.stream(JobCategory.values()).map(Enum::name).toList());
@@ -226,9 +238,11 @@ class RequirementOrganizerTest {
     @DisplayName("저장하다 실패하면 요건이 한 줄도 남지 않는다")
     void savesTogether() {
         Long postingId = fixture.imported(userId, URL, BODY);
-        // 문장이 TEXT 칸(65,535바이트)을 넘으면 두 번째 줄에서 저장이 실패한다.
-        aiClient.reply("{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"첫 줄\"},"
-                + " {\"kind\": \"REQUIRED\", \"content\": \"" + "가".repeat(30_000) + "\"}]}");
+        aiClient.reply(requirements("첫 줄", "둘째 줄"));
+        doAnswer(InvocationOnMock::callRealMethod)
+                .doThrow(new IllegalStateException())
+                .when(requirementRepository)
+                .save(any());
 
         assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
 
@@ -291,6 +305,117 @@ class RequirementOrganizerTest {
         assertThat(jdbcTemplate.queryForObject(
                         "select description from job_postings where id = ?", String.class, second))
                 .isEqualTo("다른 사람이 읽은 본문");
+    }
+
+    private static final String LONG_BODY = "지원 자격은 다음과 같습니다. 사내 총무 업무를 삼 년 이상 맡아 비품과 자산을 직접 관리해 본 경험이 있는 분";
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                // 긴 문장을 그대로
+                "사내 총무 업무를 삼 년 이상 맡아 비품과 자산을 직접 관리해 본 경험이 있는 분",
+                // 원문을 여러 항목으로 나눠, 순서를 바꿔
+                "비품과 자산을 직접 관리해 본 경험이|사내 총무 업무를 삼 년 이상 맡아|있는 분",
+                "문의는 hr@example.com",
+                "문의는 010-1234-5678",
+                "문의는 +82 10 1234 5678",
+                "문의는 +82-10-1234-5678"
+            })
+    @DisplayName("저장한 본문의 답도 원문을 옮겼거나 연락처가 있으면 남기지도 복사하지도 않는다")
+    void checksStoredBodyAnswers(String contents) {
+        String url = "https://example.com/jobs/checked";
+        Long first = fixture.imported(userId, url, LONG_BODY);
+        aiClient.reply(requirements(contents.split("\\|", -1)));
+
+        assertThat(organize(first)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(first)).isEmpty();
+        Long second = fixture.imported(fixture.user(), url, LONG_BODY);
+        assertThat(organizer(new DisabledAiClient(), false).organize(second)).isEqualTo(Outcome.SKIPPED);
+        assertThat(fixture.requirements(second)).isEmpty();
+    }
+
+    private static String requirements(String... contents) {
+        return Arrays.stream(contents)
+                .map(content -> "{\"kind\": \"REQUIRED\", \"content\": \"" + content + "\"}")
+                .collect(Collectors.joining(", ", "{\"requirements\": [", "]}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("AI 를 기다리는 사이에 공고가 바뀌면 답이든 실패든 버리고 PENDING 으로 둔다")
+    void discardsAnswerForChangedPosting(boolean succeeds) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.then(prompt -> {
+            changeContent(postingId, "b");
+            if (!succeeds) {
+                throw new AiCallException(AiFailure.PROVIDER_ERROR);
+            }
+            return new AiReply(requirements("바뀌기 전 요건"), ScriptedAiClient.MODEL, 1, 1);
+        });
+
+        organize(postingId);
+
+        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("세 번 실패한 공고는 더 부르지 않고, 내용이 바뀌면 다시 세 번 해 본다")
+    void threeFailuresPerVersion() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        for (int i = 0; i < 6; i++) {
+            aiClient.fail(AiFailure.PROVIDER_ERROR);
+        }
+        for (int i = 0; i < 4; i++) {
+            organize(postingId);
+        }
+        assertThat(aiClient.prompts()).hasSize(3);
+
+        changeContent(postingId, "c");
+        for (int i = 0; i < 4; i++) {
+            organize(postingId);
+        }
+        assertThat(aiClient.prompts()).hasSize(6);
+    }
+
+    @Test
+    @DisplayName("바쁘다는 실패는 세 번에 넣지 않는다")
+    void rateLimitDoesNotUseUpTries() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        for (int i = 0; i < 4; i++) {
+            aiClient.fail(AiFailure.RATE_LIMITED);
+            organize(postingId);
+        }
+        assertThat(aiClient.prompts()).hasSize(4);
+    }
+
+    // 수집이 바뀐 값을 저장할 때처럼 해시를 바꾼다.
+    private void changeContent(Long postingId, String hash) {
+        jdbcTemplate.update(
+                "update job_postings set content_hash = ?, requirement_status = 'PENDING' where id = ?",
+                hash.repeat(64),
+                postingId);
+    }
+
+    @Test
+    @DisplayName("경로와 쿼리의 대소문자가 다른 주소의 요건은 복사하지 않고, 호스트의 대소문자만 다르면 복사한다")
+    void reusesOnlyTheSameAddress() {
+        Long first = fixture.imported(userId, "https://example.com/jobs/Ab?id=Q", BODY);
+        aiClient.reply(requirements("첫 공고 요건")).reply(requirements("다른 경로 요건")).reply(requirements("다른 쿼리 요건"));
+        organize(first);
+        Long path = fixture.imported(fixture.user(), "https://example.com/jobs/ab?id=Q", BODY);
+        Long query = fixture.imported(fixture.user(), "https://example.com/jobs/Ab?id=q", BODY);
+        Long host = fixture.imported(fixture.user(), "HTTPS://Example.COM/jobs/Ab?id=Q", BODY);
+
+        organize(path);
+        organize(query);
+        organize(host);
+
+        assertThat(aiClient.prompts()).hasSize(3);
+        assertThat(fixture.requirements(path)).containsExactly("REQUIRED|다른 경로 요건|-|-|-|-|-");
+        assertThat(fixture.requirements(query)).containsExactly("REQUIRED|다른 쿼리 요건|-|-|-|-|-");
+        assertThat(fixture.requirements(host)).isEqualTo(fixture.requirements(first));
     }
 
     private String jobCategory(Long postingId) {
