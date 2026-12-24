@@ -221,7 +221,7 @@ class CollectedRequirementTest {
                 String.class);
         assertThat(columns).contains("job_postings.description", "posting_requirements.content");
         for (String column : columns) {
-            String[] name = column.split("\\.");
+            String[] name = column.split("\\.", 2);
             assertThat(jdbcTemplate.queryForObject(
                             "select count(*) from `" + name[0] + "` where `" + name[1] + "` like ?",
                             Integer.class,

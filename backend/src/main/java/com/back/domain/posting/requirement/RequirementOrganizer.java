@@ -24,7 +24,6 @@ import com.back.domain.reference.entity.Skill;
 import com.back.domain.reference.entity.TalentTag;
 import com.back.domain.reference.repository.SkillRepository;
 import com.back.domain.reference.repository.TalentTagRepository;
-import com.back.global.exception.BusinessException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Clock;
@@ -168,9 +167,6 @@ public class RequirementOrganizer {
                 return AiSaved.notCounted(null);
             });
             return Outcome.DONE;
-        } catch (BusinessException e) {
-            // 그 사람의 하루 상한. 상태를 그대로 두어 다음에 다시 잡히게 한다.
-            return Outcome.SKIPPED;
         } catch (AiCallException e) {
             transaction.executeWithoutResult(
                     status -> jobPostingRepository.findById(target.id()).ifPresent(JobPosting::requirementsFailed));
