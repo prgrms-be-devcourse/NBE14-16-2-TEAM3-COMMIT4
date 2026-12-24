@@ -49,6 +49,9 @@ class GreenhouseCollectorTest {
     private PostingCloser closer;
 
     @Autowired
+    private PostingChangeNotifier notifier;
+
+    @Autowired
     private JobPostingRepository jobPostingRepository;
 
     @Autowired
@@ -99,6 +102,7 @@ class GreenhouseCollectorTest {
                         new RequestThrottle(() -> 0L, duration -> {}),
                         saver,
                         closer,
+                        notifier,
                         new CrawlMetrics(new SimpleMeterRegistry()))
                 .run("all");
         entityManager.flush();

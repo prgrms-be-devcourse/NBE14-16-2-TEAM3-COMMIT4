@@ -42,8 +42,9 @@ public class PostingSaver {
      * 저장 결과.
      *
      * @param reopened 닫혀 있던 공고를 다시 열었는지
+     * @param changedPostingId 담은 회원에게 알릴 만큼 내용이 바뀐 공고. 아니면 null
      */
-    public record Saved(Result result, boolean reopened) {}
+    public record Saved(Result result, boolean reopened, Long changedPostingId) {}
 
     private static final int MAX_COMPANY = 100;
     private static final int MAX_TITLE = 200;
@@ -66,27 +67,43 @@ public class PostingSaver {
                 || title == null
                 || url.isEmpty()
                 || properties.isBlocked(companyName)) {
-            return new Saved(Result.SKIPPED, false);
+            return new Saved(Result.SKIPPED, false, null);
         }
         PostingContent content = content(collected, cut(title, MAX_TITLE));
         Optional<JobPosting> existing = jobPostingRepository.findByOwnerUserIdIsNullAndSourceUrl(url.get());
         if (existing.isPresent()) {
             JobPosting posting = existing.get();
             Result result = Result.DUPLICATE;
+            Long changedPostingId = null;
             if (!content.contentHash().equals(posting.getContentHash())) {
+                // 고치기 전의 값과 비교한다.
+                changedPostingId = isVisiblyChanged(posting, content) ? posting.getId() : null;
                 posting.recollect(content);
                 result = Result.UPDATED;
             } else if (posting.recategorize(content.jobCategory())) {
                 result = Result.UPDATED;
             }
             // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
-            return new Saved(result, posting.seenAgain(LocalDate.now(clock)));
+            return new Saved(result, posting.seenAgain(LocalDate.now(clock)), changedPostingId);
         }
         Company company = companyRepository
                 .findFirstByNameOrderById(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
         jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
-        return new Saved(Result.CREATED, false);
+        return new Saved(Result.CREATED, false, null);
+    }
+
+    /**
+     * 회원에게 보이는 제목, 지역, 경력, 마감일이 바뀌었는지. 비어 있던 지역이 채워진 것은 뺀다. 지역 원문을 저장하지 않아 지역 표가 늘어난 것과 가려낼
+     * 수 없다.
+     */
+    private static boolean isVisiblyChanged(JobPosting posting, PostingContent content) {
+        Region before = posting.getRegion();
+        Long afterId = content.region() == null ? null : content.region().getId();
+        return !Objects.equals(posting.getTitle(), content.title())
+                || !Objects.equals(posting.getExperience(), content.experience())
+                || !Objects.equals(posting.getDeadline(), content.deadline())
+                || (before != null && !before.getId().equals(afterId));
     }
 
     private PostingContent content(CollectedPosting collected, String title) {
