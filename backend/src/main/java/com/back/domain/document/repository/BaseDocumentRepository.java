@@ -33,4 +33,10 @@ public interface BaseDocumentRepository extends JpaRepository<BaseDocument, Base
             where b.user_id = :userId
             """, nativeQuery = true)
     List<BaseDocumentInfo> findInfos(Long userId);
+
+    /** 이 버전에 저장된 검토 결과 수. 0 아니면 1 이다. */
+    @Query(
+            value = "select count(*) from normalized_documents where document_version_id = :versionId",
+            nativeQuery = true)
+    long countReviews(Long versionId);
 }

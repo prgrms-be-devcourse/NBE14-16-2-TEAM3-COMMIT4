@@ -1,5 +1,6 @@
 package com.back.domain.document.controller;
 
+import com.back.domain.document.dto.BaseDocumentRequest;
 import com.back.domain.document.dto.BaseDocumentResponse;
 import com.back.domain.document.dto.DocumentDeleteResponse;
 import com.back.domain.document.dto.DocumentDetailResponse;
@@ -37,6 +38,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -117,6 +119,14 @@ public class DocumentController {
     @GetMapping("/base-documents")
     public ApiResponse<Map<DocType, BaseDocumentResponse>> baseDocuments(@AuthenticationPrincipal LoginUser loginUser) {
         return ApiResponse.ok(baseDocumentService.getAll(loginUser.id()));
+    }
+
+    @PutMapping("/base-documents/{docType}")
+    public ApiResponse<Map<DocType, BaseDocumentResponse>> setBaseDocument(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable DocType docType,
+            @Valid @RequestBody BaseDocumentRequest request) {
+        return ApiResponse.ok(baseDocumentService.set(loginUser.id(), docType, request.documentVersionId()));
     }
 
     @GetMapping("/document-versions/{versionId}/file")
