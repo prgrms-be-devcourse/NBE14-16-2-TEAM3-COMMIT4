@@ -7,9 +7,12 @@ import com.back.domain.posting.crawl.PostingCollector.PostingTask;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -37,6 +40,8 @@ public class CrawlRunner implements ApplicationRunner {
     private final PostingSaver saver;
     private final PostingCloser closer;
     private final CrawlMetrics metrics;
+    // 주소 앞부분이 비었거나 겹쳐 사라진 공고를 마감하지 않는 수집기 이름
+    private final Set<String> unsafePrefixes;
     // 켤 때 한 번 실행과 예약 실행이 겹치지 않게 한다.
     private final AtomicBoolean running = new AtomicBoolean();
 
@@ -56,6 +61,40 @@ public class CrawlRunner implements ApplicationRunner {
         this.saver = saver;
         this.closer = closer;
         this.metrics = metrics;
+        this.unsafePrefixes = unsafePrefixes(this.collectors);
+    }
+
+    /**
+     * 꺼진 수집기까지 모두 본다. 앞부분이 겹치면 남의 공고를 마감할 수 있다. 수집기 하나의 실수로 서버가 멈추지 않게 마감만 건너뛴다.
+     */
+    private static Set<String> unsafePrefixes(Map<String, PostingCollector> collectors) {
+        Map<String, String> prefixes = new TreeMap<>();
+        collectors.forEach((key, collector) -> prefixes.put(key, prefixOf(collector)));
+        Set<String> unsafe = prefixes.entrySet().stream()
+                .filter(own -> own.getValue().isEmpty()
+                        || prefixes.entrySet().stream()
+                                .anyMatch(other -> !other.getKey().equals(own.getKey())
+                                        && overlaps(own.getValue(), other.getValue())))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toCollection(TreeSet::new));
+        if (!unsafe.isEmpty()) {
+            log.warn("주소 앞부분이 비었거나 서로 겹쳐 사라진 공고를 마감하지 않음 collectors={}", unsafe);
+        }
+        return unsafe;
+    }
+
+    /** DB 처럼 대소문자를 구분하지 않고 비교하게 소문자로 바꾼다. 읽지 못하면 빈 값으로 본다. */
+    private static String prefixOf(PostingCollector collector) {
+        try {
+            String prefix = collector.urlPrefix();
+            return prefix == null ? "" : prefix.strip().toLowerCase(Locale.ROOT);
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static boolean overlaps(String first, String second) {
+        return !second.isEmpty() && (first.startsWith(second) || second.startsWith(first));
     }
 
     @Override
@@ -63,6 +102,16 @@ public class CrawlRunner implements ApplicationRunner {
         String target = properties.runOnce().strip();
         if (!target.isEmpty()) {
             run(target);
+            // 예약을 놓쳐 손으로 보충할 때도 마감일이 지난 공고가 열려 있지 않게 한다.
+            closeExpired();
+        }
+    }
+
+    private void closeExpired() {
+        try {
+            closer.closeExpired();
+        } catch (RuntimeException e) {
+            log.warn("마감 처리 실패 error={}", e.getClass().getName());
         }
     }
 
@@ -165,7 +214,7 @@ public class CrawlRunner implements ApplicationRunner {
                 log.warn("공고 하나 실패 collector={} error={}", key, e.getClass().getName());
             }
         }
-        if (allSeen && failed == 0 && attempted == tasks.size()) {
+        if (allSeen && failed == 0 && attempted == tasks.size() && !unsafePrefixes.contains(key)) {
             closeMissing(collector, seen);
         } else {
             metrics.removalSkipped(key);
