@@ -74,6 +74,9 @@ public enum ErrorCode {
             "DOCUMENT_ATTACHED",
             "지원에 붙인 버전이 있어서 문서를 지울 수 없어요. 지원에서 다른 문서로 바꾸거나 지원을 삭제하면 지울 수 있어요."),
 
+    // 베이스 문서 (API 명세 3-15)
+    REVIEW_REQUIRED(HttpStatus.CONFLICT, "REVIEW_REQUIRED", "검토한 버전만 베이스로 정할 수 있어요. 먼저 검토해 주세요."),
+
     // 지원 (API 명세 5-1)
     ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요."),
 

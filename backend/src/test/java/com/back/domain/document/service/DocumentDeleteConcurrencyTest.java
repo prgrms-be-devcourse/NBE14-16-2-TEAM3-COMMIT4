@@ -3,6 +3,7 @@ package com.back.domain.document.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.back.domain.document.entity.DocType;
 import com.back.domain.document.repository.DocumentRepository;
 import com.back.domain.document.repository.StoredFileRepository;
 import com.back.domain.document.support.DocumentFixture;
@@ -26,7 +27,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 같은 회원의 삭제, 붙이기, 업로드, 이름 바꾸기가 겹칠 때. 앞의 일을 커밋하지 않은 채로 뒤의 일을 시작해서 순서를 고정한다. */
+/** 같은 회원의 삭제, 붙이기, 업로드, 이름 바꾸기, 베이스 정하기가 겹칠 때. 앞의 일을 커밋하지 않은 채로 뒤의 일을 시작해서 순서를 고정한다. */
 @IntegrationTest
 class DocumentDeleteConcurrencyTest {
 
@@ -35,6 +36,9 @@ class DocumentDeleteConcurrencyTest {
 
     @Autowired
     private DocumentService documentService;
+
+    @Autowired
+    private BaseDocumentService baseDocumentService;
 
     @Autowired
     private DocumentRepository documentRepository;
@@ -145,6 +149,60 @@ class DocumentDeleteConcurrencyTest {
     }
 
     @Test
+    @DisplayName("베이스를 동시에 두 번 정하면 나중 것 하나만 남는다. 처음 정할 때도, 바꿀 때도 같다")
+    void setBaseTwice() throws Exception {
+        Long v2 = fixture.addVersion(documentId, 2, null, null);
+        fixture.addReview(v1, "AI");
+        fixture.addReview(v2, "AI");
+
+        assertThat(overlap(() -> setBase(v1), () -> setBase(v2))).isEqualTo("OK");
+        assertThat(baseVersionIds()).containsExactly(v2);
+
+        assertThat(overlap(() -> setBase(v2), () -> setBase(v1))).isEqualTo("OK");
+        assertThat(baseVersionIds()).containsExactly(v1);
+    }
+
+    @Test
+    @DisplayName("베이스로 정하는 중에 그 버전을 지우면 409 이고 베이스가 남는다")
+    void setBaseThenDeleteVersion() throws Exception {
+        fixture.addReview(v1, "AI");
+
+        assertThat(overlap(() -> setBase(v1), () -> deleteVersion(v1))).isEqualTo(ErrorCode.VERSION_IS_BASE);
+
+        assertThat(baseVersionIds()).containsExactly(v1);
+    }
+
+    @Test
+    @DisplayName("버전이나 문서를 지우는 중에 그 버전을 베이스로 정하면 404 이고 베이스가 생기지 않는다")
+    void deleteThenSetBase() throws Exception {
+        Long v2 = fixture.addVersion(documentId, 2, null, null);
+        fixture.addReview(v1, "AI");
+        fixture.addReview(v2, "AI");
+
+        assertThat(overlap(() -> deleteVersion(v1), () -> setBase(v1))).isEqualTo(ErrorCode.NOT_FOUND);
+        assertThat(overlap(() -> deleteService.deleteDocument(userId, documentId), () -> setBase(v2)))
+                .isEqualTo(ErrorCode.NOT_FOUND);
+
+        assertThat(baseVersionIds()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("베이스로 정하는 중에 문서를 지우면 비워진 종류를 알려 주고 베이스가 사라진다")
+    void setBaseThenDeleteDocument() throws Exception {
+        fixture.addReview(v1, "AI");
+        AtomicReference<DocType> cleared = new AtomicReference<>();
+
+        Object second = overlap(
+                () -> setBase(v1),
+                () -> cleared.set(
+                        deleteService.deleteDocument(userId, documentId).clearedBaseType()));
+
+        assertThat(second).isEqualTo("OK");
+        assertThat(cleared.get()).isEqualTo(DocType.RESUME);
+        assertThat(baseVersionIds()).isEmpty();
+    }
+
+    @Test
     @DisplayName("새 버전을 올리는 중에 이름을 바꿔도 새 이름과 새 버전 번호가 모두 남는다")
     void renameDuringUpload() throws Exception {
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
@@ -198,6 +256,15 @@ class DocumentDeleteConcurrencyTest {
             });
             return running.get().get(20, TimeUnit.SECONDS);
         }
+    }
+
+    private void setBase(Long versionId) {
+        baseDocumentService.set(userId, DocType.RESUME, versionId);
+    }
+
+    private List<Long> baseVersionIds() {
+        return jdbc.queryForList(
+                "select document_version_id from base_documents where user_id = ?", Long.class, userId);
     }
 
     private void deleteVersion(Long versionId) {

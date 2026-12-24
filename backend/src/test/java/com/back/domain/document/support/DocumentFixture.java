@@ -122,6 +122,12 @@ public class DocumentFixture {
         return storageKey;
     }
 
+    /** 저장된 검토 결과를 넣는다. method 는 AI 나 MANUAL 이다. */
+    public Long addReview(Long versionId, String method) {
+        return insert(
+                "insert into normalized_documents (document_version_id, method) values (?, ?)", versionId, method);
+    }
+
     public void setBase(Long userId, String docType, Long versionId) {
         jdbc.update(
                 "insert into base_documents (user_id, doc_type, document_version_id) values (?, ?, ?)",
