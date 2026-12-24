@@ -124,11 +124,13 @@ abstract class PostingImportTestBase {
 
     /** 수집한 공고 하나. 주인이 없어 모두에게 보인다. */
     Long collected(String url) {
-        jdbc.update("insert into companies (name) values ('지어낸수집사')");
+        String company = "지어낸수집사" + UUID.randomUUID();
+        jdbc.update("insert into companies (name) values (?)", company);
         jdbc.update(
                 "insert into job_postings (company_id, source_type, title, source_url)"
-                        + " values (last_insert_id(), 'CRAWLED', '수집한 공고', ?)",
-                url);
+                        + " select id, 'CRAWLED', '수집한 공고', ? from companies where name = ?",
+                url,
+                company);
         return jdbc.queryForObject(
                 "select id from job_postings where owner_user_id is null and source_url = ?", Long.class, url);
     }

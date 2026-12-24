@@ -63,31 +63,9 @@ public class PostingPageReader {
             log.warn("연락처(app.crawl.contact)가 없어 공고를 가져오지 않음");
             throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
         }
-        requireAllowedHost(uri);
-        Page page = fetch(uri);
-        requireAllowedHost(page.uri());
-        if (!page.contentType().toLowerCase(Locale.ROOT).contains("html")) {
-            throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
-        }
-        PageContent content = PostingPageParser.parse(page.html());
-        if (content.title() == null) {
-            throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
-        }
-        if (!policy.isJobPosting(content)) {
-            throw new BusinessException(ErrorCode.POSTING_NOT_FOUND);
-        }
-        return new ReadPosting(page.uri(), content);
-    }
-
-    private void requireAllowedHost(URI uri) {
-        if (!policy.allowsHost(uri.getHost())) {
-            throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
-        }
-    }
-
-    private Page fetch(URI uri) {
-        CrawlSession session = CrawlSession.forUserUrl(fetcher, throttle, publicAddress::allows, properties.contact());
-        FutureTask<Page> task = new FutureTask<>(() -> session.get(uri));
+        CrawlSession session = CrawlSession.forUserUrl(fetcher, throttle, this::allows, properties.contact());
+        // 파싱도 전체 시간 안에서 한다. 남이 준 값 때문에 나는 예외도 같은 곳에서 받는다.
+        FutureTask<ReadPosting> task = new FutureTask<>(() -> parse(session.get(uri)));
         Thread.ofVirtual().name("posting-import").start(task);
         try {
             return task.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
@@ -103,7 +81,32 @@ public class PostingPageReader {
         }
     }
 
+    // 넘김과 robots.txt 를 포함한 모든 요청 앞에서 부른다.
+    private boolean allows(URI uri) {
+        if (uri.getHost() != null && !policy.allowsHost(uri.getHost())) {
+            throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
+        }
+        return publicAddress.allows(uri);
+    }
+
+    private ReadPosting parse(Page page) {
+        if (!page.contentType().toLowerCase(Locale.ROOT).contains("html")) {
+            throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
+        }
+        PageContent content = PostingPageParser.parse(page.html());
+        if (content.title() == null) {
+            throw new BusinessException(ErrorCode.POSTING_UNREADABLE);
+        }
+        if (!policy.isJobPosting(content)) {
+            throw new BusinessException(ErrorCode.POSTING_NOT_FOUND);
+        }
+        return new ReadPosting(page.uri(), content);
+    }
+
     private static ErrorCode errorOf(Throwable cause) {
+        if (cause instanceof BusinessException e) {
+            return e.getErrorCode();
+        }
         if (cause instanceof CrawlException e) {
             boolean closed = e.reason() != Reason.REQUEST || e.status() == 401 || e.isTooLarge();
             return closed ? ErrorCode.POSTING_UNREADABLE : ErrorCode.POSTING_NOT_FOUND;

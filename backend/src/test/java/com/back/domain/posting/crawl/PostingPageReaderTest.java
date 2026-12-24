@@ -157,6 +157,33 @@ class PostingPageReaderTest {
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.POSTING_NOT_FOUND));
     }
 
+    @Test
+    @DisplayName("정책이 막은 호스트로 넘기면 그 호스트에는 요청하지 않는다")
+    void doesNotRequestBlockedRedirect() {
+        site.redirect(URL, "https://blocked.example/1");
+        ImportPolicy strict = new ImportPolicy() {
+            @Override
+            public boolean allowsHost(String host) {
+                return !host.equals("blocked.example");
+            }
+        };
+        PostingPageReader reader = reader(site, "team@jobs.example", Duration.ofSeconds(5), strict);
+
+        assertThatThrownBy(() -> reader.read(URI.create(URL)))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.POSTING_UNREADABLE));
+        assertThat(site.requested).noneMatch(requested -> requested.contains("blocked"));
+    }
+
+    @Test
+    @DisplayName("머리글의 글자 인코딩 이름이 틀려도 서버 오류를 내지 않는다")
+    void badCharset() {
+        site.put(URL, 200, "text/html; charset=-x", null, "<meta charset='utf-8'>" + PAGE);
+
+        assertThat(reader().read(URI.create(URL)).content().title()).isEqualTo("백엔드 개발자");
+    }
+
     private void assertFails(String url, ErrorCode errorCode) {
         assertThatThrownBy(() -> reader().read(URI.create(url)))
                 .isInstanceOfSatisfying(

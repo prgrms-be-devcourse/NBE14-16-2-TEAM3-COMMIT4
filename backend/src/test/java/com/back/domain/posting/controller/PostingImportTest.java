@@ -122,6 +122,57 @@ class PostingImportTest extends PostingImportTestBase {
     }
 
     @Test
+    @DisplayName(":443 을 붙인 주소와 그리로 넘기는 주소도 수집 공고를 찾는다")
+    void defaultPort() throws Exception {
+        Long collected = collected(url("/jobs/1"));
+        redirect(url("/s/1"), "https://" + host + ":443/jobs/1");
+        page("https://" + host + ":443/jobs/1", "백엔드 개발자", "주요업무");
+
+        add(userId, "https://" + host + ":443/jobs/1")
+                .andExpect(jsonPath("$.data.postingId").value(collected));
+        add(userId, url("/s/1")).andExpect(jsonPath("$.data.postingId").value(collected));
+
+        assertThat(postings(userId)).isZero();
+    }
+
+    @Test
+    @DisplayName("'#' 뒤의 위치 표시만 다른 주소는 같은 공고다. '#/' 경로는 다른 공고다")
+    void anchors() throws Exception {
+        page(url("/jobs/1"), "백엔드 개발자", "주요업무");
+        page(url("/jobs/1#apply"), "백엔드 개발자", "주요업무");
+        page(url("/jobs/2"), "백엔드 개발자", "주요업무");
+        page(url("/jobs/2#apply"), "백엔드 개발자", "주요업무");
+        page(url("/app#/jobs/1"), "백엔드 개발자", "주요업무");
+        page(url("/app#!/jobs/2"), "백엔드 개발자", "주요업무");
+
+        add(userId, url("/jobs/1#apply")).andExpect(jsonPath("$.data.created").value(true));
+        add(userId, url("/jobs/1")).andExpect(jsonPath("$.data.created").value(false));
+        add(userId, url("/jobs/2")).andExpect(jsonPath("$.data.created").value(true));
+        add(userId, url("/jobs/2#apply")).andExpect(jsonPath("$.data.created").value(false));
+        assertThat(postings(userId)).isEqualTo(2);
+
+        Long other = newUser();
+        add(other, url("/app#/jobs/1")).andExpect(jsonPath("$.data.created").value(true));
+        add(other, url("/app#!/jobs/2")).andExpect(jsonPath("$.data.created").value(true));
+        assertThat(postings(other)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("경로의 대소문자만 다른 내 공고가 있으면 다른 공고를 담지 않고 CONFLICT")
+    void caseOnlyDifference() throws Exception {
+        page(url("/jobs/A"), "백엔드 개발자", "주요업무");
+        page(url("/jobs/a"), "백엔드 개발자", "다른 공고");
+        add(userId, url("/jobs/A")).andExpect(status().isCreated());
+
+        add(userId, url("/jobs/a"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CONFLICT"));
+
+        assertThat(postings(userId)).isOne();
+        assertThat(applications(userId)).isOne();
+    }
+
+    @Test
     @DisplayName("동시에 두 번 넣어도 공고와 지원이 하나다")
     void concurrently() throws Exception {
         page(url("/jobs/1"), "백엔드 개발자", "주요업무");

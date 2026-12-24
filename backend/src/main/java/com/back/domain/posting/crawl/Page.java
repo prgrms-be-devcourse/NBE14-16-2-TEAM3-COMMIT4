@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.Charset;
+import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -51,6 +52,14 @@ public final class Page {
 
     private String charsetName() {
         Matcher matcher = CHARSET.matcher(contentType);
-        return matcher.find() && Charset.isSupported(matcher.group(1)) ? matcher.group(1) : null;
+        if (!matcher.find()) {
+            return null;
+        }
+        try {
+            return Charset.isSupported(matcher.group(1)) ? matcher.group(1) : null;
+        } catch (IllegalCharsetNameException e) {
+            // 머리글은 남이 적은 값이다. 모르는 이름이면 문서의 meta 를 따른다.
+            return null;
+        }
     }
 }
