@@ -1,5 +1,6 @@
 package com.back.domain.posting.controller;
 
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -7,7 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingContent;
+import com.back.domain.posting.entity.PostingRequirement;
+import com.back.domain.posting.entity.RequirementKind;
 import com.back.domain.reference.entity.CompanySize;
+import com.back.domain.reference.entity.TalentTag;
 import com.back.support.IntegrationTest;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
@@ -56,6 +60,43 @@ class PostingDetailTest {
                 .andExpect(jsonPath("$.data.description").value("결산을 맡아요"))
                 .andExpect(jsonPath("$.data.requirementStatus").value("PENDING"))
                 .andExpect(jsonPath("$.data.updatedAt").isString());
+    }
+
+    @Test
+    @DisplayName("요건은 종류별로 나뉘고 sort_order 순으로 온다. 인재상에는 꼬리표가 붙는다")
+    void requirementsByKindAndOrder() throws Exception {
+        JobPosting posting = crawled();
+        TalentTag tag = persist(new TalentTag("상세시험꼬리표"));
+        requirement(posting, RequirementKind.REQUIRED, "필수 둘", null, 2);
+        requirement(posting, RequirementKind.PREFERRED, "우대 하나", null, 0);
+        requirement(posting, RequirementKind.TALENT, "인재상 하나", tag, 0);
+        requirement(posting, RequirementKind.REQUIRED, "필수 하나", null, 1);
+
+        detail(posting)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.requirements.required[*].content", contains("필수 하나", "필수 둘")))
+                .andExpect(jsonPath("$.data.requirements.preferred[*].content", contains("우대 하나")))
+                .andExpect(jsonPath("$.data.requirements.talent[*].content", contains("인재상 하나")))
+                .andExpect(
+                        jsonPath("$.data.requirements.talent[0].talentTag.id").value(tag.getId()))
+                .andExpect(
+                        jsonPath("$.data.requirements.talent[0].talentTag.name").value("상세시험꼬리표"));
+    }
+
+    @Test
+    @DisplayName("요건이 없는 종류는 빈 배열이다")
+    void emptyRequirements() throws Exception {
+        detail(crawled())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.requirements.required").isArray())
+                .andExpect(jsonPath("$.data.requirements.required").isEmpty())
+                .andExpect(jsonPath("$.data.requirements.preferred").isEmpty())
+                .andExpect(jsonPath("$.data.requirements.talent").isEmpty());
+    }
+
+    private PostingRequirement requirement(
+            JobPosting posting, RequirementKind kind, String text, TalentTag tag, int sortOrder) {
+        return persist(new PostingRequirement(posting, kind, text, tag, null, null, null, sortOrder));
     }
 
     private ResultActions detail(JobPosting posting) throws Exception {
