@@ -13,4 +13,16 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
             order by s.date, s.startTime nulls last, s.id
             """)
     List<Schedule> findByApplicationId(Long applicationId);
+
+    @Query("""
+            select other from Schedule mine
+            join Schedule other on other.date = mine.date and other.id <> mine.id
+            where mine.id = :scheduleId
+              and other.application.userId = mine.application.userId
+              and (other.startTime = mine.startTime
+                   or (other.startTime < coalesce(mine.endTime, mine.startTime)
+                       and mine.startTime < coalesce(other.endTime, other.startTime)))
+            order by other.startTime, other.id
+            """)
+    List<Schedule> findOverlaps(Long scheduleId);
 }
