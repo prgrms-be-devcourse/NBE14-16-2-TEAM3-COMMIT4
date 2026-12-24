@@ -36,6 +36,10 @@ public record PostingSummaryResponse(
 
     public static PostingSummaryResponse of(
             JobPosting posting, List<ReferenceResponse> skills, MyApplication myApplication, LocalDateTime now) {
+        // 내린 공고는 목록과 상세가 같은 값만 준다.
+        if (posting.isTakenDown()) {
+            return takenDown(posting, myApplication);
+        }
         return new PostingSummaryResponse(
                 posting.getId(),
                 CompanyResponse.from(posting.getCompany()),
