@@ -1,6 +1,7 @@
 package com.back.domain.reference.controller;
 
 import com.back.domain.reference.dto.ReferenceResponse;
+import com.back.domain.reference.dto.SkillResponse;
 import com.back.domain.reference.service.ReferenceService;
 import com.back.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -23,7 +24,7 @@ public class ReferenceController {
 
     @Operation(summary = "스킬 목록", description = "query 가 이름에 들어간 스킬을 준다. query 가 없으면 전부 준다.")
     @GetMapping("/skills")
-    public ApiResponse<List<ReferenceResponse>> skills(@RequestParam(required = false) String query) {
+    public ApiResponse<List<SkillResponse>> skills(@RequestParam(required = false) String query) {
         return ApiResponse.ok(referenceService.findSkills(query));
     }
 
