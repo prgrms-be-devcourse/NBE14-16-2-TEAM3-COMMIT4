@@ -36,7 +36,12 @@ public class PostingRequirementSkill {
     private Integer minScore;
 
     public PostingRequirementSkill(PostingRequirement requirement, Skill skill) {
+        this(requirement, skill, null);
+    }
+
+    public PostingRequirementSkill(PostingRequirement requirement, Skill skill, Integer minScore) {
         this.requirement = requirement;
         this.skill = skill;
+        this.minScore = minScore;
     }
 }

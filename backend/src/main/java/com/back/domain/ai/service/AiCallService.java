@@ -63,14 +63,22 @@ public class AiCallService {
      * @throws AiCallException 불렀지만 실패했을 때. 실패 기록이 남고 횟수는 쓰지 않는다
      */
     public <T, R> R call(AiCallRequest<T> request, Function<? super T, AiSaved<R>> save) {
+        return call(request, () -> {}, save);
+    }
+
+    /**
+     * {@link #call(AiCallRequest, Function)} 과 같지만, 부르기 전 기록을 남기는 트랜잭션의 맨 처음에 {@code beforeStart} 를 실행한다.
+     * 확인과 기록이 한 번에 되어야 하는 상한에 쓴다. 여기서 예외를 던지면 부르지 않고 기록도 없다.
+     */
+    public <T, R> R call(AiCallRequest<T> request, Runnable beforeStart, Function<? super T, AiSaved<R>> save) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("AI 는 트랜잭션 밖에서 불러야 합니다.");
         }
         LocalDateTime startedAt = LocalDateTime.now(clock);
-        long logId = recordStart(request, startedAt);
+        long logId = recordStart(request, startedAt, beforeStart);
         try {
             AiReply reply = ask(request);
-            T answer = parse(reply, request.answerType());
+            T answer = parse(reply, request);
             return save(request, logId, startedAt, reply, answer, save);
         } catch (AiCallException e) {
             log.warn("AI 호출 실패: 종류={}, 까닭={}", request.callType(), e.getFailure());
@@ -84,8 +92,9 @@ public class AiCallService {
     }
 
     /** 횟수를 확인하고 부르기 전 기록을 남긴다. 사용자 행 잠금은 이 짧은 트랜잭션에서만 잡는다. 남기지 못하면 부르지 않는다. */
-    private long recordStart(AiCallRequest<?> request, LocalDateTime startedAt) {
+    private long recordStart(AiCallRequest<?> request, LocalDateTime startedAt, Runnable beforeStart) {
         return transaction.execute(status -> {
+            beforeStart.run();
             aiUsageService.checkAvailableWithLock(request.callType(), request.userId());
             return aiCallLogRepository
                     .save(AiCallLog.started(call(request, null, startedAt, startedAt)))
@@ -119,13 +128,15 @@ public class AiCallService {
     }
 
     /** 어떤 예외가 나도 실패 기록이 남고 답의 조각이 새지 않게, 여기서 모두 잡아 까닭만 담은 예외로 바꾼다. */
-    private <T> T parse(AiReply reply, Class<T> answerType) {
+    private <T> T parse(AiReply reply, AiCallRequest<T> request) {
         if (reply == null) {
             throw new AiCallException(AiFailure.INVALID_RESPONSE);
         }
         try {
-            T answer = objectMapper.readValue(reply.json(), answerType);
-            if (answer != null && validator.validate(answer).isEmpty()) {
+            T answer = objectMapper.readValue(reply.json(), request.answerType());
+            if (answer != null
+                    && validator.validate(answer).isEmpty()
+                    && request.accepts().test(answer)) {
                 return answer;
             }
         } catch (RuntimeException e) {

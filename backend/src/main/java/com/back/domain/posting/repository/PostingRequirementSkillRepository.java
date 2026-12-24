@@ -14,4 +14,6 @@ public interface PostingRequirementSkillRepository
     @Query("select s from PostingRequirementSkill s join fetch s.skill"
             + " where s.requirement in :requirements order by s.skill.id")
     List<PostingRequirementSkill> findAllOfRequirements(List<PostingRequirement> requirements);
+
+    List<PostingRequirementSkill> findByRequirementId(Long requirementId);
 }

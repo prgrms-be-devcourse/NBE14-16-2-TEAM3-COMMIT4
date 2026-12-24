@@ -1,0 +1,85 @@
+package com.back.domain.posting.crawl;
+
+import com.back.domain.posting.crawl.CrawlException.Reason;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * 수집한 공고의 원문을 다시 읽는다. 수집과 같은 규칙(켠 수집기, 연락처, 차단 회사, robots.txt, 요청 간격)을 지킨다. 읽은 글은 돌려줄
+ * 뿐 저장하지 않고, 로그에도 오류 종류만 남긴다.
+ *
+ * <p>읽지 못하는 공고를 계속 요청하지 않도록 Redis 에 실패를 세고, 사이트가 막으면 그 수집기를 하루 쉰다.
+ */
+@Slf4j
+@Component
+public class PostingBodyReader {
+
+    private static final Duration PAUSE = Duration.ofHours(24);
+    private static final int MAX_FAILURES = 3;
+
+    private final List<PostingCollector> collectors;
+    private final CrawlProperties properties;
+    private final PageFetcher fetcher;
+    private final RequestThrottle throttle;
+    private final StringRedisTemplate redis;
+
+    public PostingBodyReader(
+            List<PostingCollector> collectors,
+            CrawlProperties properties,
+            PageFetcher fetcher,
+            RequestThrottle throttle,
+            StringRedisTemplate redis) {
+        this.collectors = List.copyOf(collectors);
+        this.properties = properties;
+        this.fetcher = fetcher;
+        this.throttle = throttle;
+        this.redis = redis;
+    }
+
+    public Optional<String> read(long postingId, String sourceUrl, String companyName) {
+        if (properties.contact().isBlank() || properties.isBlocked(companyName)) {
+            return Optional.empty();
+        }
+        PostingCollector collector = collectors.stream()
+                .filter(candidate -> sourceUrl.startsWith(candidate.urlPrefix()))
+                .filter(candidate -> properties.isEnabled(candidate.key()))
+                .findFirst()
+                .orElse(null);
+        String failures = "requirement:read-failed:" + postingId;
+        if (collector == null
+                || redis.hasKey("requirement:blocked:" + collector.key())
+                || tooMany(redis.opsForValue().get(failures))) {
+            return Optional.empty();
+        }
+        try {
+            CrawlSession session =
+                    new CrawlSession(fetcher, throttle, collector.hosts(), collector.apiHosts(), properties.contact());
+            Optional<String> read = collector.readBody(session, sourceUrl).filter(body -> !body.isBlank());
+            if (read.isPresent()) {
+                return read;
+            }
+        } catch (CrawlException e) {
+            if (e.reason() == Reason.BLOCKED) {
+                redis.opsForValue().set("requirement:blocked:" + collector.key(), "1", PAUSE);
+            }
+            log.warn("원문을 읽지 못함 collector={} {}", collector.key(), e.getMessage());
+        } catch (RuntimeException e) {
+            // 읽다 난 예외의 메시지에는 본문 조각이 섞일 수 있어 종류만 남긴다.
+            log.warn(
+                    "원문을 읽지 못함 collector={} error={}",
+                    collector.key(),
+                    e.getClass().getName());
+        }
+        redis.opsForValue().increment(failures);
+        redis.expire(failures, PAUSE);
+        return Optional.empty();
+    }
+
+    private static boolean tooMany(String failures) {
+        return failures != null && Integer.parseInt(failures) >= MAX_FAILURES;
+    }
+}

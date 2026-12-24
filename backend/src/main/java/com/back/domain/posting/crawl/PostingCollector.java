@@ -1,6 +1,7 @@
 package com.back.domain.posting.crawl;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -39,6 +40,14 @@ public interface PostingCollector {
 
     /** 지금 올라와 있는 공고들. 목록을 끝까지 읽지 못하면 일부만 주지 말고 예외를 던진다. 목록에서 값을 다 얻었으면 작업은 요청 없이 값만 돌려주면 된다. */
     List<PostingTask> list(CrawlSession session);
+
+    /**
+     * 공고 원문의 본문. 요건을 정리할 때만 부르고, 돌려준 글은 저장하지 않는다. 읽는 법이 없으면 비어 있다. 읽지 못해 던지는 예외의
+     * 메시지에도 본문을 넣지 않는다.
+     */
+    default Optional<String> readBody(CrawlSession session, String url) {
+        return Optional.empty();
+    }
 
     /** 공고 하나를 읽는 작업. 하나가 실패해도 나머지는 계속한다. */
     @FunctionalInterface
