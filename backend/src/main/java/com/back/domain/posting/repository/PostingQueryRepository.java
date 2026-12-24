@@ -4,6 +4,7 @@ import static com.back.domain.application.entity.QApplication.application;
 import static com.back.domain.posting.entity.QCompany.company;
 import static com.back.domain.posting.entity.QJobPosting.jobPosting;
 import static com.back.domain.posting.entity.QJobPostingSkill.jobPostingSkill;
+import static com.back.domain.recommendation.entity.QRecommendationScore.recommendationScore;
 import static com.back.domain.reference.entity.QRegion.region;
 import static com.back.domain.reference.entity.QSkill.skill;
 
@@ -16,11 +17,15 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.JobPostingSkill;
 import com.back.domain.posting.entity.PostingStatus;
 import com.querydsl.core.BooleanBuilder;
+import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.DateExpression;
+import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -52,6 +57,41 @@ public class PostingQueryRepository {
                 .join(jobPosting.company, company)
                 .where(filters(userId, search, today))
                 .fetchOne();
+    }
+
+    public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to, Set<PostingView> views) {
+        DateExpression<LocalDate> removedOn =
+                Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);
+        BooleanExpression listed = notTakenDown().and(removedOn.isNull().or(removedOn.goe(jobPosting.deadline)));
+        return queryFactory
+                .select(Projections.constructor(
+                        PostingDeadline.class,
+                        jobPosting.id,
+                        company.name,
+                        jobPosting.title,
+                        jobPosting.deadline,
+                        application.id,
+                        application.status,
+                        recommendationScore.recommended.coalesce(false)))
+                .from(jobPosting)
+                .join(jobPosting.company, company)
+                .leftJoin(application)
+                .on(application.posting.eq(jobPosting), application.userId.eq(userId))
+                .leftJoin(recommendationScore)
+                .on(recommendationScore.posting.eq(jobPosting), recommendationScore.userId.eq(userId))
+                .where(
+                        visibleTo(userId),
+                        jobPosting.deadline.between(from, to),
+                        Expressions.anyOf(views.stream()
+                                .map(view -> switch (view) {
+                                    case SAVED -> application.isNotNull();
+                                    case RECOMMENDED ->
+                                        recommendationScore.recommended.isTrue().and(listed);
+                                    case ALL -> listed;
+                                })
+                                .toArray(BooleanExpression[]::new)))
+                .orderBy(jobPosting.id.asc())
+                .fetch();
     }
 
     /** 공고들에 붙은 기술. 공고 수와 상관없이 한 번에 읽는다. */
