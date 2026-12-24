@@ -26,10 +26,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-/** 문서와 새 버전 올리기, 버전 파일 받기. */
+/** 문서와 새 버전 올리기, 문서 이름 바꾸기, 버전 파일 받기. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -67,6 +68,17 @@ public class DocumentService {
                     new DocumentVersion(document, document.nextVersionNo(), storedFile, request.memo()));
             return VersionUploadResponse.from(version);
         });
+    }
+
+    @Transactional
+    public void rename(Long userId, Long documentId, String name) {
+        // 업로드는 문서의 모든 칸을 저장한다. 안 잠그면 그 사이 바꾼 이름을 옛 이름으로 덮어쓴다
+        if (storedFileRepository.lockUser(userId).isEmpty()) {
+            throw new BusinessException(ErrorCode.LOGIN_REQUIRED); // 로그인한 뒤 탈퇴한 사용자
+        }
+        if (documentRepository.rename(documentId, userId, name) == 0) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
     }
 
     public DownloadFile download(Long userId, Long versionId) {

@@ -15,13 +15,15 @@ import org.springframework.http.HttpStatusCode;
 @Getter
 @RequiredArgsConstructor
 public enum ErrorCode {
-    // 공통 (API 명세 0-4). 명세에 없는 상태(403, 405, 406, 413, 415)는 상태 이름을 코드로 쓴다.
+    // 공통 (API 명세 0-4). 명세에 없는 상태(403, 405, 406, 409, 413, 415)는 상태 이름을 코드로 쓴다.
+    // fromStatus() 는 상태 코드가 같은 첫 값을 고르므로, 도메인 코드는 모두 공통 코드 뒤에 둔다.
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "입력값을 확인해 주세요."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "FORBIDDEN", "권한이 없어요."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "NOT_FOUND", "찾는 대상이 없어요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "NOT_ACCEPTABLE", "지원하지 않는 응답 형식이에요."),
     PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "PAYLOAD_TOO_LARGE", "요청 크기가 너무 커요."),
+    CONFLICT(HttpStatus.CONFLICT, "CONFLICT", "지금 상태와 맞지 않는 요청이에요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "지원하지 않는 요청 형식이에요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "서버에 문제가 생겼어요. 잠시 뒤에 다시 시도해 주세요."),
 
@@ -36,6 +38,12 @@ public enum ErrorCode {
     SOCIAL_ACCOUNT(HttpStatus.UNAUTHORIZED, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이에요. 가입한 소셜 계정으로 로그인해 주세요."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", "로그인이 만료됐어요. 다시 로그인해 주세요."),
 
+    // AI (API 명세 0-4, 4-5)
+    AI_CONSENT_REQUIRED(HttpStatus.CONFLICT, "AI_CONSENT_REQUIRED", "외부 AI 처리에 먼저 동의해 주세요."),
+    DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요."),
+    DAILY_AI_CALL_LIMIT_EXCEEDED(
+            HttpStatus.TOO_MANY_REQUESTS, "DAILY_AI_CALL_LIMIT_EXCEEDED", "오늘 AI를 부를 수 있는 횟수를 다 썼어요."),
+
     // 가입 (API 명세 1-1, 1-2). 인증 코드 코드는 휴대폰 인증(0-A, 0-B)도 같이 쓴다.
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입한 이메일이에요."),
     PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "PASSWORD_MISMATCH", "비밀번호와 비밀번호 확인이 달라요."),
@@ -43,6 +51,11 @@ public enum ErrorCode {
     INVALID_VERIFICATION_CODE(HttpStatus.BAD_REQUEST, "INVALID_VERIFICATION_CODE", "인증 코드가 맞지 않아요."),
     VERIFICATION_CODE_EXPIRED(HttpStatus.BAD_REQUEST, "VERIFICATION_CODE_EXPIRED", "인증 코드를 쓸 수 없어요. 새 코드를 받아 주세요."),
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS", "잠시 뒤에 다시 시도해 주세요."),
+
+    // 커리어 프로필 (API 명세 0-E, 0-F, 3-16)
+    PHONE_NOT_VERIFIED(HttpStatus.CONFLICT, "PHONE_NOT_VERIFIED", "휴대폰 인증을 먼저 해 주세요."),
+    UNKNOWN_SKILL(HttpStatus.BAD_REQUEST, "UNKNOWN_SKILL", "목록에 없는 스킬이 있어요."),
+    UNKNOWN_REGION(HttpStatus.BAD_REQUEST, "UNKNOWN_REGION", "목록에 없는 지역이 있어요."),
 
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
@@ -52,8 +65,22 @@ public enum ErrorCode {
     FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "파일 하나는 30MB까지 올릴 수 있어요."),
     STORAGE_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "STORAGE_LIMIT_EXCEEDED", "저장 공간 200MB를 넘어서 파일을 올릴 수 없어요."),
 
+    // 문서와 버전 삭제 (API 명세 3-7, 3-8)
+    VERSION_ATTACHED(
+            HttpStatus.CONFLICT, "VERSION_ATTACHED", "지원에 붙인 버전은 지울 수 없어요. 지원에서 다른 버전으로 바꾸거나 지원을 삭제하면 지울 수 있어요."),
+    VERSION_IS_BASE(HttpStatus.CONFLICT, "VERSION_IS_BASE", "베이스 버전은 지울 수 없어요. 다른 버전을 베이스로 정하면 지울 수 있어요."),
+    DOCUMENT_ATTACHED(
+            HttpStatus.CONFLICT,
+            "DOCUMENT_ATTACHED",
+            "지원에 붙인 버전이 있어서 문서를 지울 수 없어요. 지원에서 다른 문서로 바꾸거나 지원을 삭제하면 지울 수 있어요."),
+
     // 지원 (API 명세 5-1)
     ALREADY_SAVED(HttpStatus.CONFLICT, "ALREADY_SAVED", "이미 담은 공고예요."),
+
+    // 지원의 문서 (API 명세 5-9, 5-10)
+    DOCUMENTS_LOCKED(HttpStatus.CONFLICT, "DOCUMENTS_LOCKED", "지원한 공고라 고칠 수 없어요."),
+    DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요."),
+
     // 공고 (API 명세 2-1)
     CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요.");
 
@@ -66,6 +93,8 @@ public enum ErrorCode {
             METHOD_NOT_ALLOWED,
             NOT_ACCEPTABLE,
             PAYLOAD_TOO_LARGE,
+            CONFLICT,
+            TOO_MANY_REQUESTS,
             UNSUPPORTED_MEDIA_TYPE,
             INTERNAL_ERROR);
 

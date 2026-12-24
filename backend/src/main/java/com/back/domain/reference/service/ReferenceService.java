@@ -1,6 +1,7 @@
 package com.back.domain.reference.service;
 
 import com.back.domain.reference.dto.ReferenceResponse;
+import com.back.domain.reference.dto.SkillResponse;
 import com.back.domain.reference.repository.RegionRepository;
 import com.back.domain.reference.repository.SkillRepository;
 import com.back.domain.reference.repository.TalentTagRepository;
@@ -24,10 +25,10 @@ public class ReferenceService {
     private final TalentTagRepository talentTagRepository;
 
     /** 이름에 검색어가 들어간 스킬을 이름 순으로 준다. 대소문자는 가리지 않는다. 검색어가 없거나 빈칸뿐이면 전부 준다. */
-    public List<ReferenceResponse> findSkills(String query) {
+    public List<SkillResponse> findSkills(String query) {
         String keyword = query == null ? "" : query.strip();
         return skillRepository.findByNameContainingOrderByName(keyword).stream()
-                .map(ReferenceResponse::from)
+                .map(SkillResponse::from)
                 .toList();
     }
 

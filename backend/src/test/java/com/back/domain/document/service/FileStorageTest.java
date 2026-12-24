@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -42,12 +43,21 @@ class FileStorageTest {
     void delete() {
         String key = storage.save(new ByteArrayInputStream(new byte[] {1}));
 
-        storage.delete(key);
-        storage.delete(key);
+        assertThat(storage.delete(key)).isTrue();
+        assertThat(storage.delete(key)).isTrue();
 
         assertThatThrownBy(() -> storage.load(key))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(key);
+    }
+
+    @Test
+    @DisplayName("지우지 못하면 예외 대신 false 를 준다")
+    void deleteFailure() throws IOException {
+        // 비어 있지 않은 폴더는 지울 수 없어서 디스크 오류와 같은 IOException 이 난다
+        Files.createDirectories(folder.resolve("files/broken/child"));
+
+        assertThat(storage.delete("broken")).isFalse();
     }
 
     @Test

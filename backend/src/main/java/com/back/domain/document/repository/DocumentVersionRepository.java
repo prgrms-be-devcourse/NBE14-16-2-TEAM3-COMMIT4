@@ -3,10 +3,14 @@ package com.back.domain.document.repository;
 import com.back.domain.document.entity.DocumentVersion;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface DocumentVersionRepository extends JpaRepository<DocumentVersion, Long> {
+
+    @EntityGraph(attributePaths = "document")
+    Optional<DocumentVersion> findByIdAndDocumentUserId(Long id, Long userId);
 
     /** 내 버전의 파일 정보. 뽑은 글자(extracted_text)는 클 수 있어서 필요한 칸만 읽는다. */
     @Query("""
@@ -25,6 +29,14 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
             order by v.versionNo desc
             """)
     List<VersionInfo> findVersions(Long documentId, Long userId);
+
+    /** 문서의 모든 버전과 파일 id. 내 문서인지는 부르는 쪽이 먼저 확인한다. */
+    @Query("""
+            select new com.back.domain.document.repository.VersionFile(v.id, v.storedFile.id)
+            from DocumentVersion v
+            where v.document.id = :documentId
+            """)
+    List<VersionFile> findVersionFiles(Long documentId);
 
     /** 내 문서마다 남아 있는 버전 수. */
     @Query("""
