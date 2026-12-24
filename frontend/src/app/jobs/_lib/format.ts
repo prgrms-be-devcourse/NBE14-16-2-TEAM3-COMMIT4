@@ -1,5 +1,5 @@
 // 공고 화면에서 값을 사람이 읽는 말로 바꾼다. 서버에 이름 API 가 없는 값은 여기에 둔다.
-import type { JobCategory } from "./types";
+import type { CompanySize, JobCategory, PostingStatus, PostingSummary, SourceType } from "./types";
 
 export const JOB_CATEGORY_NAMES: Record<JobCategory, string> = {
   BACKEND: "백엔드",
@@ -36,3 +36,52 @@ export const CAREER_RANGE_NAMES = {
   Y4_6: "4~6년",
   Y7_PLUS: "7년 이상",
 };
+
+const COMPANY_SIZE_NAMES: Record<CompanySize, string> = {
+  STARTUP: "스타트업",
+  SMALL: "중소기업",
+  MID: "중견기업",
+  LARGE: "대기업",
+  FOREIGN: "외국계",
+};
+
+const SOURCE_NAMES: Record<SourceType, string> = {
+  CRAWLED: "수집",
+  USER: "사용자",
+  COMPANY: "기업",
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+export type Dday = { label: string; state: "urgent" | "closed" | null };
+
+/** 마감까지 남은 날. 날짜는 한국 시간으로 센다. */
+export function dday(deadline: string | null, status: PostingStatus | null, now: Date): Dday {
+  const today = new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  const days = deadline === null ? null : (Date.parse(deadline) - Date.parse(today)) / DAY_MS;
+
+  if (status === "CLOSED" || (days !== null && days < 0)) {
+    return { label: "마감", state: "closed" };
+  }
+  if (days === null) {
+    return { label: "상시", state: null };
+  }
+  return { label: days === 0 ? "D-DAY" : `D-${days}`, state: days <= 3 ? "urgent" : null };
+}
+
+/** 카드의 설명줄. 비어 있는 칸은 뺀다. */
+export function metaLine(
+  posting: Pick<PostingSummary, "jobCategory" | "experience" | "company" | "region" | "sourceType">,
+): string {
+  const { jobCategory, experience, company, region, sourceType } = posting;
+  return [
+    jobCategory && JOB_CATEGORY_NAMES[jobCategory],
+    experience?.trim(),
+    company.companySize && COMPANY_SIZE_NAMES[company.companySize],
+    region?.name,
+    sourceType && SOURCE_NAMES[sourceType],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
