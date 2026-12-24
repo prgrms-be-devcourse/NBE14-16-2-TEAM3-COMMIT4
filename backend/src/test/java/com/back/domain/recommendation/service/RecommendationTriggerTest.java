@@ -1,0 +1,264 @@
+package com.back.domain.recommendation.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+
+import com.back.domain.posting.crawl.CollectedPosting;
+import com.back.domain.posting.crawl.PostingBodyReader;
+import com.back.domain.posting.crawl.PostingSaver;
+import com.back.domain.recommendation.event.RecommendationStale;
+import com.back.domain.recommendation.repository.RecommendationWriter;
+import com.back.support.IntegrationTest;
+import com.back.support.RecommendationFixture;
+import com.back.support.RequirementOrganizers;
+import com.back.support.ScriptedAiClient;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@IntegrationTest
+@Import(RequirementOrganizers.class)
+class RecommendationTriggerTest {
+
+    @Autowired
+    private RecommendationService service;
+
+    @Autowired
+    private RecommendationNightlyJob nightlyJob;
+
+    @Autowired
+    private ApplicationEventPublisher events;
+
+    @Autowired
+    private TransactionTemplate transaction;
+
+    @Autowired
+    private RequirementOrganizers organizers;
+
+    @Autowired
+    private PostingSaver saver;
+
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @MockitoSpyBean
+    private RecommendationWriter writer;
+
+    private RecommendationFixture fixture;
+    private long userId;
+    private long postingId;
+
+    @BeforeEach
+    void setUp() {
+        fixture = new RecommendationFixture(jdbc);
+        userId = fixture.user();
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        postingId = fixture.posting();
+        fixture.requirement(postingId, "REQUIRED", "Java");
+        fixture.requirement(postingId, "REQUIRED", "Java");
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("delete from ai_call_logs where posting_id = ?", postingId);
+        fixture.cleanUp();
+    }
+
+    private void publish(RecommendationStale stale) {
+        transaction.executeWithoutResult(status -> events.publishEvent(stale));
+    }
+
+    private void awaitScore(long user, long posting, String expected) {
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(fixture.scores(user, posting)).containsExactly(expected));
+    }
+
+    private void markNotified() {
+        service.calculate(userId, postingId);
+        jdbc.update("update recommendation_scores set notified_at = '2026-12-24 09:00:00' where user_id = ?", userId);
+    }
+
+    @Test
+    @DisplayName("회원이 바뀌었다는 알림이 커밋되면 그 회원의 점수를 계산한다")
+    void userStale() {
+        publish(new RecommendationStale.User(userId));
+
+        awaitScore(userId, postingId, "60.00|1|-");
+    }
+
+    @Test
+    @DisplayName("공고가 바뀌었다는 알림이 커밋되면 대상 회원의 점수를 계산한다")
+    void postingStale() {
+        publish(new RecommendationStale.Posting(postingId));
+
+        awaitScore(userId, postingId, "60.00|1|-");
+    }
+
+    @Test
+    @DisplayName("요건을 다시 정리해도 알림을 보낸 시각은 남고, 새 요건으로 다시 계산한다")
+    void reorganizeKeepsNotifiedAt() {
+        markNotified();
+        jdbc.update("update job_postings set requirement_status = 'PENDING' where id = ?", postingId);
+        PostingBodyReader bodyReader = mock(PostingBodyReader.class);
+        org.mockito.Mockito.when(bodyReader.read(anyLong(), any(), any()))
+                .thenReturn(Optional.of("자바와 AWS 를 다루는 분을 찾습니다."));
+        ScriptedAiClient aiClient = new ScriptedAiClient().reply("""
+                {"requirements": [
+                  {"kind": "REQUIRED", "content": "백엔드 언어 경험", "skills": [{"name": "Java"}]},
+                  {"kind": "REQUIRED", "content": "클라우드 운영", "skills": [{"name": "AWS"}]}
+                ]}
+                """);
+
+        organizers.organizer(aiClient, false, bodyReader).organize(postingId);
+
+        awaitScore(userId, postingId, "30.00|0|2026-12-24 09:00:00.000000");
+    }
+
+    @Test
+    @DisplayName("같은 주소의 요건을 복사해 온 가져온 공고도 주인의 점수를 계산한다")
+    void copiedRequirementsAreCalculated() {
+        long source = fixture.posting(fixture.user());
+        fixture.requirement(source, "REQUIRED", "Java");
+        fixture.requirement(source, "REQUIRED", "Java");
+        long mine = fixture.posting(userId);
+        jdbc.update("update job_postings set content_hash = repeat('a', 64) where id in (?, ?)", source, mine);
+        jdbc.update(
+                "update job_postings set requirement_status = 'PENDING',"
+                        + " source_url = (select url from (select source_url as url from job_postings where id = ?) s)"
+                        + " where id = ?",
+                source,
+                mine);
+
+        organizers
+                .organizer(new ScriptedAiClient(), false, mock(PostingBodyReader.class))
+                .organize(mine);
+
+        awaitScore(userId, mine, "60.00|1|-");
+    }
+
+    @Test
+    @DisplayName("수집에서 내용이 바뀐 공고는 요건을 다시 정리할 때까지 추천에서 뺀다")
+    void recollectClearsScore() {
+        CollectedPosting first = collected("회계 담당자", null);
+        long collectedId = collect(first);
+        service.calculate(userId, collectedId);
+        jdbc.update(
+                "update recommendation_scores set notified_at = '2026-12-24 09:00:00' where posting_id = ?",
+                collectedId);
+
+        collect(collected("재무 담당자", null, first.sourceUrl()));
+
+        assertThat(fixture.scores(userId, collectedId)).containsExactly("-|0|2026-12-24 09:00:00.000000");
+    }
+
+    @Test
+    @DisplayName("직무만 바뀌거나 마감 공고가 다시 열리면 다시 계산한다")
+    void recategorizeAndReopenRecalculate() {
+        CollectedPosting first = collected("회계 담당자", null);
+        long collectedId = collect(first);
+
+        collect(collected("회계 담당자", com.back.domain.reference.entity.JobCategory.ACCOUNTING, first.sourceUrl()));
+        awaitScore(userId, collectedId, "60.00|1|-");
+
+        jdbc.update("delete from recommendation_scores where posting_id = ?", collectedId);
+        jdbc.update("update job_postings set status = 'CLOSED' where id = ?", collectedId);
+        collect(collected("회계 담당자", com.back.domain.reference.entity.JobCategory.ACCOUNTING, first.sourceUrl()));
+        awaitScore(userId, collectedId, "60.00|1|-");
+    }
+
+    private CollectedPosting collected(String title, com.back.domain.reference.entity.JobCategory category) {
+        return collected(title, category, "https://example.com/collected/" + UUID.randomUUID());
+    }
+
+    private CollectedPosting collected(
+            String title, com.back.domain.reference.entity.JobCategory category, String url) {
+        return new CollectedPosting("추천수집회사", title, null, null, LocalDate.now().plusDays(30), url, category);
+    }
+
+    /** 저장하고 요건 정리를 마친 것처럼 만든다. 처음 저장할 때만 요건을 넣는다. */
+    private long collect(CollectedPosting posting) {
+        saver.save(posting);
+        long id = jdbc.queryForObject(
+                "select id from job_postings where source_url = ?", Long.class, posting.sourceUrl());
+        if (jdbc.queryForObject("select count(*) from posting_requirements where posting_id = ?", Integer.class, id)
+                == 0) {
+            fixture.requirement(id, "REQUIRED", "Java");
+            fixture.requirement(id, "REQUIRED", "Java");
+            jdbc.update("update job_postings set requirement_status = 'DONE' where id = ?", id);
+            fixture.remember(id);
+        }
+        return id;
+    }
+
+    @Test
+    @DisplayName("마감한 공고에는 새 줄을 만들지 않는다")
+    void closedPostingGetsNoNewRow() {
+        jdbc.update("update job_postings set status = 'CLOSED' where id = ?", postingId);
+
+        service.calculateForPosting(postingId);
+
+        assertThat(fixture.scores(userId, postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("잠금을 얻지 못하면 한 번 다시 한다")
+    void retriesOnce() {
+        doThrow(new CannotAcquireLockException("deadlock"))
+                .doCallRealMethod()
+                .when(writer)
+                .upsertScores(eq(userId), any(), any());
+
+        service.calculate(userId, postingId);
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("60.00|1|-");
+    }
+
+    @Test
+    @DisplayName("한 회원의 계산이 실패해도 다른 회원은 계산한다")
+    void oneUserFailureDoesNotStopOthers() {
+        long other = fixture.user();
+        fixture.profile(other, 3, "Java");
+        fixture.base(other, "RESUME");
+        doThrow(new IllegalStateException("boom")).when(writer).upsertScores(eq(userId), any(), any());
+
+        service.calculateForPosting(postingId);
+
+        assertThat(fixture.scores(userId, postingId)).isEmpty();
+        assertThat(fixture.scores(other, postingId)).containsExactly("60.00|1|-");
+    }
+
+    @Test
+    @DisplayName("새벽 계산은 대상 회원 전체를 하루에 한 번만 돈다")
+    void nightly() {
+        redis.delete(redis.keys("recommendation:nightly:*"));
+
+        nightlyJob.run();
+        assertThat(fixture.scores(userId, postingId)).containsExactly("60.00|1|-");
+
+        jdbc.update("delete from recommendation_scores where user_id = ?", userId);
+        nightlyJob.run();
+        assertThat(fixture.scores(userId, postingId)).isEmpty();
+    }
+}

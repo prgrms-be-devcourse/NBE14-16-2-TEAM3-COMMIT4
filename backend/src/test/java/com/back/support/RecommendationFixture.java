@@ -84,6 +84,12 @@ public class RecommendationFixture {
         return id;
     }
 
+    /** 테스트가 따로 만든 공고를 지울 목록에 넣는다. */
+    public void remember(long postingId) {
+        postingIds.add(postingId);
+        companyIds.add(jdbc.queryForObject("select company_id from job_postings where id = ?", Long.class, postingId));
+    }
+
     /** 스킬이 없으면 아무 기준도 없는 요건이다. */
     public long requirement(long postingId, String kind, String... skills) {
         long id = insert(
@@ -123,7 +129,7 @@ public class RecommendationFixture {
 
     public void cleanUp() {
         postingIds.forEach(id -> jdbc.update("delete from job_postings where id = ?", id));
-        companyIds.forEach(id -> jdbc.update("delete from companies where id = ?", id));
+        companyIds.stream().distinct().forEach(id -> jdbc.update("delete from companies where id = ?", id));
         userIds.forEach(id -> {
             jdbc.update("delete from documents where user_id = ?", id);
             jdbc.update("delete from users where id = ?", id);

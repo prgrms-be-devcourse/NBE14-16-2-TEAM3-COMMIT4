@@ -244,8 +244,7 @@ class RecommendationServiceTest {
 
         service.calculate(userId, posting);
 
-        assertThat(fixture.matches(userId, posting))
-                .containsExactly(years + "|1|RESUME", education + "|1|RESUME");
+        assertThat(fixture.matches(userId, posting)).containsExactly(years + "|1|RESUME", education + "|1|RESUME");
     }
 
     @Test

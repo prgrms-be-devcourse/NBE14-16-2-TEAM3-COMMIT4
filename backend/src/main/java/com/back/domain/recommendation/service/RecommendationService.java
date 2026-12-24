@@ -32,12 +32,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 추천 점수를 계산해 저장한다. 회원 한 명의 공고 묶음이 트랜잭션 하나다. */
+@Slf4j
 @Service
 public class RecommendationService {
 
@@ -105,11 +109,32 @@ public class RecommendationService {
 
     /** 공고 하나의 대상 회원 전체. 여러 회원을 함께 잠그지 않게 회원마다 따로 쓴다. */
     public void calculateForPosting(long postingId) {
-        scoreRepository.findUserIdsToCalculate(postingId).forEach(userId -> run(userId, List.of(postingId)));
+        scoreRepository
+                .findUserIdsToCalculate(postingId)
+                .forEach(userId -> isolated(userId, () -> run(userId, List.of(postingId))));
+    }
+
+    /** 대상 회원 전체의 전체 공고. 설정값이 바뀌었거나 놓친 계산을 메운다. */
+    public void calculateAll() {
+        scoreRepository.findAllUserIdsToCalculate().forEach(userId -> isolated(userId, () -> calculateForUser(userId)));
+    }
+
+    // 한 회원의 실패로 남은 회원을 거르지 않는다. 메시지에는 값이 섞일 수 있어 종류만 남긴다
+    private void isolated(long userId, Runnable calculation) {
+        try {
+            calculation.run();
+        } catch (RuntimeException e) {
+            log.warn("추천 점수를 계산하지 못함 userId={} error={}", userId, e.getClass().getName());
+        }
     }
 
     private Map<Long, RecommendationStatus> run(long userId, List<Long> postingIds) {
-        return transaction.execute(tx -> write(userId, postingIds));
+        try {
+            return transaction.execute(tx -> write(userId, postingIds));
+        } catch (ConcurrencyFailureException | DataIntegrityViolationException e) {
+            // 요건을 다시 정리하는 일과 겹치면 교착이 나거나 읽은 요건이 사라진다. 다시 읽으면 된다
+            return transaction.execute(tx -> write(userId, postingIds));
+        }
     }
 
     private Map<Long, RecommendationStatus> write(long userId, List<Long> postingIds) {

@@ -82,6 +82,14 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     @Query(value = "delete from recommendation_scores where posting_id = :postingId", nativeQuery = true)
     void deleteRecommendations(Long postingId);
 
+    /** 추천 점수를 비우고 추천에서 뺀다. 줄은 남겨야 알림을 보낸 시각(notified_at)이 지켜진다. */
+    @Modifying(flushAutomatically = true)
+    @Query(
+            value = "update recommendation_scores set required_score = null, preferred_score = null,"
+                    + " talent_score = null, total_score = null, is_recommended = false where posting_id = :postingId",
+            nativeQuery = true)
+    void clearRecommendations(Long postingId);
+
     /** 주소가 그 앞부분으로 시작하고 원문이 내려갔다는 표시가 없는 수집 공고. */
     List<JobPosting> findByOwnerUserIdIsNullAndSourceRemovedAtIsNullAndSourceUrlStartingWith(String prefix);
 
