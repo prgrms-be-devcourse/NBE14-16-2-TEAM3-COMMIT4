@@ -11,6 +11,8 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface BaseDocumentRepository extends JpaRepository<BaseDocument, BaseDocumentId> {
 
+    List<BaseDocument> findByUserId(Long userId);
+
     /** 그 종류의 베이스 버전 id. */
     @Query("select b.documentVersion.id from BaseDocument b where b.userId = :userId and b.docType = :docType")
     Optional<Long> findVersionId(Long userId, DocType docType);

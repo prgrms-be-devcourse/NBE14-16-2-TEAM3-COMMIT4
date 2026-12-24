@@ -59,4 +59,13 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
             group by v.document.id
             """)
     List<DocumentCount> countByDocument(List<Long> documentIds, Long userId);
+
+    /** 베이스로 쓸 수 있는 종류(ETC 제외)의 내 문서 버전 전부. 최신 문서, 최신 버전 순이다. */
+    @Query("""
+            select new com.back.domain.document.repository.VersionChoice(d.docType, d.name, v.id, v.versionNo)
+            from DocumentVersion v join v.document d
+            where d.userId = :userId and d.docType <> com.back.domain.document.entity.DocType.ETC
+            order by d.id desc, v.versionNo desc
+            """)
+    List<VersionChoice> findChoices(Long userId);
 }

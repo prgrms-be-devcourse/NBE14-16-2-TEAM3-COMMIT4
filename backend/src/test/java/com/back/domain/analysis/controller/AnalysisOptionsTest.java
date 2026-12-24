@@ -69,6 +69,40 @@ class AnalysisOptionsTest {
                         Map.of("RESUME", List.of(), "PORTFOLIO", List.of(), "COVER_LETTER", List.of()));
     }
 
+    @Test
+    @DisplayName("담지 않은 공고면 베이스 문서가 처음 값이고, 고를 목록은 ETC 를 뺀 내 문서의 모든 버전이다")
+    void baseDocuments() throws Exception {
+        Long resumeId = fixture.addDocument(userId, "RESUME", "백엔드 이력서");
+        Long baseId = fixture.addVersion(resumeId, 1, null, "글");
+        // 글자를 못 읽은 파일도 지금은 그대로 고를 수 있다.
+        Long latestId = fixture.addVersion(resumeId, 2, null, null);
+        fixture.setBase(userId, "RESUME", baseId);
+        Long newerResumeId = fixture.addDocument(userId, "RESUME", "신입 이력서");
+        Long newerId = fixture.addVersion(newerResumeId, 1, null, "글");
+        fixture.addVersion(fixture.addDocument(userId, "ETC", "자격증"), 1, null, "글");
+        fixture.addVersion(fixture.addDocument(fixture.createUser(), "RESUME", "남의 이력서"), 1, null, "글");
+
+        String response = body(options().andExpect(status().isOk()));
+
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.defaults"))
+                .containsEntry("RESUME", option("DOCUMENT_VERSION", baseId, "백엔드 이력서 v1 (베이스)"))
+                .containsEntry("PORTFOLIO", null)
+                .containsEntry("COVER_LETTER", null);
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.choices"))
+                .containsEntry(
+                        "RESUME",
+                        List.of(
+                                option("DOCUMENT_VERSION", newerId, "신입 이력서 v1"),
+                                option("DOCUMENT_VERSION", latestId, "백엔드 이력서 v2"),
+                                option("DOCUMENT_VERSION", baseId, "백엔드 이력서 v1 (베이스)")))
+                .containsEntry("PORTFOLIO", List.of())
+                .containsEntry("COVER_LETTER", List.of());
+    }
+
+    private static Map<String, Object> option(String source, Long versionId, String label) {
+        return Map.of("source", source, "versionId", versionId.intValue(), "label", label);
+    }
+
     private ResultActions options() throws Exception {
         return perform(get("/api/v1/analyses/options").param("postingId", postingId.toString()));
     }
