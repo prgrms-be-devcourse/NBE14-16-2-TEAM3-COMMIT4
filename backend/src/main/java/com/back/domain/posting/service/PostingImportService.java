@@ -25,13 +25,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.LongStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
 /**
- * 주소로 공고 가져오기. 찾는 순서는 수집 공고, 내 공고(담았다가 뺀 것 포함)이고 둘 다 없을 때만 새로 만든다.
+ * 주소로 공고 가져오기. 찾는 순서는 이미 담은 공고, 수집 공고, 내 공고(담았다가 뺀 것 포함)이고 둘 다 없을 때만 새로 만든다.
  *
  * <p>사이트를 읽는 동안 DB 연결을 붙잡지 않으려고 트랜잭션 밖에서 읽는다.
  */
@@ -196,17 +197,21 @@ public class PostingImportService {
                 posting.getId());
     }
 
+    // 이미 내 지원이 있는 공고가 먼저다. 내가 담은 뒤에 같은 주소를 수집해도 지원이 늘지 않는다.
     private Optional<JobPosting> find(long userId, List<String> candidates) {
         // 주인 없는 공고는 0 으로 찾는다. DB 는 대소문자를 구분하지 않아 글자 그대로 같은 것을 다시 고른다.
-        for (long owner : new long[] {0, userId}) {
-            Optional<JobPosting> found = postingRepository.findByOwnerKeyAndSourceUrls(owner, candidates).stream()
-                    .filter(posting -> candidates.contains(posting.getSourceUrl()))
-                    .min(Comparator.comparingInt(posting -> candidates.indexOf(posting.getSourceUrl())));
-            if (found.isPresent()) {
-                return found;
-            }
-        }
-        return Optional.empty();
+        List<JobPosting> found = LongStream.of(0, userId)
+                .boxed()
+                .flatMap(owner -> postingRepository.findByOwnerKeyAndSourceUrls(owner, candidates).stream()
+                        .filter(posting -> candidates.contains(posting.getSourceUrl()))
+                        .sorted(Comparator.comparingInt(posting -> candidates.indexOf(posting.getSourceUrl()))))
+                .toList();
+        return found.stream()
+                .filter(posting -> applicationRepository
+                        .findByUserIdAndPostingId(userId, posting.getId())
+                        .isPresent())
+                .findFirst()
+                .or(() -> found.stream().findFirst());
     }
 
     /** 본문만 넣는다. 제목, 회사, 마감일은 사용자가 고칠 수 있다. 본문이 없으면 null. */

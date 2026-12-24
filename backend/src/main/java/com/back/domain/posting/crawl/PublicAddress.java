@@ -10,8 +10,7 @@ import java.util.List;
 /**
  * 사용자가 넣은 주소를 서버가 불러도 되는지 본다.
  *
- * <p>접속할 때 DNS 를 다시 묻는 것은 https 만 받는 것으로 막는다. 그 사이에 안쪽 IP 로 바뀌어도 인증서 이름이 맞지 않아 HTTP 요청은
- * 나가지 않는다.
+ * <p>이 검사 뒤에 DNS 답이 바뀔 수 있어, 접속할 때는 {@link PinnedPageFetcher} 가 IP 를 다시 검사하고 그 IP 로 접속한다.
  */
 public class PublicAddress {
 
@@ -48,7 +47,7 @@ public class PublicAddress {
         }
     }
 
-    private static boolean isPublic(InetAddress address) {
+    static boolean isPublic(InetAddress address) {
         if (address.isAnyLocalAddress()
                 || address.isLoopbackAddress()
                 || address.isLinkLocalAddress()

@@ -193,6 +193,7 @@ app:
       - thedotscorp.com
       - thewc.co.kr
       - toss.im
+      - wanted.co.kr
   cors:
     # 쉼표로 나눠 여러 개를 넣을 수 있다. 예: http://localhost:3000,https://example.com
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}

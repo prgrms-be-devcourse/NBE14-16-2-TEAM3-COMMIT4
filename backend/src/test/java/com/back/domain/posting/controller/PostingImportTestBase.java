@@ -7,8 +7,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.back.domain.posting.crawl.HostResolver;
-import com.back.domain.posting.crawl.PageFetcher;
 import com.back.domain.posting.crawl.PageFetcher.FetchedPage;
+import com.back.domain.posting.crawl.PinnedPageFetcher;
 import com.back.domain.posting.crawl.RequestThrottle;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
@@ -54,7 +54,7 @@ abstract class PostingImportTestBase {
     ObjectMapper objectMapper;
 
     @MockitoBean
-    PageFetcher fetcher;
+    PinnedPageFetcher fetcher;
 
     @MockitoBean
     HostResolver resolver;

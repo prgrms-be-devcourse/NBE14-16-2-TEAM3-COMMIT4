@@ -1,28 +1,28 @@
 package com.back.domain.posting.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.posting.crawl.PageFetcher.FetchedPage;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
-import java.util.List;
+import java.net.URI;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class PostingImportTest extends PostingImportTestBase {
-
-    @Autowired
-    private JobPostingRepository postingRepository;
 
     @Test
     @DisplayName("공고를 내 것으로 만들고 '준비 중' 지원과 이력을 만든다. 본문과 해시는 서버가 읽은 값이다")
@@ -138,6 +138,35 @@ class PostingImportTest extends PostingImportTestBase {
     }
 
     @Test
+    @DisplayName("수집 주소에 :443 이 적혀 있어도 찾는다")
+    void collectedWithPort() throws Exception {
+        Long collected = collected("https://" + host + ":443/jobs/1");
+        Long slashed = collected("https://" + host + ":443/jobs/2/");
+
+        add(userId, url("/jobs/1")).andExpect(jsonPath("$.data.postingId").value(collected));
+        add(userId, url("/jobs/2#apply")).andExpect(jsonPath("$.data.postingId").value(slashed));
+
+        assertThat(postings(userId)).isZero();
+    }
+
+    @Test
+    @DisplayName("내가 담은 주소를 나중에 수집해도 내 지원을 돌려주고 지원이 늘지 않는다")
+    void collectedLater() throws Exception {
+        page(url("/jobs/1"), "백엔드 개발자", "주요업무");
+        add(userId, url("/jobs/1")).andExpect(status().isCreated());
+        Long mine = (Long) posting(userId).get("id");
+        collected(url("/jobs/1"));
+
+        preview(userId, url("/jobs/1"))
+                .andExpect(jsonPath("$.data.existingPostingId").value(mine));
+        add(userId, url("/jobs/1"))
+                .andExpect(jsonPath("$.data.postingId").value(mine))
+                .andExpect(jsonPath("$.data.created").value(false));
+
+        assertThat(applications(userId)).isOne();
+    }
+
+    @Test
     @DisplayName("'#' 뒤의 위치 표시만 다른 주소는 같은 공고다. '#/' 경로는 다른 공고다")
     void anchors() throws Exception {
         page(url("/jobs/1"), "백엔드 개발자", "주요업무");
@@ -175,29 +204,40 @@ class PostingImportTest extends PostingImportTestBase {
     }
 
     @Test
-    @DisplayName("동시에 두 번 넣어도 공고와 지원이 하나다")
+    @DisplayName("앞 요청이 읽는 동안 다시 넣으면 IMPORT_IN_PROGRESS 이고, 앞 요청만 담는다")
     void concurrently() throws Exception {
         page(url("/jobs/1"), "백엔드 개발자", "주요업무");
-        CountDownLatch start = new CountDownLatch(1);
-        List<CompletableFuture<Integer>> requests = IntStream.range(0, 2)
-                .mapToObj(i -> CompletableFuture.supplyAsync(() -> {
-                    try {
-                        start.await();
-                        return add(userId, url("/jobs/1"))
-                                .andReturn()
-                                .getResponse()
-                                .getStatus();
-                    } catch (Exception e) {
-                        throw new IllegalStateException(e);
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        doAnswer(call -> {
+                    URI uri = call.getArgument(0);
+                    if (uri.toString().equals(url("/jobs/1")) && first.getAndSet(false)) {
+                        reading.countDown();
+                        release.await(10, TimeUnit.SECONDS);
                     }
-                }))
-                .toList();
+                    return pages.getOrDefault(uri.toString(), new FetchedPage(404, "text/plain", null, new byte[0]));
+                })
+                .when(fetcher)
+                .fetch(any(), anyString());
+        CompletableFuture<Integer> running = CompletableFuture.supplyAsync(() -> {
+            try {
+                return add(userId, url("/jobs/1")).andReturn().getResponse().getStatus();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
 
-        start.countDown();
-
-        for (CompletableFuture<Integer> request : requests) {
-            assertThat(request.get(10, TimeUnit.SECONDS)).isIn(201, 409);
+        try {
+            add(userId, url("/jobs/1"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("IMPORT_IN_PROGRESS"));
+        } finally {
+            release.countDown();
         }
+
+        assertThat(running.get(10, TimeUnit.SECONDS)).isEqualTo(201);
         assertThat(postings(userId)).isOne();
         assertThat(applications(userId)).isOne();
     }
@@ -319,25 +359,6 @@ class PostingImportTest extends PostingImportTestBase {
         add(other, url("/jobs/1"), "지어낸회사", "나").andExpect(status().isCreated());
 
         assertThat(posting(userId).get("content_hash")).isEqualTo(posting(other).get("content_hash"));
-    }
-
-    @Test
-    @DisplayName("요건 정리 대상에서 가져온 공고가 수집 공고보다 앞에 온다")
-    void importedFirst() throws Exception {
-        Long collected = collected(url("/jobs/c"));
-        page(url("/jobs/1"), "백엔드 개발자", "주요업무");
-        add(userId, url("/jobs/1")).andExpect(status().isCreated());
-        Long mine = (Long) posting(userId).get("id");
-
-        List<Long> targets = targets();
-
-        assertThat(targets.indexOf(mine)).isLessThan(targets.indexOf(collected));
-    }
-
-    private List<Long> targets() {
-        return postingRepository.findRequirementTargets().stream()
-                .map(JobPostingRepository.RequirementTarget::getId)
-                .toList();
     }
 
     @Autowired

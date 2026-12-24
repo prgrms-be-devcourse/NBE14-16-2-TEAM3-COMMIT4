@@ -34,7 +34,7 @@ public class PostingPageReader {
 
     @Autowired
     public PostingPageReader(
-            PageFetcher fetcher,
+            PinnedPageFetcher fetcher,
             RequestThrottle throttle,
             HostResolver resolver,
             CrawlProperties properties,

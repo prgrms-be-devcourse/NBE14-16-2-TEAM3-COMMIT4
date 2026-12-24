@@ -35,11 +35,11 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
             nativeQuery = true)
     List<JobPosting> findByOwnerKeyAndSourceUrls(long owner, Collection<String> urls);
 
-    /** 요건을 정리할 공고. 열려 있고 내려가지 않은 것 가운데 대기 중이거나 실패한 것. 사용자가 가져온 것이 먼저다. 몇 번까지 다시 해 볼지는 정리기가 본다. */
+    /** 요건을 정리할 공고. 열려 있고 내려가지 않은 것 가운데 대기 중이거나 실패한 것. 몇 번까지 다시 해 볼지는 정리기가 본다. */
     @Query("select p.id as id, p.ownerUserId as ownerUserId, p.sourceUrl as sourceUrl from JobPosting p"
             + " where p.status = com.back.domain.posting.entity.PostingStatus.OPEN and p.sourceUrl not like 'removed:%'"
             + " and p.requirementStatus <> com.back.domain.posting.entity.RequirementStatus.DONE"
-            + " order by case when p.ownerUserId is null then 1 else 0 end, p.id")
+            + " order by p.id")
     List<RequirementTarget> findRequirementTargets();
 
     interface RequirementTarget {

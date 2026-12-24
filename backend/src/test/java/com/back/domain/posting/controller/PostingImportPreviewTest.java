@@ -92,7 +92,10 @@ class PostingImportPreviewTest extends PostingImportTestBase {
         redirect(url("/s/1"), "https://careers.daangn.com/jobs/1");
 
         for (String entered : new String[] {
-            "https://daangn.com/1", "https://www.daangn.com/jobs/1", "https://acme.career.greetinghr.com/o/1"
+            "https://daangn.com/1",
+            "https://www.daangn.com/jobs/1",
+            "https://acme.career.greetinghr.com/o/1",
+            "https://www.wanted.co.kr/wd/1"
         }) {
             preview(userId, entered)
                     .andExpect(status().is(422))

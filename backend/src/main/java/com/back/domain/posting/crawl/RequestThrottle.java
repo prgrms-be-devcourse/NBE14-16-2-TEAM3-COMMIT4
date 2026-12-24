@@ -2,6 +2,7 @@ package com.back.domain.posting.crawl;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -28,10 +29,21 @@ public class RequestThrottle {
         T send() throws IOException, InterruptedException;
     }
 
-    /** 호스트 하나의 상태. lock 을 잡은 동안만 읽고 쓴다. */
+    // 쉬는 호스트를 지우기 전에 적어도 남겨 두는 시간. 다음 요청의 간격이 앞 요청보다 길 수 있다.
+    private static final Duration RETENTION = Duration.ofMinutes(1);
+
+    /** 호스트 하나의 상태. users 는 지도의 compute 안에서, 나머지는 lock 을 잡은 동안 쓴다. */
     private static final class Host {
         private final ReentrantLock lock = new ReentrantLock();
         private Long lastStart;
+        private Duration interval = Duration.ZERO;
+        // 요청 중이거나 기다리는 수. 0 일 때만 지운다.
+        private int users;
+
+        private boolean idle(long now) {
+            Duration kept = interval.compareTo(RETENTION) > 0 ? interval : RETENTION;
+            return users == 0 && (lastStart == null || now - lastStart > kept.toNanos());
+        }
     }
 
     private final LongSupplier nanoTime;
@@ -49,7 +61,24 @@ public class RequestThrottle {
     }
 
     public <T> T execute(String name, Duration interval, Request<T> request) throws IOException, InterruptedException {
-        Host host = hosts.computeIfAbsent(name, key -> new Host());
+        forgetIdleHosts();
+        String key = name.toLowerCase(Locale.ROOT);
+        Host host = hosts.compute(key, (k, found) -> {
+            Host used = found == null ? new Host() : found;
+            used.users++;
+            return used;
+        });
+        try {
+            return send(host, interval, request);
+        } finally {
+            hosts.computeIfPresent(key, (k, used) -> {
+                used.users--;
+                return used;
+            });
+        }
+    }
+
+    private <T> T send(Host host, Duration interval, Request<T> request) throws IOException, InterruptedException {
         host.lock.lockInterruptibly();
         try {
             if (host.lastStart != null) {
@@ -59,9 +88,21 @@ public class RequestThrottle {
                 }
             }
             host.lastStart = nanoTime.getAsLong();
+            host.interval = interval;
             return request.send();
         } finally {
             host.lock.unlock();
         }
+    }
+
+    private void forgetIdleHosts() {
+        long now = nanoTime.getAsLong();
+        for (String key : hosts.keySet()) {
+            hosts.computeIfPresent(key, (k, host) -> host.idle(now) ? null : host);
+        }
+    }
+
+    int size() {
+        return hosts.size();
     }
 }

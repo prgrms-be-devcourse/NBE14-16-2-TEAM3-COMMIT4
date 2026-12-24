@@ -36,7 +36,7 @@ record ImportAddress(URI fetch, String stored, List<String> candidates) {
         return List.copyOf(all);
     }
 
-    // 수집기와 같은 정리에 기본 포트 빼기를 더한다. 저장된 수집 주소에는 :443 이 없다.
+    // 수집기와 같은 정리에 기본 포트 빼기를 더한다. 저장할 주소에서는 뺀다.
     private static Optional<String> normalize(String url) {
         return PostingSaver.normalize(url)
                 .map(normalized -> normalized.replaceFirst("^(https://[^/?#]*?):443(?=$|[/?#])", "$1"));
@@ -57,10 +57,15 @@ record ImportAddress(URI fetch, String stored, List<String> candidates) {
         for (String form : hasAnchor(url) ? List.of(url, withoutFragment(url)) : List.of(url)) {
             String bare = withoutSlash(form);
             int end = pathEnd(bare);
-            candidates.add(bare);
-            candidates.add(bare.substring(0, end) + "/" + bare.substring(end));
+            String slashed = bare.substring(0, end) + "/" + bare.substring(end);
+            // 수집 주소에는 기본 포트가 적혀 있을 수 있다.
+            candidates.addAll(List.of(bare, slashed, withPort(bare), withPort(slashed)));
         }
         return List.copyOf(candidates);
+    }
+
+    private static String withPort(String url) {
+        return url.replaceFirst("^(https://[^/?#]*)", "$1:443");
     }
 
     private static String withoutSlash(String url) {
