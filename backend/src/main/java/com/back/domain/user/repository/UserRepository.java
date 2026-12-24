@@ -2,10 +2,13 @@ package com.back.domain.user.repository;
 
 import com.back.domain.user.entity.User;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
@@ -26,4 +29,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
             value = "select provider from social_accounts where user_id = :userId order by id limit 1",
             nativeQuery = true)
     Optional<String> findSocialProvider(long userId);
+
+    /**
+     * 인증된 번호를 저장한다. 번호 칸만 고쳐서, 그사이 바뀐 비밀번호나 닉네임을 옛 값으로 되돌리지 않는다.
+     *
+     * @return 고친 회원 수. 그런 회원이 없으면 0
+     */
+    @Modifying(clearAutomatically = true)
+    @Transactional
+    @Query("update User u set u.phoneNumber = :phoneNumber, u.phoneVerifiedAt = :verifiedAt where u.id = :userId")
+    int saveVerifiedPhone(long userId, String phoneNumber, LocalDateTime verifiedAt);
 }

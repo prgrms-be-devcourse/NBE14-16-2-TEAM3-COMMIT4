@@ -17,6 +17,8 @@ import com.back.domain.auth.repository.PasswordResetTokenRepository;
 import com.back.domain.auth.repository.RefreshTokenRepository;
 import com.back.domain.auth.service.AuthService;
 import com.back.domain.auth.service.AuthService.IssuedTokens;
+import com.back.domain.user.repository.PhoneCodeRepository;
+import com.back.domain.user.repository.PhoneCodeRepository.ConsumeResult;
 import com.back.domain.user.repository.UserRepository;
 import com.back.domain.user.repository.WithdrawalRepository;
 import com.back.domain.user.service.WithdrawalService;
@@ -70,6 +72,9 @@ class WithdrawalTest {
 
     @Autowired
     private PasswordResetTokenRepository passwordResetTokenRepository;
+
+    @Autowired
+    private PhoneCodeRepository phoneCodeRepository;
 
     @Autowired
     private WithdrawalRepository withdrawalRepository;
@@ -176,6 +181,18 @@ class WithdrawalTest {
     }
 
     @Test
+    @DisplayName("탈퇴하면 휴대폰 번호와 인증 코드도 남지 않는다")
+    void deletesPhoneCode() throws Exception {
+        long userId = insertUser("me");
+        phoneCodeRepository.save(userId, "01012345678", "193847", Duration.ofMinutes(3));
+
+        mockMvc.perform(withdraw(login(userId))).andExpect(status().isNoContent());
+
+        assertThat(phoneCodeRepository.consume(userId, "01012345678", "193847", 5))
+                .isEqualTo(ConsumeResult.EXPIRED);
+    }
+
+    @Test
     @DisplayName("같은 이메일로 다시 가입하면 새 계정이 된다")
     void signupAgain() throws Exception {
         String email = email("me");
@@ -222,7 +239,12 @@ class WithdrawalTest {
         RefreshTokenRepository broken = mock();
         doThrow(new QueryTimeoutException("redis")).when(broken).deleteAllByUserId(anyLong());
 
-        new WithdrawalService(withdrawalRepository, broken, passwordResetTokenRepository, transactionTemplate)
+        new WithdrawalService(
+                        withdrawalRepository,
+                        broken,
+                        passwordResetTokenRepository,
+                        phoneCodeRepository,
+                        transactionTemplate)
                 .withdraw(userId);
 
         assertThat(count("users where id = " + userId)).isZero();
