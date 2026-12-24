@@ -284,7 +284,15 @@ class AiCallServiceTest {
     @Test
     @DisplayName("기다리는 중에 멈추라는 신호가 오면 기록을 남기고 신호를 되돌려 놓는다")
     void interrupted() {
-        aiClient.reply("{}");
+        // 답이 먼저 와 있으면 기다리지 않아 신호를 보지 않으므로, 답을 주지 않는다.
+        aiClient.then(prompt -> {
+            try {
+                Thread.sleep(Duration.ofSeconds(30));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new AiReply("{}", null, null, null);
+        });
         Thread.currentThread().interrupt();
         try {
             // 확인하는 DB 조회보다 뒤에 신호가 온 것처럼 만들기 위해 확인은 건너뛰는 요청을 쓴다.
