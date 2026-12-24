@@ -1,5 +1,4 @@
 # 백엔드의 관리용 포트에서 숫자를 읽는다. 백엔드의 MANAGEMENT_PORT 를 바꾸면 여기도 바꾼다.
-# AI 호출 상황판(ai-status.json)의 식이 scrape_interval(15s)을 그대로 쓴다. 바꾸면 그 파일도 바꾼다.
 global:
   scrape_interval: 15s
 

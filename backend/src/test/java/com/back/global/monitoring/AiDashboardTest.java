@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.back.domain.ai.client.AiCallException;
 import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiFailure;
+import com.back.domain.ai.client.AiReply;
 import com.back.domain.ai.entity.AiCallType;
 import com.back.domain.ai.service.AiCallRequest;
 import com.back.domain.ai.service.AiCallService;
@@ -91,8 +92,10 @@ class AiDashboardTest {
     @Test
     @DisplayName("가짜 AI 를 부르면 호출 수가 오르고, 실패는 이유별로 보이며, 사용자를 알아볼 이름표가 없다")
     void callsChangeNumbers() throws Exception {
-        ScriptedAiClient scripted =
-                new ScriptedAiClient().reply("{\"summary\": \"x\"}").fail(AiFailure.TIMEOUT);
+        ScriptedAiClient scripted = new ScriptedAiClient()
+                .reply("{\"summary\": \"x\"}")
+                .fail(AiFailure.TIMEOUT)
+                .then(prompt -> new AiReply("{\"summary\": \"x\"}", "unseen-model", 1, 1));
         org.mockito.Mockito.when(aiClient.ask(org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(call -> scripted.ask(call.getArgument(0)));
         double successBefore = calls("success", "none", ScriptedAiClient.MODEL);
@@ -103,6 +106,12 @@ class AiDashboardTest {
         assertThatThrownBy(() -> aiCallService.call(request(), answer -> AiSaved.notCounted(1)))
                 .isInstanceOf(AiCallException.class);
 
+        // 응답에 처음 보는 모델 이름이 와도 그 이름은 숫자에 남지 않는다.
+        double otherBefore = calls("success", "none", "other");
+        aiCallService.call(request(), answer -> AiSaved.notCounted(1));
+
+        assertThat(calls("success", "none", "other")).isEqualTo(otherBefore + 1);
+        assertThat(scrape()).doesNotContain("unseen-model");
         assertThat(calls("success", "none", ScriptedAiClient.MODEL)).isEqualTo(successBefore + 1);
         assertThat(calls("failure", "TIMEOUT", "none")).isEqualTo(timeoutBefore + 1);
         assertThat(scrape().lines().filter(line -> line.startsWith("ai_call_")))
