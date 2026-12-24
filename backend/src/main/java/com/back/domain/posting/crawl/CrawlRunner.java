@@ -66,6 +66,7 @@ public class CrawlRunner implements ApplicationRunner {
         this.notifier = notifier;
         this.metrics = metrics;
         this.unsafePrefixes = unsafePrefixes(this.collectors);
+        this.collectors.keySet().stream().filter(properties::isEnabled).forEach(metrics::prepare);
     }
 
     /**
