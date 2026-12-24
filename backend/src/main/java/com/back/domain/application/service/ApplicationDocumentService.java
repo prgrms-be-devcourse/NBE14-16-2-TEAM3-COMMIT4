@@ -69,11 +69,9 @@ public class ApplicationDocumentService {
     public ApplicationVersionUploadResponse uploadVersion(
             Long userId, Long applicationId, DocType docType, MultipartFile file) {
         rejectEtc(docType);
+        findEditableSlot(userId, applicationId, docType);
         return documentService.storeFile(userId, file, storedFile -> {
-            findEditable(userId, applicationId);
-            ApplicationDocument slot = applicationDocumentRepository
-                    .findByApplicationIdAndDocType(applicationId, docType)
-                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+            ApplicationDocument slot = findEditableSlot(userId, applicationId, docType);
             ApplicationDocumentVersion version = applicationDocumentVersionRepository.save(
                     new ApplicationDocumentVersion(slot, slot.nextVersionNo(), storedFile));
             Long documentId = slot.getSourceVersion().getDocument().getId();
@@ -88,6 +86,7 @@ public class ApplicationDocumentService {
     public DocumentUploadResponse uploadAndAttach(
             Long userId, Long applicationId, DocType docType, DocumentUploadRequest request) {
         rejectEtc(docType);
+        findEditable(userId, applicationId);
         return documentService.upload(
                 userId, docType, request, version -> putInSlot(findEditable(userId, applicationId), docType, version));
     }
@@ -119,6 +118,13 @@ public class ApplicationDocumentService {
             throw new BusinessException(ErrorCode.DOCUMENTS_LOCKED);
         }
         return application;
+    }
+
+    private ApplicationDocument findEditableSlot(Long userId, Long applicationId, DocType docType) {
+        findEditable(userId, applicationId);
+        return applicationDocumentRepository
+                .findByApplicationIdAndDocType(applicationId, docType)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 
     private void putInSlot(Application application, DocType docType, DocumentVersion version) {
