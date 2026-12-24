@@ -33,6 +33,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
@@ -410,6 +411,33 @@ class CrawlRunnerTest {
         crawlWithCategory(null);
 
         assertThat(at("/1").getJobCategory()).isEqualTo(JobCategory.HEALTHCARE);
+    }
+
+    private void markOrganized(String path) {
+        entityManager
+                .createQuery("update JobPosting p set p.requirementStatus = :done where p.id = :id")
+                .setParameter("done", RequirementStatus.DONE)
+                .setParameter("id", at(path).getId())
+                .executeUpdate();
+        entityManager.clear();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            value = {"HEALTHCARE, null", "HEALTHCARE, CONSTRUCTION", "null, HEALTHCARE"},
+            nullValues = "null")
+    @DisplayName("직무만 달라진 공고는 요건을 다시 정리하지 않는다")
+    void jobCategoryAloneDoesNotReorganize(JobCategory before, JobCategory after) {
+        crawlWithCategory(before);
+        markOrganized("/1");
+        String hash = at("/1").getContentHash();
+
+        crawlWithCategory(after);
+
+        JobPosting posting = at("/1");
+        assertThat(posting.getRequirementStatus()).isEqualTo(RequirementStatus.DONE);
+        assertThat(posting.getContentHash()).isEqualTo(hash);
+        assertThat(posting.getJobCategory()).isEqualTo(after == null ? before : after);
     }
 
     @Test
