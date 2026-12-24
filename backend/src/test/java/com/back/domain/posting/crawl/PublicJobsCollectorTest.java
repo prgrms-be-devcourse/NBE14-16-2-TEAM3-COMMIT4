@@ -526,4 +526,12 @@ class PublicJobsCollectorTest {
         assertThat(requirementsOf(1).stream().map(row -> row.substring(row.lastIndexOf('|') + 1)))
                 .containsExactlyElementsOf("null".equals(expected) ? List.of() : List.of(expected));
     }
+
+    @Test
+    @DisplayName("연락처를 지우면 남는 자격이 없는 공고는 빈 글로 본다")
+    void qualificationWithOnlyContacts() {
+        detail(1, texts(1, "문의: 홍길동 ☎ 02-123-4567", "경력자 우대", ""));
+
+        assertThat(readBody(1)).hasValue("");
+    }
 }

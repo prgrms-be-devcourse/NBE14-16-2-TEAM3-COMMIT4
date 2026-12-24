@@ -47,15 +47,33 @@ public class PostingBodyReader {
         this.clock = clock;
     }
 
-    public Optional<String> read(long postingId, String sourceUrl, String companyName) {
-        if (properties.contact().isBlank() || properties.isBlocked(companyName)) {
-            return Optional.empty();
+    /** 이 주소를 읽는 수집기의 오늘 읽기 한도가 다 찼는지. */
+    public boolean exhausted(String sourceUrl) {
+        PostingCollector collector = collectorOf(sourceUrl);
+        if (collector == null || collector.dailyBodyReads() == Integer.MAX_VALUE) {
+            return false;
         }
-        PostingCollector collector = collectors.stream()
+        String reads = redis.opsForValue().get(readsKey(collector));
+        return reads != null && Long.parseLong(reads) >= collector.dailyBodyReads();
+    }
+
+    private PostingCollector collectorOf(String sourceUrl) {
+        return collectors.stream()
                 .filter(candidate -> sourceUrl.startsWith(candidate.urlPrefix()))
                 .filter(candidate -> properties.isEnabled(candidate.key()))
                 .findFirst()
                 .orElse(null);
+    }
+
+    private String readsKey(PostingCollector collector) {
+        return "requirement:body-reads:" + collector.key() + ":" + LocalDate.now(clock);
+    }
+
+    public Optional<String> read(long postingId, String sourceUrl, String companyName) {
+        if (properties.contact().isBlank() || properties.isBlocked(companyName)) {
+            return Optional.empty();
+        }
+        PostingCollector collector = collectorOf(sourceUrl);
         String failures = "requirement:read-failed:" + postingId;
         if (collector == null
                 || redis.hasKey("requirement:blocked:" + collector.key())
@@ -94,7 +112,7 @@ public class PostingBodyReader {
         if (collector.dailyBodyReads() == Integer.MAX_VALUE) {
             return true;
         }
-        String key = "requirement:body-reads:" + collector.key() + ":" + LocalDate.now(clock);
+        String key = readsKey(collector);
         Long reads = redis.opsForValue().increment(key);
         redis.expire(key, Duration.ofDays(2));
         return reads <= collector.dailyBodyReads();

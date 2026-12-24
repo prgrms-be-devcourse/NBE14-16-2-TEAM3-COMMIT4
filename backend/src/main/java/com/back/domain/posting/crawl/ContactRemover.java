@@ -1,0 +1,71 @@
+package com.back.domain.posting.crawl;
+
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * 담당자 이름, 전화번호, 이메일을 지운다. AI 에 보내는 글과 AI 가 낸 답에 같이 쓴다.
+ *
+ * <p>사람 이름은 글자만으로 알 수 없어 '담당자', '문의', '연락처' 뒤, 줄 처음의 직급 앞, '주무관' 앞, 연락처 바로 옆에 있는 것만 지운다. 그 밖의
+ * 곳에 적힌 이름은 남는다.
+ */
+public final class ContactRemover {
+
+    // 여러 가지 붙임표와 빼기표
+    private static final Pattern DASHES = Pattern.compile("[\\u2010-\\u2015\\u2212\\uFE63\\uFF0D]");
+
+    private static final String EMAIL = "[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+";
+    private static final String PHONE = "(?:\\+\\d[\\d\\-. ()]{7,}\\d" // 국제
+            + "|(?<!\\d)\\(?0\\d{1,2}[-. )]{0,3}\\d{3,4}[-. ]{0,3}\\d{4}(?!\\d)" // 국내
+            + "|(?<!\\d)1[568]\\d{2}[-. ]?\\d{4}(?!\\d))"; // 대표 번호
+    private static final String TITLE = "(?:주무관|주임|대리|과장|차장|팀장|부장|계장|선생님|님)";
+    private static final String NAME = "(?<![가-힣])[가-힣]{2,4}";
+    // 요건에 흔한 '개발 팀장', '응대' 같은 말을 지우지 않게, 직급이나 연락처가 따르지 않을 수 있는 자리에서는 성으로 시작하는 것만 본다.
+    private static final String PERSON =
+            "(?<![가-힣])(?:남궁|선우|황보|제갈|[김이박최정강조윤장임한오서신권황안송전류유홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위왕금옥육맹모탁국은편])[가-힣]{1,3}";
+    private static final String CONTACT_WORD = "(?:담당자|문의처|문의사항|문의|연락처)";
+    private static final String BULLETS = "○●▪■•◦※";
+    // "지원자격:" 처럼 다음 요건이 시작되는 자리
+    private static final String NEXT_REQUIREMENT =
+            "(?:지원\\s?자격|응시\\s?자격|자격\\s?요건|자격|우대\\s?사항|우대\\s?내용|우대\\s?조건|우대|필수|학력|경력)[ \\t]*[:：]";
+
+    // 순서대로 지운다. 이름은 연락처가 남아 있어야 자리를 알 수 있어 먼저 지운다.
+    private static final List<Pattern> PATTERNS = List.of(
+            // "문의:" 뒤는 그 줄이나 항목 끝, 또는 다음 요건 앞까지
+            Pattern.compile(CONTACT_WORD + "[ \\t]*[:：](?:(?!" + NEXT_REQUIREMENT + ")[^\\n" + BULLETS + "])*"),
+            Pattern.compile("(?:담당자|문의처|연락처)[ \\t]+" + NAME + "[ \\t]?" + TITLE),
+            // 줄 처음이나 문의 표지 뒤의 "이름 직급"
+            Pattern.compile("(?m)(?:(?<=^[ \\t" + BULLETS + "\\-*·]{0,6})|(?<=" + CONTACT_WORD + "[ \\t]{1,3}))"
+                    + PERSON + "[ \\t]?" + TITLE + "(?=[ \\t]*(?:$|[,.)\\]/|(\\[☎]|" + PHONE + "|" + EMAIL + "))"),
+            // 직급이나 연락처 없이 이름만 적고 끝난 곳
+            Pattern.compile("(?m)(?<=" + CONTACT_WORD + "[ \\t]{1,3})" + PERSON + "(?=[ \\t]*(?:$|[,.)\\]/]))"),
+            // 연락처 바로 앞의 말
+            Pattern.compile(NAME + "(?:\\s?" + TITLE + ")?\\s*[(\\[,:/]?\\s*☎?\\s*(?=" + PHONE + "|" + EMAIL + ")"),
+            Pattern.compile(NAME + "\\s?주무관"),
+            // 전화번호와 바로 뒤 괄호 속 말
+            Pattern.compile(PHONE + "\\s*\\(\\s*" + NAME + "(?:\\s?" + TITLE + ")?\\s*\\)"),
+            Pattern.compile(EMAIL),
+            Pattern.compile(PHONE));
+
+    private static final Pattern LETTER = Pattern.compile("[\\p{L}\\p{N}]");
+
+    private ContactRemover() {}
+
+    public static String remove(String text) {
+        String result = DASHES.matcher(text).replaceAll("-");
+        for (Pattern pattern : PATTERNS) {
+            result = pattern.matcher(result).replaceAll("");
+        }
+        return result;
+    }
+
+    /** 지울 것이 있는지. 붙임표 모양만 다른 것은 세지 않는다. */
+    public static boolean containsContact(String text) {
+        return !remove(text).equals(DASHES.matcher(text).replaceAll("-"));
+    }
+
+    /** 글머리표와 부호 말고 남은 글이 있는지. */
+    public static boolean hasText(String text) {
+        return LETTER.matcher(text).find();
+    }
+}

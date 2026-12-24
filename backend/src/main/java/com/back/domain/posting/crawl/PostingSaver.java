@@ -11,6 +11,8 @@ import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +63,7 @@ public class PostingSaver {
     private final PostingRequirementRepository requirementRepository;
     private final CrawlProperties properties;
     private final Clock clock;
+    private final EntityManager entityManager;
 
     @Transactional
     public Saved save(CollectedPosting collected) {
@@ -78,6 +81,8 @@ public class PostingSaver {
         Optional<JobPosting> existing = jobPostingRepository.findByOwnerUserIdIsNullAndSourceUrl(url.get());
         if (existing.isPresent()) {
             JobPosting posting = existing.get();
+            // 요건 정리와 같은 순서로 공고를 먼저 잠근다. 잠근 뒤의 값으로 비교하고, AI 가 요건을 저장하는 중이면 끝나기를 기다린다.
+            entityManager.refresh(posting, LockModeType.PESSIMISTIC_WRITE);
             Result result = Result.DUPLICATE;
             Long changedPostingId = null;
             if (!content.contentHash().equals(posting.getContentHash())) {
@@ -126,10 +131,8 @@ public class PostingSaver {
         requirementRepository.deleteAll(current);
         if (education != null) {
             requirementRepository.save(PostingRequirement.collectedEducation(posting, education));
-            // AI 가 먼저 정리한 공고는 학력 기준이 두 번 세어지지 않게 AI 쪽을 비운다.
-            rows.stream()
-                    .filter(row -> row.getSortOrder() != PostingRequirement.COLLECTED_EDUCATION_ORDER)
-                    .forEach(PostingRequirement::clearMinEducation);
+            // AI 가 정리한 줄의 학력 기준은 비워 두 번 세지 않는다. 고치는 쿼리는 방금 저장된 줄까지 본다.
+            requirementRepository.clearOrganizedEducation(posting.getId());
         }
         jobPostingRepository.deleteRecommendations(posting.getId());
     }

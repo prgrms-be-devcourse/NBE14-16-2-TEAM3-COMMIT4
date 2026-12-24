@@ -8,6 +8,7 @@ import com.back.domain.ai.repository.AiCallLogRepository;
 import com.back.domain.ai.service.AiCallRequest;
 import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
+import com.back.domain.posting.crawl.ContactRemover;
 import com.back.domain.posting.crawl.PostingBodyReader;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.MatchMode;
@@ -62,6 +63,8 @@ public class RequirementOrganizer {
         FAILED,
         /** 할 일이 없거나 지금은 하지 않는다. */
         SKIPPED,
+        /** 그 수집처의 원문 읽기 한도가 다 찼다. */
+        EXHAUSTED,
         /** AI 쪽 사정으로 이번 회차는 그만둔다. */
         STOP
     }
@@ -146,6 +149,8 @@ public class RequirementOrganizer {
         return jobPostingRepository.findRequirementTargets().stream()
                 .filter(target -> target.getOwnerUserId() != null
                         || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
+                // 원문 읽기 한도가 찬 수집처의 공고는 다음 날까지 고르지 않는다.
+                .filter(target -> target.getOwnerUserId() != null || !bodyReader.exhausted(target.getSourceUrl()))
                 .map(JobPostingRepository.RequirementTarget::getId)
                 .toList();
     }
@@ -177,10 +182,14 @@ public class RequirementOrganizer {
                     .read(target.id(), target.sourceUrl(), target.companyName())
                     .orElse(null);
             if (body == null) {
-                return Outcome.SKIPPED;
+                return bodyReader.exhausted(target.sourceUrl()) ? Outcome.EXHAUSTED : Outcome.SKIPPED;
             }
         }
-        if (body.isBlank()) {
+        // 수집 공고의 글은 연락처를 지우고 보낸다. 가져온 공고는 본문을 그대로 보낸다.
+        if (target.sourceType() == SourceType.CRAWLED) {
+            body = ContactRemover.remove(body);
+        }
+        if (!ContactRemover.hasText(body)) {
             // 정리할 글이 없는 공고다. 요건을 지어내지 않고, 내용이 바뀌기 전에는 다시 읽지 않는다.
             redis.opsForValue().set(target.failuresKey(), String.valueOf(MAX_FAILURES), FAILURES_KEPT);
             return Outcome.SKIPPED;
@@ -245,7 +254,7 @@ public class RequirementOrganizer {
     private Outcome ask(Target target, String body) {
         // 가져온 공고의 제목, 회사 이름, 마감일은 사용자가 고칠 수 있다. 요건은 다른 사용자에게 복사되므로 보내지 않는다.
         String content =
-                target.sourceType() == SourceType.USER ? body : ContactRemover.remove(target.title() + "\n" + body);
+                target.sourceType() == SourceType.USER ? body : ContactRemover.remove(target.title()) + "\n" + body;
         AiCallRequest<RequirementAnswer> request = new AiCallRequest<>(
                 AiCallType.REQUIREMENT,
                 target.ownerUserId(),

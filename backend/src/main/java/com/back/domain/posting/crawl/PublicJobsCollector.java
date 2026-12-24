@@ -126,18 +126,19 @@ class PublicJobsCollector implements PostingCollector {
         if (!number.equals(item.path("recrutPblntSn").asString("")) || !item.has("aplyQlfcCn")) {
             throw new IllegalStateException("상세 응답의 모양이 다름");
         }
-        String required = Item.text(item, "aplyQlfcCn");
-        if (required.isEmpty()) {
+        // 칸마다 연락처를 지운다. 남은 지원 자격이 없으면 요건을 정리할 것이 없다.
+        String required = ContactRemover.remove(Item.text(item, "aplyQlfcCn"));
+        if (!ContactRemover.hasText(required)) {
             return Optional.of("");
         }
         StringBuilder body = new StringBuilder("지원 자격:\n").append(required);
-        append(body, "우대 내용", Item.text(item, "prefCn"));
-        append(body, "우대 조건", Item.text(item, "prefCondCn"));
+        append(body, "우대 내용", ContactRemover.remove(Item.text(item, "prefCn")));
+        append(body, "우대 조건", ContactRemover.remove(Item.text(item, "prefCondCn")));
         return Optional.of(body.toString());
     }
 
     private static void append(StringBuilder body, String label, String text) {
-        if (!text.isEmpty()) {
+        if (ContactRemover.hasText(text)) {
             body.append('\n').append(label).append(":\n").append(text);
         }
     }

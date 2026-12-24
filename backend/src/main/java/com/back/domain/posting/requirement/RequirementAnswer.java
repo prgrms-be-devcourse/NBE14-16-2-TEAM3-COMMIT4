@@ -1,5 +1,6 @@
 package com.back.domain.posting.requirement;
 
+import com.back.domain.posting.crawl.ContactRemover;
 import com.back.domain.posting.entity.MatchMode;
 import com.back.domain.posting.entity.RequirementKind;
 import com.back.domain.reference.entity.Education;
@@ -41,10 +42,6 @@ record RequirementAnswer(
     private static final Pattern LIST_LINE =
             Pattern.compile("^\\s*(?:[-*·ㆍ▶□◇▷☞①-⑳]|\\d{1,2}[.)]\\s|[가-하][.)]\\s)|[/|•●▪■○◦※]");
     private static final Pattern NUMBERING = Pattern.compile("^\\s*\\d{1,2}[.)]\\s+");
-    private static final Pattern CONTACT = Pattern.compile(
-            "[\\w.+-]+@[\\w-]+\\.\\w+" // 이메일
-                    + "|\\+\\d[\\d\\-. ()]{7,}\\d" // 국제 전화번호
-                    + "|0\\d{1,2}[-. )]{0,3}\\d{3,4}[-. ]{0,3}\\d{4}"); // 국내 전화번호
 
     /** 목록에 없는 값이면 null. 잘못 적은 직무 하나 때문에 요건까지 버리지 않도록 글자로 받는다. */
     JobCategory category() {
@@ -70,7 +67,7 @@ record RequirementAnswer(
                 .collect(Collectors.toSet());
         for (Item item : requirements) {
             String content = item.content();
-            if (content.length() > MAX_CONTENT || CONTACT.matcher(content).find()) {
+            if (content.length() > MAX_CONTENT || ContactRemover.containsContact(content)) {
                 return false;
             }
             String compact = compact(content);

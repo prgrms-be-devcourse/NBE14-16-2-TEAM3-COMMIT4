@@ -240,9 +240,14 @@ class CollectedRequirementTest {
         Long third = fixture.crawled(url + "-3");
         RequirementOrganizer organizer = organizer(true, "team@jobs.example", List.of());
 
-        for (Long id : List.of(postingId, second, third, postingId)) {
-            assertThat(organizer.organize(id)).isEqualTo(Outcome.SKIPPED);
+        assertThat(organizer.targets()).contains(postingId, second, third);
+        assertThat(organizer.organize(postingId)).isEqualTo(Outcome.SKIPPED);
+        // 마지막 호출을 쓴 뒤부터는 그 수집기의 공고를 고르지 않는다.
+        for (Long id : List.of(second, third, postingId)) {
+            assertThat(organizer.organize(id)).isEqualTo(Outcome.EXHAUSTED);
         }
+        Long other = fixture.crawled("https://example.com/jobs/other-" + second);
+        assertThat(organizer.targets()).contains(other).doesNotContain(postingId, second, third);
 
         assertThat(site.requested.stream().filter(requested -> requested.startsWith(url)))
                 .containsExactly(url, url + "-2");

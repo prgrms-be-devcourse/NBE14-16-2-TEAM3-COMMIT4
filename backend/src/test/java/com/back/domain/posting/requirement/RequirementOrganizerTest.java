@@ -17,18 +17,26 @@ import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.client.AiReply;
 import com.back.domain.ai.client.DisabledAiClient;
 import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.posting.crawl.CollectedPosting;
 import com.back.domain.posting.crawl.PostingBodyReader;
+import com.back.domain.posting.crawl.PostingSaver;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
+import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.support.IntegrationTest;
 import com.back.support.RequirementFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +61,8 @@ class RequirementOrganizerTest {
     private static final String URL = "https://example.com/jobs/organize";
     private static final String BODY = "총무를 뽑습니다. 컴퓨터활용능력이 있어야 하고 성실히 협업하는 분을 찾습니다.";
     private static final String EMPTY = "{\"requirements\": []}";
+    private static final String BACHELOR =
+            "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"대학 졸업\", \"minEducation\": \"BACHELOR\"}]}";
 
     @Autowired
     private RequirementOrganizers organizers;
@@ -71,6 +81,9 @@ class RequirementOrganizerTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    @Autowired
+    private PostingSaver saver;
 
     private final ScriptedAiClient aiClient = new ScriptedAiClient();
     private RequirementFixture fixture;
@@ -216,6 +229,129 @@ class RequirementOrganizerTest {
         aiClient.reply(EMPTY);
 
         assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+    }
+
+    private RequirementOrganizer reading(Long postingId, String text) {
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of(text));
+        return organizers.organizer(aiClient, false, reader);
+    }
+
+    @Test
+    @DisplayName("직급이 붙은 이름과 다른 붙임표의 전화번호는 빼고, 요건은 남긴다")
+    void removesNamesAndKeepsRequirements() {
+        Long postingId = fixture.crawled("https://example.com/jobs/names");
+        aiClient.reply(EMPTY);
+
+        reading(postingId, """
+                홍길동 팀장
+                문의 홍길동 팀장
+                ○ 인사팀 홍길동 팀장 ☎ 02-1234-5678
+                ○ 접수 02\u20111234\u20115678
+                ○ 문의: 홍길동 / 지원자격: 간호사 면허 필수
+                ○ 토익 800(필수)
+                ○ 개발 팀장 경력 3년
+                ○ 고객 문의 응대.
+                """).organize(postingId);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.content())
+                        .doesNotContain("홍길동", "1234", "5678")
+                        .contains("지원자격: 간호사 면허 필수", "토익 800(필수)", "개발 팀장 경력 3년", "고객 문의 응대"));
+    }
+
+    @Test
+    @DisplayName("연락처를 지우고 남는 글이 없으면 AI 를 부르지 않는다")
+    void doesNotAskWhenNothingIsLeft() {
+        Long postingId = fixture.crawled("https://example.com/jobs/only-contacts");
+
+        assertThat(reading(postingId, "담당자: 홍길동\n○ ☎ 02-1234-5678").organize(postingId))
+                .isEqualTo(Outcome.SKIPPED);
+
+        assertThat(aiClient.prompts()).isEmpty();
+        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"홍길동 팀장", "문의 홍길동 팀장", "접수 1588-1234", "접수 02\u20111234\u20115678"})
+    @DisplayName("답에 이름이나 전화번호가 있으면 저장하지 않는다")
+    void rejectsContactsInAnswer(String content) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(requirements(content));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"개발 팀장 경력 3년", "토익 800(필수)", "3\u20135년 경력", "고객 문의 응대"})
+    @DisplayName("이름이나 연락처가 아닌 요건은 저장한다")
+    void keepsOrdinaryAnswer(String content) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(requirements(content));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+    }
+
+    @Test
+    @DisplayName("다시 수집하는 사이에 AI 가 저장해도 학력 기준은 하나만 남는다")
+    void educationWhileOrganizing() {
+        String url = "https://example.com/jobs/education-race";
+        Long postingId = fixture.crawled(url);
+        aiClient.reply(BACHELOR);
+        RequirementOrganizer organizer = reading(postingId, "지어낸 자격 글");
+
+        transaction.executeWithoutResult(status -> {
+            // 다시 수집하는 트랜잭션이 AI 저장 전에 이미 읽기를 시작한다.
+            jdbcTemplate.queryForObject("select count(*) from posting_requirements", Integer.class);
+            assertThat(CompletableFuture.supplyAsync(() -> organizer.organize(postingId))
+                            .join())
+                    .isEqualTo(Outcome.DONE);
+            saver.save(collectedWithEducation(url));
+        });
+
+        assertThat(educations(postingId)).containsExactly("-1:HIGH", "0:-");
+    }
+
+    @Test
+    @DisplayName("AI 가 저장하는 중이면 학력을 넣는 쪽이 기다렸다가 AI 의 학력 기준을 비운다")
+    void educationWaitsForOrganizer() throws Exception {
+        String url = "https://example.com/jobs/education-lock";
+        Long postingId = fixture.crawled(url);
+        CountDownLatch locked = new CountDownLatch(1);
+
+        CompletableFuture<Void> organizing =
+                CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+                    jdbcTemplate.queryForObject(
+                            "select id from job_postings where id = ? for update", Long.class, postingId);
+                    jdbcTemplate.update(
+                            "insert into posting_requirements (posting_id, kind, content, min_education, sort_order)"
+                                    + " values (?, 'REQUIRED', '대학 졸업', 'BACHELOR', 0)",
+                            postingId);
+                    locked.countDown();
+                    LockSupport.parkNanos(Duration.ofSeconds(1).toNanos());
+                }));
+        assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+        saver.save(collectedWithEducation(url));
+        organizing.get(10, TimeUnit.SECONDS);
+
+        assertThat(educations(postingId)).containsExactly("-1:HIGH", "0:-");
+    }
+
+    private static CollectedPosting collectedWithEducation(String url) {
+        return new CollectedPosting("시험회사", "총무 담당자", null, null, null, url, null, Education.HIGH);
+    }
+
+    /** "순서:학력" 한 줄씩. */
+    private List<String> educations(Long postingId) {
+        return jdbcTemplate.queryForList(
+                "select concat(sort_order, ':', ifnull(min_education, '-')) from posting_requirements"
+                        + " where posting_id = ? order by sort_order",
+                String.class,
+                postingId);
     }
 
     @Test

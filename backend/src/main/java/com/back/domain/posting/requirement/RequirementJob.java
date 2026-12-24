@@ -3,7 +3,9 @@ package com.back.domain.posting.requirement;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -77,9 +79,14 @@ public class RequirementJob {
 
     private void organizeTargets(String mine) {
         int attempted = 0;
+        // 원문 읽기 한도가 찬 뒤 다시 고른 대상. 여기 없는 공고는 건너뛴다.
+        Set<Long> remaining = null;
         for (Long postingId : organizer.targets()) {
             if (attempted >= BATCH || Thread.currentThread().isInterrupted()) {
                 return;
+            }
+            if (remaining != null && !remaining.contains(postingId)) {
+                continue;
             }
             // 이름표를 잃었으면 다른 서버가 돌고 있을 수 있어 그만둔다.
             if (redis.execute(EXTEND, List.of(ROUND), mine, String.valueOf(ROUND_TTL.toMillis())) != 1) {
@@ -99,7 +106,9 @@ public class RequirementJob {
             if (outcome == Outcome.STOP) {
                 return;
             }
-            if (outcome != Outcome.SKIPPED) {
+            if (outcome == Outcome.EXHAUSTED) {
+                remaining = new HashSet<>(organizer.targets());
+            } else if (outcome != Outcome.SKIPPED) {
                 attempted++;
             }
         }

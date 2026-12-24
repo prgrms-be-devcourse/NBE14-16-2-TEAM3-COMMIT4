@@ -117,7 +117,8 @@ class AtsCollectorsTest {
                                 regionRepository,
                                 requirementRepository,
                                 properties,
-                                clock),
+                                clock,
+                                entityManager),
                         closer,
                         notifier,
                         new CrawlMetrics(new SimpleMeterRegistry()))
