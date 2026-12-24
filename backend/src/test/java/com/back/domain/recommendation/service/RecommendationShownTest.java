@@ -114,4 +114,24 @@ class RecommendationShownTest {
         assertThat(home.<List<String>>read("$.data.recommendations.items[*].recommendation.fitLevel"))
                 .contains("HIGH");
     }
+
+    @Test
+    @DisplayName("점수가 없는 공고도 공고 목록에 그대로 나온다")
+    void listKeepsUnscoredPosting() throws Exception {
+        String title = "목록확인" + userId;
+        long scored = posting(5);
+        long unscored = fixture.posting();
+        fixture.requirement(unscored, "REQUIRED", "Java");
+        jdbc.update("update job_postings set title = ? where id in (?, ?)", title, scored, unscored);
+        service.calculateForUser(userId);
+
+        DocumentContext list = call("/api/v1/postings?query=" + title);
+
+        assertThat(list.<List<Integer>>read("$.data.items[*].id"))
+                .containsExactlyInAnyOrder((int) scored, (int) unscored);
+        assertThat(list.<List<Object>>read("$.data.items[?(@.id == " + unscored + ")].recommendation"))
+                .containsOnlyNulls();
+        assertThat(list.<List<String>>read("$.data.items[?(@.id == " + scored + ")].recommendation.fitLevel"))
+                .containsExactly("HIGH");
+    }
 }
