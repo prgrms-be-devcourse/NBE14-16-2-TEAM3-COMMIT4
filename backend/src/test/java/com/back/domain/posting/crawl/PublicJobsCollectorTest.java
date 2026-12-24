@@ -1,6 +1,7 @@
 package com.back.domain.posting.crawl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingStatus;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -398,4 +400,61 @@ class PublicJobsCollectorTest {
 
         assertThat(at(2).getStatus()).isEqualTo(PostingStatus.CLOSED);
     }
+
+    private static final String DETAIL = "https://apis.data.go.kr/1051000/recruitment/detail?serviceKey="
+            + "made-up%2Bkey%2F%3D&resultType=json&sn=";
+
+    private void detail(int number, Object result) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("resultCode", 200);
+        body.put("result", result);
+        site.put(DETAIL + number, 200, "application/json", null, json.writeValueAsString(body));
+    }
+
+    private Optional<String> readBody(int number) {
+        PublicJobsCollector collector = new PublicJobsCollector(SERVICE_KEY, json);
+        CrawlSession session = new CrawlSession(
+                site, new RequestThrottle(() -> 0L, duration -> {}), collector.hosts(), collector.apiHosts(), "team@x.test");
+        return collector.readBody(session, PREFIX + number);
+    }
+
+    private static Map<String, Object> texts(int number, String required, String preferred, String condition) {
+        Map<String, Object> item = item(number);
+        item.put("aplyQlfcCn", required);
+        item.put("prefCn", preferred);
+        item.put("prefCondCn", condition);
+        return item;
+    }
+
+    @Test
+    @DisplayName("원문 대신 일련번호로 상세를 불러 지원 자격, 우대 내용, 우대 조건만 읽는다")
+    void readsQualificationTexts() {
+        Map<String, Object> posting = texts(7, "면허 소지자", "경력자 우대", "거주자 우대");
+        detail(7, posting);
+        // 목록처럼 배열로 와도 읽는다.
+        detail(8, List.of(texts(8, "자격증 소지자", "", "")));
+
+        assertThat(readBody(7)).hasValue("지원 자격:\n면허 소지자\n우대 내용:\n경력자 우대\n우대 조건:\n거주자 우대");
+        assertThat(readBody(8)).hasValue("지원 자격:\n자격증 소지자");
+        assertThat(site.requested).containsExactly(DETAIL + 7, DETAIL + 8);
+    }
+
+    @Test
+    @DisplayName("자격 글이 비어 있으면 빈 글을 돌려주고, 칸이 없거나 다른 공고의 답이면 읽기 실패다")
+    void emptyOrUnexpectedDetail() {
+        detail(1, texts(1, " ", "우대 글", ""));
+        Map<String, Object> withoutField = item(2);
+        withoutField.remove("aplyQlfcCn");
+        detail(2, withoutField);
+        detail(3, texts(4, "남의 자격", "", ""));
+        detail(5, List.of());
+
+        assertThat(readBody(1)).hasValue("");
+        for (int number : new int[] {2, 3, 5}) {
+            assertThatThrownBy(() -> readBody(number))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageNotContaining("자격");
+        }
+    }
 }
+

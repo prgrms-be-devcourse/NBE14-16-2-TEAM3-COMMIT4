@@ -1,7 +1,9 @@
 package com.back.domain.posting.crawl;
 
 import com.back.domain.posting.crawl.CrawlException.Reason;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +14,8 @@ import org.springframework.stereotype.Component;
  * 수집한 공고의 원문을 다시 읽는다. 수집과 같은 규칙(켠 수집기, 연락처, 차단 회사, robots.txt, 요청 간격)을 지킨다. 읽은 글은 돌려줄
  * 뿐 저장하지 않고, 로그에도 오류 종류만 남긴다.
  *
- * <p>읽지 못하는 공고를 계속 요청하지 않도록 Redis 에 실패를 세고, 사이트가 막으면 그 수집기를 하루 쉰다.
+ * <p>읽지 못하는 공고를 계속 요청하지 않도록 Redis 에 실패를 세고, 사이트가 막으면 그 수집기를 하루 쉰다. 호출 한도가 있는 수집기는 하루에 읽는
+ * 횟수도 센다.
  */
 @Slf4j
 @Component
@@ -27,17 +30,21 @@ public class PostingBodyReader {
     private final RequestThrottle throttle;
     private final StringRedisTemplate redis;
 
+    private final Clock clock;
+
     public PostingBodyReader(
             List<PostingCollector> collectors,
             CrawlProperties properties,
             PageFetcher fetcher,
             RequestThrottle throttle,
-            StringRedisTemplate redis) {
+            StringRedisTemplate redis,
+            Clock clock) {
         this.collectors = List.copyOf(collectors);
         this.properties = properties;
         this.fetcher = fetcher;
         this.throttle = throttle;
         this.redis = redis;
+        this.clock = clock;
     }
 
     public Optional<String> read(long postingId, String sourceUrl, String companyName) {
@@ -52,13 +59,17 @@ public class PostingBodyReader {
         String failures = "requirement:read-failed:" + postingId;
         if (collector == null
                 || redis.hasKey("requirement:blocked:" + collector.key())
-                || tooMany(redis.opsForValue().get(failures))) {
+                || !collector.ready()
+                || tooMany(redis.opsForValue().get(failures))
+                || !takeDailyRead(collector)) {
             return Optional.empty();
         }
         try {
             CrawlSession session =
                     new CrawlSession(fetcher, throttle, collector.hosts(), collector.apiHosts(), properties.contact());
-            Optional<String> read = collector.readBody(session, sourceUrl).filter(body -> !body.isBlank());
+            Optional<String> read = collector
+                    .readBody(session, sourceUrl)
+                    .filter(body -> !body.isBlank() || collector.bodyMayBeEmpty());
             if (read.isPresent()) {
                 return read;
             }
@@ -77,6 +88,16 @@ public class PostingBodyReader {
         redis.opsForValue().increment(failures);
         redis.expire(failures, PAUSE);
         return Optional.empty();
+    }
+
+    private boolean takeDailyRead(PostingCollector collector) {
+        if (collector.dailyBodyReads() == Integer.MAX_VALUE) {
+            return true;
+        }
+        String key = "requirement:body-reads:" + collector.key() + ":" + LocalDate.now(clock);
+        Long reads = redis.opsForValue().increment(key);
+        redis.expire(key, Duration.ofDays(2));
+        return reads <= collector.dailyBodyReads();
     }
 
     private static boolean tooMany(String failures) {

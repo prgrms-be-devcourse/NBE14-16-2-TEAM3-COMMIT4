@@ -170,6 +170,11 @@ public class RequirementOrganizer {
                 return Outcome.SKIPPED;
             }
         }
+        if (body.isBlank()) {
+            // 정리할 글이 없는 공고다. 요건을 지어내지 않고, 내용이 바뀌기 전에는 다시 읽지 않는다.
+            redis.opsForValue().set(target.failuresKey(), String.valueOf(MAX_FAILURES), FAILURES_KEPT);
+            return Outcome.SKIPPED;
+        }
         return ask(target, body);
     }
 

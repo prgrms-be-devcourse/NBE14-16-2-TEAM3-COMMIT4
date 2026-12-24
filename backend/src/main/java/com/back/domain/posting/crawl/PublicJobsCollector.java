@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,15 +23,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 재정경제부 공공기관 채용정보 API(공공데이터포털 15125273)의 진행 중 공고. 목록만 부른다.
+ * 재정경제부 공공기관 채용정보 API(공공데이터포털 15125273)의 진행 중 공고. 수집은 목록만 부른다.
  *
- * <p>응답에 든 자격, 우대, 전형 글과 담당자 정보는 읽지 않고 버린다. 예외에도 응답 글을 넣지 않는다.
+ * <p>응답에 든 자격, 우대, 전형 글과 담당자 정보는 수집할 때 읽지 않고 버린다. 자격, 우대 글은 요건을 정리할 때만 상세를 불러 읽고
+ * 저장하지 않는다. 예외에도 응답 글을 넣지 않는다.
  */
 @Component
 class PublicJobsCollector implements PostingCollector {
 
     private static final String HOST = "apis.data.go.kr";
     private static final String LIST = "https://" + HOST + "/1051000/recruitment/list";
+    private static final String DETAIL = "https://" + HOST + "/1051000/recruitment/detail";
+    // 개발계정 하루 1,000번 가운데 목록 읽기(한 번에 40번쯤)가 쓸 몫을 남긴다.
+    private static final int DAILY_DETAILS = 500;
     // 글이 긴 항목이 많아도 받는 응답 크기 상한(2MB)을 넘지 않게 작게 나눈다.
     private static final int PAGE_SIZE = 50;
     // 한 달에 올라오는 공고가 2,000건 안쪽이다(2026-12 확인).
@@ -89,6 +94,46 @@ class PublicJobsCollector implements PostingCollector {
     }
 
     @Override
+    public int dailyBodyReads() {
+        return DAILY_DETAILS;
+    }
+
+    @Override
+    public boolean bodyMayBeEmpty() {
+        return true;
+    }
+
+    /** 지원 자격, 우대 내용, 우대 조건. 지원 자격이 비어 있으면 빈 글이다. */
+    @Override
+    public Optional<String> readBody(CrawlSession session, String url) {
+        String number = url.substring(PUBLIC_JOBS_PREFIX.length());
+        if (!number.matches("\\d+")) {
+            return Optional.empty();
+        }
+        URI uri = uri(DETAIL, "&sn=" + number);
+        JsonNode result = answer(session, uri).path("result");
+        JsonNode item = result.isArray() ? result.path(0) : result;
+        // 다른 공고의 답이거나 모양이 다르면 '자격 글이 비었다'고 보지 않는다.
+        if (!number.equals(item.path("recrutPblntSn").asString("")) || !item.has("aplyQlfcCn")) {
+            throw new IllegalStateException("상세 응답의 모양이 다름");
+        }
+        String required = Item.text(item, "aplyQlfcCn");
+        if (required.isEmpty()) {
+            return Optional.of("");
+        }
+        StringBuilder body = new StringBuilder("지원 자격:\n").append(required);
+        append(body, "우대 내용", Item.text(item, "prefCn"));
+        append(body, "우대 조건", Item.text(item, "prefCondCn"));
+        return Optional.of(body.toString());
+    }
+
+    private static void append(StringBuilder body, String label, String text) {
+        if (!text.isEmpty()) {
+            body.append('\n').append(label).append(":\n").append(text);
+        }
+    }
+
+    @Override
     public List<PostingTask> list(CrawlSession session) {
         // 읽는 사이에 목록이 밀리면 같은 공고가 두 번 올 수 있어 일련번호로 모은다. 번호가 없는 것은 따로 실패하게 둔다.
         Map<String, Item> items = new LinkedHashMap<>();
@@ -122,10 +167,24 @@ class PublicJobsCollector implements PostingCollector {
         return tasks;
     }
 
+    private URI uri(String address, String query) {
+        return URI.create(address + "?serviceKey=" + URLEncoder.encode(serviceKey, StandardCharsets.UTF_8)
+                + "&resultType=json" + query);
+    }
+
     /** 성공했고 총 개수가 0 이상의 정수인 응답만 돌려준다. 아니면 이번 회차를 멈춘다. */
     private JsonNode read(CrawlSession session, int page) {
-        URI uri = URI.create(LIST + "?serviceKey=" + URLEncoder.encode(serviceKey, StandardCharsets.UTF_8)
-                + "&resultType=json&ongoingYn=Y&numOfRows=" + PAGE_SIZE + "&pageNo=" + page);
+        URI uri = uri(LIST, "&ongoingYn=Y&numOfRows=" + PAGE_SIZE + "&pageNo=" + page);
+        JsonNode body = answer(session, uri);
+        JsonNode total = body.path("totalCount");
+        if (!total.isIntegralNumber() || !total.canConvertToInt() || total.asInt() < 0) {
+            throw failure(uri, body.path("resultCode").asInt(-1));
+        }
+        return body;
+    }
+
+    /** 성공한 응답만 돌려준다. */
+    private JsonNode answer(CrawlSession session, URI uri) {
         String text = session.get(uri).text();
         JsonNode body;
         try {
@@ -136,8 +195,7 @@ class PublicJobsCollector implements PostingCollector {
         }
         int code = body.path("resultCode").asInt(-1);
         // 명세에는 0(정상)과 200(성공)이 함께 적혀 있다.
-        JsonNode total = body.path("totalCount");
-        if ((code != 200 && code != 0) || !total.isIntegralNumber() || !total.canConvertToInt() || total.asInt() < 0) {
+        if (code != 200 && code != 0) {
             throw failure(uri, code);
         }
         return body;

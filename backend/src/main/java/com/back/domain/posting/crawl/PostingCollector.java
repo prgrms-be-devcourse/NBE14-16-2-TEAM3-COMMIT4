@@ -52,6 +52,16 @@ public interface PostingCollector {
         return Optional.empty();
     }
 
+    /** {@link #readBody} 를 하루에 부를 수 있는 횟수. 호출 한도가 있는 API 만 정한다. */
+    default int dailyBodyReads() {
+        return Integer.MAX_VALUE;
+    }
+
+    /** 잘 읽었는데 글이 빌 수 있는지. 참이면 빈 글을 읽기 실패로 세지 않고 그대로 돌려준다. */
+    default boolean bodyMayBeEmpty() {
+        return false;
+    }
+
     /** 공고 하나를 읽는 작업. 하나가 실패해도 나머지는 계속한다. */
     @FunctionalInterface
     interface PostingTask {
