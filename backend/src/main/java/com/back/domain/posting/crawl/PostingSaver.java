@@ -5,6 +5,7 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingContent;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
 import java.net.URI;
@@ -94,10 +95,15 @@ public class PostingSaver {
         Region region = regionName == null
                 ? null
                 : regionRepository.findByName(regionName).orElse(null);
-        String hash = hash(title, experience, collected.deadline(), region == null ? null : region.getId());
-        // 직무는 정해지기 전이라 비우고, 본문은 저장하지 않는다.
+        Long regionId = region == null ? null : region.getId();
+        JobCategory category = collected.jobCategory();
+        // 직무를 모르는 수집처의 해시가 바뀌지 않게 직무는 있을 때만 넣는다.
+        String hash = category == null
+                ? hash(title, experience, collected.deadline(), regionId)
+                : hash(title, experience, collected.deadline(), regionId, category);
+        // 본문은 저장하지 않는다.
         return new PostingContent(
-                title, null, experience, career.min(), career.max(), collected.deadline(), region, null, hash);
+                title, category, experience, career.min(), career.max(), collected.deadline(), region, null, hash);
     }
 
     /**

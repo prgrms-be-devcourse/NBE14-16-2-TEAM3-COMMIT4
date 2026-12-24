@@ -12,6 +12,7 @@ import com.back.domain.posting.entity.RequirementStatus;
 import com.back.domain.posting.entity.SourceType;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
 import com.back.support.TestcontainersConfiguration;
@@ -374,6 +375,41 @@ class CrawlRunnerTest {
 
         assertThat(at("/many" + (total - 1)).getStatus()).isEqualTo(PostingStatus.OPEN);
         assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.CLOSED);
+    }
+
+    private void crawlWithCategory(JobCategory category) {
+        PostingCollector collector = new FakeSiteCollector() {
+            @Override
+            public List<PostingTask> list(CrawlSession session) {
+                return List.of(() ->
+                        new CollectedPosting("가나상사", "총무", null, null, null, FakeSiteCollector.LIST + "/1", category));
+            }
+        };
+        runner("team@jobs.example", true, collector).run("all");
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    @Test
+    @DisplayName("수집처가 알려 준 직무를 저장하고, 바뀌면 고친다")
+    void savesJobCategory() {
+        crawlWithCategory(JobCategory.HEALTHCARE);
+        assertThat(at("/1").getJobCategory()).isEqualTo(JobCategory.HEALTHCARE);
+
+        crawlWithCategory(JobCategory.CONSTRUCTION);
+
+        assertThat(at("/1").getJobCategory()).isEqualTo(JobCategory.CONSTRUCTION);
+        assertThat(count("updated")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("수집처가 직무를 모르면 이미 있던 직무를 지우지 않는다")
+    void keepsJobCategoryWhenUnknown() {
+        crawlWithCategory(JobCategory.HEALTHCARE);
+
+        crawlWithCategory(null);
+
+        assertThat(at("/1").getJobCategory()).isEqualTo(JobCategory.HEALTHCARE);
     }
 
     @Test

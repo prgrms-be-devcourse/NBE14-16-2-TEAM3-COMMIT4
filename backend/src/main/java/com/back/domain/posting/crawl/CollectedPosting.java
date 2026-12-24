@@ -1,5 +1,6 @@
 package com.back.domain.posting.crawl;
 
+import com.back.domain.reference.entity.JobCategory;
 import java.time.LocalDate;
 
 /**
@@ -11,6 +12,25 @@ import java.time.LocalDate;
  * @param experience 경력 조건 원문
  * @param deadline 마감일. 상시 채용이면 null
  * @param sourceUrl 원문 링크
+ * @param jobCategory 직무. 수집처의 분류로 분명할 때만 넣고, 모르면 null
  */
 public record CollectedPosting(
-        String companyName, String title, String regionName, String experience, LocalDate deadline, String sourceUrl) {}
+        String companyName,
+        String title,
+        String regionName,
+        String experience,
+        LocalDate deadline,
+        String sourceUrl,
+        JobCategory jobCategory) {
+
+    /** 직무를 알 수 없는 수집처. */
+    public CollectedPosting(
+            String companyName,
+            String title,
+            String regionName,
+            String experience,
+            LocalDate deadline,
+            String sourceUrl) {
+        this(companyName, title, regionName, experience, deadline, sourceUrl, null);
+    }
+}

@@ -148,7 +148,7 @@ public class JobPosting {
     }
 
     /**
-     * 다시 수집한 사실 값으로 고치고, 요건을 다시 정리하게 PENDING 으로 되돌린다. 직무와 본문은 수집이 채우지 않으므로 그대로 둔다.
+     * 다시 수집한 사실 값으로 고치고, 요건을 다시 정리하게 PENDING 으로 되돌린다. 본문은 수집이 채우지 않으므로 그대로 두고, 직무는 수집처가 알려 줄 때만 고친다(AI 가 채운 값을 지우지 않는다).
      * 연차 구간은 수집이 읽었거나 경력 원문이 바뀌었을 때만 고친다.
      *
      * <p>사용자가 가져온 공고는 수집으로 고치지 않는다.
@@ -162,6 +162,9 @@ public class JobPosting {
             this.maxCareerYears = content.maxCareerYears();
         }
         this.title = content.title();
+        if (content.jobCategory() != null) {
+            this.jobCategory = content.jobCategory();
+        }
         this.experience = content.experience();
         this.deadline = content.deadline();
         this.region = content.region();
