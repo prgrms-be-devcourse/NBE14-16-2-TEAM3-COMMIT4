@@ -30,6 +30,19 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
             """)
     List<VersionInfo> findVersions(Long documentId, Long userId);
 
+    /** 내 문서의 버전 가운데 받은 id 의 것. 본문은 읽지 않고 글자 수만 센다. */
+    @Query("""
+            select new com.back.domain.document.repository.VersionTextInfo(
+                v.id, v.versionNo, f.extractStatus, length(f.extractedText))
+            from DocumentVersion v join v.storedFile f
+            where v.id in :versionIds and v.document.id = :documentId and v.document.userId = :userId
+            """)
+    List<VersionTextInfo> findTextInfos(Long documentId, Long userId, List<Long> versionIds);
+
+    /** 뽑은 글자. 아주 클 수 있어서 내 문서인지와 길이는 부르는 쪽이 findTextInfos 로 먼저 확인한다. */
+    @Query("select f.extractedText from DocumentVersion v join v.storedFile f where v.id = :versionId")
+    Optional<String> findExtractedText(Long versionId);
+
     /** 문서의 모든 버전과 파일 id. 내 문서인지는 부르는 쪽이 먼저 확인한다. */
     @Query("""
             select new com.back.domain.document.repository.VersionFile(v.id, v.storedFile.id)
