@@ -10,17 +10,32 @@
   },
   "panels": [
     {
+      "id": 18,
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 2
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "호출 수와 토큰 수는 **어림값**입니다. 정확한 기록은 `ai_call_logs` 에 있습니다."
+      }
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "호출 수 (고른 기간, 종류별)",
-      "description": "",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 2,
         "w": 8,
         "h": 6
       },
@@ -51,7 +66,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\"} - ai_call_duration_seconds_count{job=\"backend\"} offset 15s, 0)[$__range:15s]))",
+          "expr": "round(sum by (type) (increase(ai_call_duration_seconds_count{job=\"backend\"}[$__range])))",
           "legendFormat": "{{type}}",
           "instant": true,
           "range": false
@@ -62,14 +77,14 @@
       "id": 2,
       "type": "bargauge",
       "title": "실패 수 (고른 기간, 종류와 이유별)",
-      "description": "",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 8,
-        "y": 0,
+        "y": 2,
         "w": 8,
         "h": 6
       },
@@ -101,7 +116,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type, reason) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} - ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} offset 15s, 0)[$__range:15s])) > 0",
+          "expr": "round(sum by (type, reason) (increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[$__range]))) > 0",
           "legendFormat": "{{type}} {{reason}}",
           "instant": true,
           "range": false
@@ -110,16 +125,16 @@
     },
     {
       "id": 3,
-      "type": "gauge",
-      "title": "오늘 요건 정리 호출 (하루 상한 300건)",
-      "description": "수집 공고와 사용자가 가져온 공고의 요건 정리를 합친 수라, 300건 상한을 실제로 쓴 것보다 클 수 있다. 상한은 수집 공고만 센다. 서버를 다시 띄우거나 숫자를 읽지 못한 동안의 호출은 빠져 작게 보일 수도 있다.",
+      "type": "stat",
+      "title": "요건 정리 호출 (수집 + 가져오기) · 오늘, 날짜를 지정하면 그 기간",
+      "description": "수집 공고와 사용자가 가져온 공고의 요건 정리를 합친 수다. 하루 상한 300건은 수집 공고에만 걸려 이 숫자와 견주지 않는다. 어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 16,
-        "y": 0,
+        "y": 2,
         "w": 8,
         "h": 6
       },
@@ -127,23 +142,9 @@
         "defaults": {
           "unit": "short",
           "min": 0,
-          "max": 300,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "orange",
-                "value": 240
-              },
-              {
-                "color": "red",
-                "value": 300
-              }
-            ]
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
           }
         },
         "overrides": []
@@ -162,7 +163,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",type=\"REQUIREMENT\"} - ai_call_duration_seconds_count{job=\"backend\",type=\"REQUIREMENT\"} offset 15s, 0)[$__range:15s]))",
+          "expr": "round(sum(increase(ai_call_duration_seconds_count{job=\"backend\",type=\"REQUIREMENT\"}[$__range])))",
           "legendFormat": "오늘",
           "instant": true,
           "range": false
@@ -174,14 +175,14 @@
       "id": 4,
       "type": "timeseries",
       "title": "호출 수 추이 (5분마다)",
-      "description": "",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다. 긴 기간을 고르면 점 사이의 호출이 그려지지 않는다. 총수는 위 칸을 본다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 8,
         "w": 12,
         "h": 8
       },
@@ -208,7 +209,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type, result) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\"} - ai_call_duration_seconds_count{job=\"backend\"} offset 15s, 0)[5m:15s]))",
+          "expr": "round(sum by (type, result) (increase(ai_call_duration_seconds_count{job=\"backend\"}[5m])))",
           "legendFormat": "{{type}} {{result}}"
         }
       ]
@@ -217,14 +218,14 @@
       "id": 5,
       "type": "timeseries",
       "title": "실패 추이 (5분마다, 이유별)",
-      "description": "",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다. 긴 기간을 고르면 점 사이의 호출이 그려지지 않는다. 총수는 위 칸을 본다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 6,
+        "y": 8,
         "w": 12,
         "h": 8
       },
@@ -252,7 +253,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type, reason) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} - ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} offset 15s, 0)[5m:15s])) > 0",
+          "expr": "round(sum by (type, reason) (increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[5m]))) > 0",
           "legendFormat": "{{type}} {{reason}}"
         }
       ]
@@ -268,7 +269,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 16,
         "w": 8,
         "h": 7
       },
@@ -318,7 +319,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 14,
+        "y": 16,
         "w": 16,
         "h": 7
       },
@@ -355,14 +356,14 @@
       "id": 8,
       "type": "bargauge",
       "title": "입력 토큰 (고른 기간, 종류별)",
-      "description": "",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 23,
         "w": 12,
         "h": 6
       },
@@ -393,7 +394,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type) (sum_over_time(clamp_min(ai_call_tokens_input_total{job=\"backend\"} - ai_call_tokens_input_total{job=\"backend\"} offset 15s, 0)[$__range:15s]))",
+          "expr": "round(sum by (type) (increase(ai_call_tokens_input_total{job=\"backend\"}[$__range])))",
           "legendFormat": "{{type}}",
           "instant": true,
           "range": false
@@ -404,14 +405,14 @@
       "id": 9,
       "type": "bargauge",
       "title": "출력 토큰 (고른 기간, 종류별)",
-      "description": "",
+      "description": "어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 21,
+        "y": 23,
         "w": 12,
         "h": 6
       },
@@ -442,7 +443,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type) (sum_over_time(clamp_min(ai_call_tokens_output_total{job=\"backend\"} - ai_call_tokens_output_total{job=\"backend\"} offset 15s, 0)[$__range:15s]))",
+          "expr": "round(sum by (type) (increase(ai_call_tokens_output_total{job=\"backend\"}[$__range])))",
           "legendFormat": "{{type}}",
           "instant": true,
           "range": false
@@ -453,14 +454,14 @@
       "id": 10,
       "type": "bargauge",
       "title": "모델별 호출 수",
-      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none.",
+      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none. 어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 29,
         "w": 12,
         "h": 7
       },
@@ -492,7 +493,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, type) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\"} - ai_call_duration_seconds_count{job=\"backend\"} offset 15s, 0)[$__range:15s])) > 0",
+          "expr": "round(sum by (model, type) (increase(ai_call_duration_seconds_count{job=\"backend\"}[$__range]))) > 0",
           "legendFormat": "{{model}} {{type}}",
           "instant": true,
           "range": false
@@ -503,14 +504,14 @@
       "id": 11,
       "type": "bargauge",
       "title": "모델별 실패 수 (이유별)",
-      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none.",
+      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none. 어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 12,
-        "y": 27,
+        "y": 29,
         "w": 12,
         "h": 7
       },
@@ -542,7 +543,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, reason) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} - ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} offset 15s, 0)[$__range:15s])) > 0",
+          "expr": "round(sum by (model, reason) (increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[$__range]))) > 0",
           "legendFormat": "{{model}} {{reason}}",
           "instant": true,
           "range": false
@@ -560,7 +561,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 36,
         "w": 8,
         "h": 7
       },
@@ -603,14 +604,14 @@
       "id": 13,
       "type": "bargauge",
       "title": "모델별 입력 토큰",
-      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none.",
+      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none. 어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 8,
-        "y": 34,
+        "y": 36,
         "w": 8,
         "h": 7
       },
@@ -642,7 +643,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, type) (sum_over_time(clamp_min(ai_call_tokens_input_total{job=\"backend\"} - ai_call_tokens_input_total{job=\"backend\"} offset 15s, 0)[$__range:15s])) > 0",
+          "expr": "round(sum by (model, type) (increase(ai_call_tokens_input_total{job=\"backend\"}[$__range]))) > 0",
           "legendFormat": "{{model}} {{type}}",
           "instant": true,
           "range": false
@@ -653,14 +654,14 @@
       "id": 14,
       "type": "bargauge",
       "title": "모델별 출력 토큰",
-      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none.",
+      "description": "설정한 모델 이름만 그대로 보이고, 그 밖의 이름은 other, 답을 받지 못하면 none. 어림값이다. 정확한 기록은 ai_call_logs 에 있다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "x": 16,
-        "y": 34,
+        "y": 36,
         "w": 8,
         "h": 7
       },
@@ -692,7 +693,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, type) (sum_over_time(clamp_min(ai_call_tokens_output_total{job=\"backend\"} - ai_call_tokens_output_total{job=\"backend\"} offset 15s, 0)[$__range:15s])) > 0",
+          "expr": "round(sum by (model, type) (increase(ai_call_tokens_output_total{job=\"backend\"}[$__range]))) > 0",
           "legendFormat": "{{model}} {{type}}",
           "instant": true,
           "range": false
@@ -710,7 +711,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 43,
         "w": 8,
         "h": 7
       },
@@ -758,7 +759,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 41,
+        "y": 43,
         "w": 8,
         "h": 7
       },
@@ -806,7 +807,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 41,
+        "y": 43,
         "w": 8,
         "h": 7
       },

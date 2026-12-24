@@ -149,6 +149,34 @@ class AiDashboardTest {
                 .allSatisfy(name -> assertThat(scrape).contains("\n" + name + "{"));
     }
 
+    @Test
+    @DisplayName("실패 칸은 실패만 세고, 기간 칸은 누적값이 아니라 늘어난 수를 센다")
+    void panelsCountFailuresAndIncreases() throws Exception {
+        JsonNode dashboard = objectMapper.readTree(Files.readString(DASHBOARD));
+        int failurePanels = 0;
+        int countingExpressions = 0;
+        for (JsonNode panel : dashboard.path("panels")) {
+            boolean failure = panel.path("title").asString().contains("실패");
+            failurePanels += failure ? 1 : 0;
+            for (JsonNode target : panel.path("targets")) {
+                String expression = target.path("expr").asString();
+                if (failure) {
+                    assertThat(expression).contains("result=\"failure\"");
+                }
+                Matcher counted = Pattern.compile("ai_call_(duration_seconds_(count|sum)|tokens_\\w+_total)")
+                        .matcher(expression);
+                while (counted.find()) {
+                    countingExpressions++;
+                    assertThat(expression.substring(0, counted.start())).endsWith("increase(");
+                    assertThat(expression.substring(counted.end())).matches("(?s)\\{[^}]*}\\[(\\$__range|5m)].*");
+                }
+            }
+        }
+        // 칸이 사라지거나 이름이 바뀌어 아무것도 확인하지 않는 일을 막는다.
+        assertThat(failurePanels).isEqualTo(3);
+        assertThat(countingExpressions).isGreaterThanOrEqualTo(10);
+    }
+
     private AiCallRequest<Answer> request() {
         return new AiCallRequest<>(AiCallType.REQUIREMENT, null, null, null, "요약해 주세요", "글", Answer.class);
     }

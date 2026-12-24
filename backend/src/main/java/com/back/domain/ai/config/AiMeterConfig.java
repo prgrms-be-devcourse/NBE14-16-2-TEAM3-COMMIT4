@@ -44,7 +44,7 @@ public class AiMeterConfig {
                 if (!id.getName().startsWith("ai.call.")
                         || model == null
                         || model.equals(NONE)
-                        || model.equals(configuredModel)) {
+                        || (!configuredModel.isBlank() && model.equals(configuredModel))) {
                     return id;
                 }
                 return id.withTag(Tag.of(MODEL, OTHER));

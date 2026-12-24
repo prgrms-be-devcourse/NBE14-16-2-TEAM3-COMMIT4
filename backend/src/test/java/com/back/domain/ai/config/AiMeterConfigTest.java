@@ -35,6 +35,15 @@ class AiMeterConfigTest {
     }
 
     @Test
+    @DisplayName("설정이 비었으면 빈 모델 이름도 빈 채로 두지 않고 other 로 묶는다")
+    void blankModelNames() {
+        registry.config().meterFilter(AiMeterConfig.modelTagFilter(""));
+
+        assertThat(modelTag("ai.call.duration", "")).isEqualTo("other");
+        assertThat(modelTag("ai.call.tokens.input", "  ")).isEqualTo("other");
+    }
+
+    @Test
     @DisplayName("켜자마자 종류, 결과, 이유, 모델 갈래마다 호출 수와 토큰 수가 0 으로 있다")
     void startsAtZero() {
         AiMeterConfig.zeroMeters("configured-model").bindTo(registry);
