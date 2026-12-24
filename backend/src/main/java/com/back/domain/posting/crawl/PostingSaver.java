@@ -87,7 +87,7 @@ public class PostingSaver {
             return new Saved(result, posting.seenAgain(LocalDate.now(clock)), changedPostingId);
         }
         Company company = companyRepository
-                .findFirstByNameOrderById(companyName)
+                .findByExactName(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
         jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
         return new Saved(Result.CREATED, false, null);
