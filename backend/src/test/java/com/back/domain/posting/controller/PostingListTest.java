@@ -331,7 +331,7 @@ class PostingListTest {
     }
 
     @Test
-    @DisplayName("만료되거나 잘못된 토큰이면 목록은 로그인 전처럼 주고, SAVED 와 RECOMMENDED 는 401 이다")
+    @DisplayName("만료된 토큰이면 목록도 401 TOKEN_EXPIRED 이고, 잘못된 토큰이면 로그인 전처럼 준다")
     void badToken() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "list-expired@example.com");
         JobPosting crawled = crawled(null);
@@ -341,18 +341,20 @@ class PostingListTest {
         String expired = new JwtProvider(new JwtProperties(jwtProperties.secret(), Duration.ofNanos(1)))
                 .createAccessToken(userId);
 
-        for (String token : List.of(expired, "broken")) {
-            assertListed(
-                    mockMvc.perform(get(URL).param("query", COMPANY)
-                                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
-                            .andExpect(jsonPath("$.data.items[0].myApplication").value(nullValue())),
-                    crawled);
-        }
-        for (String view : List.of("SAVED", "RECOMMENDED")) {
-            mockMvc.perform(get(URL).param("view", view).header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+        for (String view : List.of("", "ALL", "SAVED", "RECOMMENDED")) {
+            MockHttpServletRequestBuilder request = get(URL).header(HttpHeaders.AUTHORIZATION, "Bearer " + expired);
+            if (!view.isEmpty()) {
+                request.param("view", view);
+            }
+            mockMvc.perform(request)
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
         }
+        // 명세 0-1 은 공개 조회에 잘못된 토큰이 온 경우를 정하지 않았다.
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY).header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
+                        .andExpect(jsonPath("$.data.items[0].myApplication").value(nullValue())),
+                crawled);
     }
 
     @Test
