@@ -85,7 +85,7 @@ pnpm dev                     # http://localhost:3000
 docker compose --profile monitoring up -d
 ```
 
-`http://localhost:3001`에 `admin`과 넣은 비밀번호로 들어가면 "서류핏" 폴더에 "서버 상태" 상황판이 있습니다. 상황판만 끌 때는 `docker compose --profile monitoring stop grafana prometheus`입니다(`down`은 MySQL과 Redis까지 끕니다).
+`http://localhost:3001`에 `admin`과 넣은 비밀번호로 들어가면 "서류핏" 폴더에 "서버 상태"와 "AI 호출" 상황판이 있습니다. AI 호출 상황판의 모델 이름은 설정한 모델, other, none 셋으로만 나뉩니다. 상황판만 끌 때는 `docker compose --profile monitoring stop grafana prometheus`입니다(`down`은 MySQL과 Redis까지 끕니다).
 
 - 흐름: 백엔드가 관리용 포트 9091(`/actuator/prometheus`)에 숫자를 내놓음 → Prometheus(`http://localhost:9090`)가 15초마다 읽음 → Grafana가 그림
 - 9091은 내 컴퓨터 안에서만 열립니다. 서비스 포트 8080에서는 Actuator 주소가 열리지 않습니다
