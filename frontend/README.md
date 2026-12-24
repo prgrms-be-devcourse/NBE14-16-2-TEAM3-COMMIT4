@@ -1,6 +1,6 @@
 # frontend
 
-서류핏 화면 (Next.js App Router, TypeScript, 공용 CSS + CSS Module, TanStack Query)
+최최종 화면 (Next.js App Router, TypeScript, 공용 CSS + CSS Module, TanStack Query)
 
 ## 준비
 

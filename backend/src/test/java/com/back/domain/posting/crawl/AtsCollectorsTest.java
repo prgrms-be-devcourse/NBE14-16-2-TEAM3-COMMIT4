@@ -61,6 +61,9 @@ class AtsCollectorsTest {
     private PostingCloser closer;
 
     @Autowired
+    private PostingChangeNotifier notifier;
+
+    @Autowired
     private JobPostingRepository jobPostingRepository;
 
     @Autowired
@@ -116,6 +119,7 @@ class AtsCollectorsTest {
                                 properties,
                                 clock),
                         closer,
+                        notifier,
                         new CrawlMetrics(new SimpleMeterRegistry()))
                 .run("all");
         entityManager.flush();

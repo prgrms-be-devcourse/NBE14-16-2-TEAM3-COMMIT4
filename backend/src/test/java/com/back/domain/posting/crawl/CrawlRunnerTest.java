@@ -70,6 +70,9 @@ class CrawlRunnerTest {
     private PostingCloser closer;
 
     @Autowired
+    private PostingChangeNotifier notifier;
+
+    @Autowired
     private CompanyRepository companyRepository;
 
     @Autowired
@@ -128,6 +131,7 @@ class CrawlRunnerTest {
                 new RequestThrottle(() -> 0L, duration -> {}),
                 saver,
                 closer,
+                notifier,
                 new CrawlMetrics(meters));
     }
 
@@ -769,7 +773,7 @@ class CrawlRunnerTest {
         doThrow(new IllegalStateException(BODY)).when(failing).closeExpired();
         CrawlProperties properties = new CrawlProperties("all", "", Map.of(), List.of(), List.of());
 
-        new CrawlRunner(List.of(), properties, site, null, saver, failing, new CrawlMetrics(registry))
+        new CrawlRunner(List.of(), properties, site, null, saver, failing, notifier, new CrawlMetrics(registry))
                 .run((ApplicationArguments) null);
 
         assertThat(output).contains("마감 처리 실패").doesNotContain(BODY);
