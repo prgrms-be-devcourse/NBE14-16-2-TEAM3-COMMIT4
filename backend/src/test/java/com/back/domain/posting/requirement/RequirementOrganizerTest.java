@@ -1,7 +1,12 @@
 package com.back.domain.posting.requirement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiFailure;
@@ -14,6 +19,7 @@ import com.back.support.RequirementFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -66,6 +72,30 @@ class RequirementOrganizerTest {
 
     private RequirementOrganizer organizer(AiClient client, boolean realPostingsEnabled) {
         return organizers.organizer(client, realPostingsEnabled, mock(PostingBodyReader.class));
+    }
+
+    @Test
+    @DisplayName("수집 공고는 서버 전체 하루 상한에 닿으면 원문도 열지 않고, 가져온 공고는 상관없다")
+    void collectedDailyCap() {
+        Long first = fixture.crawled("https://example.com/jobs/cap-1");
+        Long second = fixture.crawled("https://example.com/jobs/cap-2");
+        Long imported = fixture.imported(userId, URL, BODY);
+        Integer today = jdbcTemplate.queryForObject(
+                "select count(*) from ai_call_logs where user_id is null and call_type = 'REQUIREMENT'"
+                        + " and started_at >= current_date",
+                Integer.class);
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 원문"));
+        RequirementOrganizer organizer = organizers.organizer(aiClient, false, today + 1, reader);
+        aiClient.fail(AiFailure.PROVIDER_ERROR).reply(EMPTY);
+
+        // 실패한 호출도 센다.
+        assertThat(organizer.organize(first)).isEqualTo(Outcome.FAILED);
+        assertThat(organizer.organize(second)).isEqualTo(Outcome.SKIPPED);
+        assertThat(organizer.organize(imported)).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.status(second)).isEqualTo("PENDING");
+        verify(reader, times(1)).read(anyLong(), anyString(), anyString());
     }
 
     @Test

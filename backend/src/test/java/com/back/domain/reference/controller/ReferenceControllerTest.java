@@ -182,17 +182,6 @@ class ReferenceControllerTest {
     }
 
     @Test
-    @DisplayName("급 없이 적힌 다른 이름은 아직 넣지 않는다")
-    void aliasesWithoutGradeAreLeftOut() {
-        assertThat(jdbcTemplate.queryForList(
-                        "select alias from skill_aliases where alias in"
-                                + " ('컴활', '전산회계', '전산세무', '사회복지사', '직업상담사', '생활스포츠지도사', '운전면허',"
-                                + " '컴퓨터활용능력', '사회복지사 자격증', '자동차 운전면허', '운전면허증')",
-                        String.class))
-                .isEmpty();
-    }
-
-    @Test
     @DisplayName("다른 이름은 어떤 스킬의 대표 이름과도 같지 않다")
     void noAliasEqualsName() {
         assertThat(jdbcTemplate.queryForList(

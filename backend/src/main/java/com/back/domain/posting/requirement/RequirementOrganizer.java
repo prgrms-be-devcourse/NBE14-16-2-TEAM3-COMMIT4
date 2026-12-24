@@ -4,6 +4,7 @@ import com.back.domain.ai.client.AiCallException;
 import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.ai.repository.AiCallLogRepository;
 import com.back.domain.ai.service.AiCallRequest;
 import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
@@ -26,6 +27,8 @@ import com.back.domain.reference.repository.TalentTagRepository;
 import com.back.global.exception.BusinessException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +79,8 @@ public class RequirementOrganizer {
     private final AiCallService aiCallService;
     private final RequirementProperties properties;
     private final PostingBodyReader bodyReader;
+    private final AiCallLogRepository aiCallLogRepository;
+    private final Clock clock;
     private final JobPostingRepository jobPostingRepository;
     private final PostingRequirementRepository requirementRepository;
     private final PostingRequirementSkillRepository requirementSkillRepository;
@@ -104,6 +109,10 @@ public class RequirementOrganizer {
         if (!aiClient.isConnected() || !properties.allows(target.sourceUrl())) {
             return Outcome.SKIPPED;
         }
+        // 주인 없는 호출은 사용자 상한에 걸리지 않아 서버 전체로 막는다. 넘은 공고는 그대로 두어 다음 날 정리한다.
+        if (target.ownerUserId() == null && collectedCallsToday() >= properties.collectedDailyCap()) {
+            return Outcome.SKIPPED;
+        }
         // 저장된 본문이 없는 수집 공고는 원문을 다시 읽는다. 읽은 글은 이 메서드 밖에 남기지 않는다.
         boolean notStored = target.description() == null;
         String body = target.description();
@@ -119,6 +128,11 @@ public class RequirementOrganizer {
             }
         }
         return ask(target, body, notStored);
+    }
+
+    private long collectedCallsToday() {
+        return aiCallLogRepository.countByUserIdIsNullAndCallTypeAndStartedAtGreaterThanEqual(
+                AiCallType.REQUIREMENT, LocalDate.now(clock).atStartOfDay());
     }
 
     private Target target(long postingId) {

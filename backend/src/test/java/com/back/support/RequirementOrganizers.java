@@ -66,6 +66,11 @@ public class RequirementOrganizers {
 
     public RequirementOrganizer organizer(
             AiClient aiClient, boolean realPostingsEnabled, PostingBodyReader bodyReader) {
+        return organizer(aiClient, realPostingsEnabled, Integer.MAX_VALUE, bodyReader);
+    }
+
+    public RequirementOrganizer organizer(
+            AiClient aiClient, boolean realPostingsEnabled, int collectedDailyCap, PostingBodyReader bodyReader) {
         Clock clock = Clock.system(ZoneId.of("Asia/Seoul"));
         AiProperties properties = new AiProperties(
                 Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), null, Duration.ofSeconds(5));
@@ -82,8 +87,10 @@ public class RequirementOrganizers {
         return new RequirementOrganizer(
                 aiClient,
                 aiCallService,
-                new RequirementProperties(realPostingsEnabled),
+                new RequirementProperties(realPostingsEnabled, collectedDailyCap),
                 bodyReader,
+                aiCallLogRepository,
+                clock,
                 jobPostingRepository,
                 requirementRepository,
                 requirementSkillRepository,

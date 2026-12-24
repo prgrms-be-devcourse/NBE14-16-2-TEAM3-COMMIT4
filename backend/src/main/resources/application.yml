@@ -91,6 +91,8 @@ app:
     # 실제 공고도 AI 에 보낼지. 꺼 두면 시험용 주소(example.com, .example, .test)의 공고만 정리한다.
     # 무료 AI 서비스를 쓰는 동안에는 켜지 않는다.
     real-postings-enabled: ${AI_REAL_POSTINGS_ENABLED:false}
+    # 수집 공고 요건 정리의 서버 전체 하루 상한. 넘친 공고는 다음 날 정리한다.
+    collected-daily-cap: ${AI_COLLECTED_DAILY_CAP:300}
     gemini:
       # 키는 환경 변수로만 넣는다. 비어 있으면 AI 를 부르지 않는다. 넣으면 문서 검토와 분석도 Gemini 로 나간다.
       api-key: ${GEMINI_API_KEY:}

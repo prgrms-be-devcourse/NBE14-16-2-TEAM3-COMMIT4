@@ -21,4 +21,7 @@ public interface AiCallLogRepository extends JpaRepository<AiCallLog, Long> {
                     + " and (l.counted = true or (l.errorCode = :inProgress and l.startedAt >= :alive))")
     long countUsedOrInProgress(
             Long userId, AiCallType callType, LocalDateTime from, LocalDateTime alive, String inProgress);
+
+    /** 주인 없는 호출(수집 공고 요건 정리)의 수. */
+    long countByUserIdIsNullAndCallTypeAndStartedAtGreaterThanEqual(AiCallType callType, LocalDateTime from);
 }
