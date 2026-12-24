@@ -141,6 +141,21 @@ class ScheduleControllerTest {
     }
 
     @Test
+    @DisplayName("시간에 초나 소수 초가 있으면 추가할 수 없다")
+    void addWithSeconds() throws Exception {
+        Long applicationId = saveApplication("토스");
+
+        for (String schedule : List.of(
+                schedule("2026-12-23", "14:00:10", "14:00:50"),
+                schedule("2026-12-23", "14:00", "15:00:30"),
+                schedule("2026-12-23", "14:00:00.5", null))) {
+            add(applicationId, schedule)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+    }
+
+    @Test
     @DisplayName("종류나 날짜가 없거나 제목이 100자를 넘으면 400 이다")
     void addWithInvalidInput() throws Exception {
         Long applicationId = saveApplication("토스");
@@ -275,6 +290,8 @@ class ScheduleControllerTest {
                 "{\"startTime\": \"15:00\"}",
                 "{\"endTime\": \"13:00\"}",
                 "{\"startTime\": null}",
+                "{\"startTime\": \"14:00:10\"}",
+                "{\"endTime\": \"15:00:00.5\"}",
                 "{\"title\": \"%s\"}".formatted("가".repeat(101)))) {
             update(id, changes)
                     .andExpect(status().isBadRequest())

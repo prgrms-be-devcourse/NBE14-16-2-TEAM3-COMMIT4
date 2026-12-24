@@ -13,6 +13,7 @@ import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -69,9 +70,16 @@ public class ScheduleService {
     }
 
     private static void checkTime(LocalTime startTime, LocalTime endTime) {
+        if (hasSeconds(startTime) || hasSeconds(endTime)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "시간은 분 단위로 넣어 주세요.");
+        }
         if (endTime != null && (startTime == null || !endTime.isAfter(startTime))) {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "끝 시간은 시작 시간과 함께, 시작 시간보다 늦게 넣어 주세요.");
         }
+    }
+
+    private static boolean hasSeconds(LocalTime time) {
+        return time != null && !time.equals(time.truncatedTo(ChronoUnit.MINUTES));
     }
 
     private static String titleOrDefault(String title, Application application, ScheduleKind kind) {
