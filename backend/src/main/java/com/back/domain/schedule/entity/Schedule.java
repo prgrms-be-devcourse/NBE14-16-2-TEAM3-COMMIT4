@@ -27,6 +27,8 @@ import org.hibernate.type.SqlTypes;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Schedule {
 
+    public static final int MAX_TITLE_LENGTH = 100;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -44,7 +46,7 @@ public class Schedule {
     @Column(name = "kind", nullable = false, length = 15)
     private ScheduleKind kind;
 
-    @Column(name = "title", nullable = false, length = 100)
+    @Column(name = "title", nullable = false, length = MAX_TITLE_LENGTH)
     private String title;
 
     @Column(name = "schedule_date", nullable = false)
@@ -55,4 +57,24 @@ public class Schedule {
 
     @Column(name = "end_time")
     private LocalTime endTime;
+
+    public Schedule(
+            ApplicationStatusHistory statusHistory,
+            ScheduleKind kind,
+            String title,
+            LocalDate date,
+            LocalTime startTime,
+            LocalTime endTime) {
+        this.application = statusHistory.getApplication();
+        this.statusHistory = statusHistory;
+        change(kind, title, date, startTime, endTime);
+    }
+
+    public void change(ScheduleKind kind, String title, LocalDate date, LocalTime startTime, LocalTime endTime) {
+        this.kind = kind;
+        this.title = title;
+        this.date = date;
+        this.startTime = startTime;
+        this.endTime = endTime;
+    }
 }

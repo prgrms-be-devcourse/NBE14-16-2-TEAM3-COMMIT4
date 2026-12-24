@@ -2,7 +2,9 @@ package com.back.domain.schedule.repository;
 
 import com.back.domain.schedule.entity.Schedule;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
@@ -13,4 +15,22 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
             order by s.date, s.startTime nulls last, s.id
             """)
     List<Schedule> findByApplicationId(Long applicationId);
+
+    Optional<Schedule> findByIdAndApplicationUserId(Long id, Long userId);
+
+    @Modifying
+    @Query("delete from Schedule s where s.id = :id and s.application.userId = :userId")
+    int deleteByIdAndUserId(Long id, Long userId);
+
+    @Query("""
+            select other from Schedule mine
+            join Schedule other on other.date = mine.date and other.id <> mine.id
+            where mine.id = :scheduleId
+              and other.application.userId = mine.application.userId
+              and (other.startTime = mine.startTime
+                   or (other.startTime < coalesce(mine.endTime, mine.startTime)
+                       and mine.startTime < coalesce(other.endTime, other.startTime)))
+            order by other.startTime, other.id
+            """)
+    List<Schedule> findOverlaps(Long scheduleId);
 }
