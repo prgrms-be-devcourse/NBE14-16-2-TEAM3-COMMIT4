@@ -66,30 +66,35 @@ public class AiCallService {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("AI 는 트랜잭션 밖에서 불러야 합니다.");
         }
-        AiUsageService.Slot slot = aiUsageService.reserve(request.callType(), request.userId());
-        // 성공이든 실패든 기록을 남긴 뒤에 자리를 푼다.
-        try {
-            return callReserved(request, save);
-        } finally {
-            slot.release();
-        }
-    }
-
-    private <T, R> R callReserved(AiCallRequest<T> request, Function<? super T, AiSaved<R>> save) {
         LocalDateTime startedAt = LocalDateTime.now(clock);
+        long logId = recordStart(request, startedAt);
         try {
             AiReply reply = ask(request);
             T answer = parse(reply, request.answerType());
-            return save(request, startedAt, reply, answer, save);
+            return save(request, logId, startedAt, reply, answer, save);
         } catch (AiCallException e) {
             log.warn("AI 호출 실패: 종류={}, 까닭={}", request.callType(), e.getFailure());
-            recordFailure(request, startedAt, e);
+            recordFailure(request, logId, startedAt, e);
             if (e.getFailure() == AiFailure.INTERRUPTED) {
                 // 표시를 먼저 되돌리면 실패 기록을 저장하지 못한다.
                 Thread.currentThread().interrupt();
             }
             throw e;
         }
+    }
+
+    /** 횟수를 확인하고 부르기 전 기록을 남긴다. 사용자 행 잠금은 이 짧은 트랜잭션에서만 잡는다. 남기지 못하면 부르지 않는다. */
+    private long recordStart(AiCallRequest<?> request, LocalDateTime startedAt) {
+        return transaction.execute(status -> {
+            aiUsageService.checkAvailableWithLock(request.callType(), request.userId());
+            return aiCallLogRepository
+                    .save(AiCallLog.started(call(request, null, startedAt, startedAt)))
+                    .getId();
+        });
+    }
+
+    private void finish(long logId, AiCallLog outcome) {
+        aiCallLogRepository.findById(logId).orElseThrow().finishAs(outcome);
     }
 
     private AiReply ask(AiCallRequest<?> request) {
@@ -131,6 +136,7 @@ public class AiCallService {
 
     private <T, R> R save(
             AiCallRequest<T> request,
+            long logId,
             LocalDateTime startedAt,
             AiReply reply,
             T answer,
@@ -139,8 +145,7 @@ public class AiCallService {
         try {
             R value = transaction.execute(status -> {
                 AiSaved<R> saved = save.apply(answer);
-                aiCallLogRepository.save(
-                        AiCallLog.success(call, saved.counted(), reply.inputTokens(), reply.outputTokens()));
+                finish(logId, AiCallLog.success(call, saved.counted(), reply.inputTokens(), reply.outputTokens()));
                 return saved.value();
             });
             // 저장이 끝난 뒤에 세어야 ai_call_logs 와 맞는다.
@@ -153,12 +158,12 @@ public class AiCallService {
     }
 
     /** 실패 기록까지 실패해도 원래 실패를 가리지 않는다. */
-    private void recordFailure(AiCallRequest<?> request, LocalDateTime startedAt, AiCallException failure) {
+    private void recordFailure(AiCallRequest<?> request, long logId, LocalDateTime startedAt, AiCallException failure) {
         AiCall call = finished(request, failure.getModel(), startedAt);
         String reason = failure.getFailure().name();
         try {
-            transaction.executeWithoutResult(status -> aiCallLogRepository.save(
-                    AiCallLog.failed(call, reason, failure.getInputTokens(), failure.getOutputTokens())));
+            transaction.executeWithoutResult(status ->
+                    finish(logId, AiCallLog.failed(call, reason, failure.getInputTokens(), failure.getOutputTokens())));
             measure(call, "failure", reason, failure.getInputTokens(), failure.getOutputTokens());
         } catch (RuntimeException e) {
             log.error("AI 실패 기록을 남기지 못함: {}", e.getClass().getName());
@@ -186,6 +191,11 @@ public class AiCallService {
     }
 
     private AiCall finished(AiCallRequest<?> request, String model, LocalDateTime startedAt) {
+        return call(request, model, startedAt, LocalDateTime.now(clock));
+    }
+
+    private static AiCall call(
+            AiCallRequest<?> request, String model, LocalDateTime startedAt, LocalDateTime finishedAt) {
         return new AiCall(
                 request.userId(),
                 request.callType(),
@@ -193,7 +203,7 @@ public class AiCallService {
                 request.postingId(),
                 model,
                 startedAt,
-                LocalDateTime.now(clock));
+                finishedAt);
     }
 
     private static AiCallException failedAfterReply(AiFailure failure, AiReply reply) {

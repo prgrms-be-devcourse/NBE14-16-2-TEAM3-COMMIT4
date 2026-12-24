@@ -4,6 +4,7 @@ import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.entity.AiCallType;
 import java.time.LocalDateTime;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 public interface AiCallLogRepository extends JpaRepository<AiCallLog, Long> {
 
@@ -13,4 +14,11 @@ public interface AiCallLogRepository extends JpaRepository<AiCallLog, Long> {
 
     /** 성공 여부, 횟수에 넣었는지와 상관없이 부른 수. 한 종류는 뺀다. */
     long countByUserIdAndCallTypeNotAndStartedAtGreaterThanEqual(Long userId, AiCallType excluded, LocalDateTime from);
+
+    /** 사용 횟수에 넣은 호출과, {@code alive} 뒤에 시작해 아직 끝나지 않은 호출의 수. */
+    @Query(
+            "select count(l) from AiCallLog l where l.userId = :userId and l.callType = :callType and l.startedAt >= :from"
+                    + " and (l.counted = true or (l.errorCode = :inProgress and l.startedAt >= :alive))")
+    long countUsedOrInProgress(
+            Long userId, AiCallType callType, LocalDateTime from, LocalDateTime alive, String inProgress);
 }

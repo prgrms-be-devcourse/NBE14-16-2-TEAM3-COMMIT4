@@ -11,6 +11,7 @@ import com.back.domain.ai.client.AiCallException;
 import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.client.AiReply;
 import com.back.domain.ai.config.AiProperties;
+import com.back.domain.ai.entity.AiCall;
 import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.entity.AiCallResult;
 import com.back.domain.ai.entity.AiCallType;
@@ -35,6 +36,13 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,8 +55,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -78,9 +87,6 @@ class AiCallServiceTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private StringRedisTemplate redis;
 
     private final ScriptedAiClient aiClient = new ScriptedAiClient();
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
@@ -417,24 +423,105 @@ class AiCallServiceTest {
     }
 
     @Test
-    @DisplayName("실패하거나 거절된 호출의 자리는 풀리고, 시간이 지난 자리는 세지 않는다")
-    void slotsAreReleased() {
-        AiCallService service = service(NOW, 2, Duration.ofSeconds(5));
-        aiClient.fail(AiFailure.PROVIDER_ERROR).reply("{\"summary\": \"x\"}");
-        assertThatThrownBy(() -> service.call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
-                .isInstanceOf(AiCallException.class);
-        // 서버가 죽어 남은 자리
-        redis.opsForZSet().add(slotKey(), "ANALYSIS:left-over", 1);
+    @DisplayName("남은 횟수가 하나일 때 동시에 출발한 두 요청 중 정확히 하나만 AI 를 부른다")
+    void exactlyOneOfTwoStartingTogether() throws Exception {
+        AiCallService service = service(NOW, 1, Duration.ofSeconds(5));
+        for (int round = 1; round <= 10; round++) {
+            aiClient.reply("{\"summary\": \"x\"}").reply("{\"summary\": \"x\"}");
+            CyclicBarrier start = new CyclicBarrier(2);
+            Callable<Boolean> call = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                try {
+                    service.call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(null));
+                    return true;
+                } catch (BusinessException e) {
+                    return false;
+                }
+            };
+            try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+                List<Future<Boolean>> results = threads.invokeAll(List.of(call, call));
 
-        service.call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(null));
-        assertThatThrownBy(() -> service.call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
-                .isInstanceOf(BusinessException.class);
-
-        assertThat(redis.opsForZSet().size(slotKey())).isZero();
+                assertThat(List.of(results.get(0).get(), results.get(1).get()))
+                        .as("%d번째", round)
+                        .containsExactlyInAnyOrder(true, false);
+            }
+            assertThat(aiClient.prompts()).hasSize(round);
+            jdbcTemplate.update("delete from ai_call_logs where id > ?", lastLogId);
+        }
     }
 
-    private String slotKey() {
-        return "ai:inflight:" + userId;
+    @Test
+    @DisplayName("AI 를 부르기 전에 실패 기록을 먼저 남긴다")
+    void recordsBeforeCalling() {
+        aiClient.then(prompt -> {
+            AiCallLog log = onlyLog();
+            assertThat(log.getResult()).isEqualTo(AiCallResult.FAILED);
+            assertThat(log.getErrorCode()).isEqualTo("IN_PROGRESS");
+            return new AiReply("{\"summary\": \"x\"}", ScriptedAiClient.MODEL, 1, 1);
+        });
+
+        service(NOW).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(null));
+
+        assertThat(onlyLog().getResult()).isEqualTo(AiCallResult.SUCCESS);
+        assertThat(onlyLog().getErrorCode()).isNull();
+    }
+
+    @Test
+    @DisplayName("기록을 먼저 남기지 못하면 AI 를 부르지 않는다")
+    void noCallWithoutRecord() {
+        AiCallLogRepository broken = mock(AiCallLogRepository.class);
+        when(broken.save(any())).thenThrow(new IllegalStateException("저장 실패"));
+
+        assertThatThrownBy(() -> service(NOW, broken, transactionTemplate, null)
+                        .call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(aiClient.prompts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("부른 뒤에 기록을 고치지 못해도 그 호출은 상한에 센다")
+    void countsEvenWhenTheResultIsLost() {
+        AtomicInteger transactions = new AtomicInteger();
+        TransactionOperations onlyFirst = new TransactionOperations() {
+            @Override
+            public <T> T execute(TransactionCallback<T> action) {
+                if (transactions.incrementAndGet() > 1) {
+                    throw new IllegalStateException("DB 끊김");
+                }
+                return transactionTemplate.execute(action);
+            }
+        };
+        aiClient.reply("{\"summary\": \"x\"}");
+        assertThatThrownBy(() -> service(NOW, aiCallLogRepository, onlyFirst, 1)
+                        .call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
+                .isInstanceOf(AiCallException.class);
+
+        assertThatThrownBy(() -> service(NOW, 1, Duration.ofSeconds(5))
+                        .call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
+                .isInstanceOf(BusinessException.class);
+        assertThat(aiClient.prompts()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("끝나지 않고 남은 기록은 AI 를 기다리는 시간이 지나면 종류별 횟수에서 빠진다")
+    void leftOverStopsCountingForTheType() {
+        for (int i = 0; i < 5; i++) {
+            unfinished(NOW.minusSeconds(30));
+        }
+        assertThatThrownBy(() -> service(NOW).call(request(AiCallType.ANALYSIS, userId), AiCallServiceTest::unused))
+                .isInstanceOf(BusinessException.class);
+        aiClient.reply("{\"summary\": \"x\"}");
+
+        // 제한 시간 5초에 1분을 더한 것보다 오래됐다.
+        service(NOW.plusMinutes(1)).call(request(AiCallType.ANALYSIS, userId), answer -> AiSaved.counted(null));
+
+        assertThat(aiClient.prompts()).hasSize(1);
+    }
+
+    private void unfinished(LocalDateTime startedAt) {
+        AiCall call = new AiCall(userId, AiCallType.ANALYSIS, null, null, null, startedAt, startedAt);
+        transactionTemplate.executeWithoutResult(status -> aiCallLogRepository.save(AiCallLog.started(call)));
     }
 
     /** first 가 AI 를 기다리는 동안 second 를 부른다. second 가 막혔으면 그 까닭, 통과했으면 null. */
@@ -536,12 +623,29 @@ class AiCallServiceTest {
         Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
         AiProperties properties =
                 new AiProperties(Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, timeout);
-        AiUsageService usageService = new AiUsageService(aiCallLogRepository, userRepository, properties, clock, redis);
+        AiUsageService usageService = new AiUsageService(aiCallLogRepository, userRepository, properties, clock);
         return new AiCallService(
                 aiClient,
                 usageService,
                 aiCallLogRepository,
                 transactionTemplate,
+                objectMapper,
+                validator,
+                properties,
+                clock,
+                meterRegistry);
+    }
+
+    private AiCallService service(
+            LocalDateTime now, AiCallLogRepository logs, TransactionOperations transaction, Integer dailyCallCap) {
+        Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
+        AiProperties properties = new AiProperties(
+                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, Duration.ofSeconds(5));
+        return new AiCallService(
+                aiClient,
+                new AiUsageService(logs, userRepository, properties, clock),
+                logs,
+                transaction,
                 objectMapper,
                 validator,
                 properties,
