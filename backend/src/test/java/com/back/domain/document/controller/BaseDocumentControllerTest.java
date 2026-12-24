@@ -34,7 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 베이스 문서 보기와 정하기. 검토 결과를 만드는 API 가 아직 없어서(CM4-10) 결과 행은 SQL 로 넣는다. */
+/** 베이스 문서 보기와 정하기. 검토 결과 행은 SQL 로 넣는다. */
 @IntegrationTest
 @AutoConfigureMockMvc
 class BaseDocumentControllerTest {

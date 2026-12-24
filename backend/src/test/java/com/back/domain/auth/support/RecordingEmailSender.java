@@ -1,6 +1,7 @@
 package com.back.domain.auth.support;
 
 import com.back.domain.auth.mail.EmailSender;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -13,13 +14,13 @@ public class RecordingEmailSender implements EmailSender {
     private final Set<String> failing = ConcurrentHashMap.newKeySet();
 
     @Override
-    public void sendSignupCode(String email, String code) {
+    public void sendSignupCode(String email, String code, Duration validFor) {
         failIfChosen(email);
         codes.put(email, code);
     }
 
     @Override
-    public void sendPasswordResetLink(String email, String link) {
+    public void sendPasswordResetLink(String email, String link, Duration validFor) {
         failIfChosen(email);
         links.put(email, link);
     }

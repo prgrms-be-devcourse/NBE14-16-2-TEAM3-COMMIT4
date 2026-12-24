@@ -13,7 +13,7 @@ public record DocumentDetailResponse(
      *
      * @param attachedCount 이 버전을 붙인 지원 수
      * @param deletable 지원에 붙였거나 베이스인 버전은 false
-     * @param review 이 버전의 검토. 검토는 CM4-10 에서 만들므로 지금은 항상 null 이다.
+     * @param review 이 버전의 검토. 검토한 적이 없으면 null
      */
     public record Version(
             Long id,

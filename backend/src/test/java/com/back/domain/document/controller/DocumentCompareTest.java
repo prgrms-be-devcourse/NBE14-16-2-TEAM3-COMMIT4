@@ -15,6 +15,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.back.domain.document.support.DocumentFixture;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
+import java.text.Normalizer;
 import java.util.List;
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterEach;
@@ -223,6 +224,42 @@ class DocumentCompareTest {
         for (int i = 0; i < 3; i++) {
             expectError(compare(tooLong, ok, "CHANGES"), 409, "COMPARE_TOO_LARGE")
                     .andExpect(jsonPath("$.error.details.versionIds", containsInAnyOrder(tooLong.intValue())));
+        }
+    }
+
+    @Test
+    @DisplayName("한글이 자모로 풀린 글(NFD)과 합친 글(NFC)은 같은 줄로 보고, 합친 글자로 준다")
+    void normalizesHangul() throws Exception {
+        String text = "경력 사항\n결제 API 개발";
+        Long nfd = addVersion(Normalizer.normalize(text, Normalizer.Form.NFD));
+        Long nfc = addVersion(text);
+
+        expectLines(compare(nfd, nfc, "CHANGES"), "{\"type\": \"SKIPPED\", \"count\": 2}");
+        expectLines(compare(nfc, nfd, "FULL"), """
+                {"type": "SAME", "text": "경력 사항"}, {"type": "SAME", "text": "결제 API 개발"}
+                """);
+    }
+
+    @Test
+    @DisplayName("글자 수 한도는 저장된 글로 센다. 자모로 풀려 20만 자를 넘은 글은 합치면 짧아져도 409 다")
+    void textLengthLimitWithNfd() throws Exception {
+        String nfd = Normalizer.normalize("각", Normalizer.Form.NFD); // 세 글자
+        Long ok = addVersion("a");
+        Long max = addVersion(nfd.repeat(MAX_TEXT_LENGTH / 3));
+        Long over = addVersion(nfd.repeat(MAX_TEXT_LENGTH / 3 + 1));
+
+        compare(ok, max, "FULL").andExpect(status().isOk());
+        expectError(compare(ok, over, "FULL"), 409, "COMPARE_TOO_LARGE");
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName("글자에 붙는 기호를 뒤섞어 한도까지 채운 글도 금방 비교한다. 글 전체를 NFC 로 바꾸면 하나에 몇 초씩 걸린다")
+    void combiningMarksAreFast() throws Exception {
+        Long marks = addVersion("\u0301\u0316".repeat(MAX_TEXT_LENGTH / 2));
+
+        for (int i = 0; i < 3; i++) {
+            expectLines(compare(marks, marks, "CHANGES"), "{\"type\": \"SKIPPED\", \"count\": 1}");
         }
     }
 
