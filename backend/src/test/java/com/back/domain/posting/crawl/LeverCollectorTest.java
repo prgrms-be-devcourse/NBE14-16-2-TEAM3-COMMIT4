@@ -283,4 +283,19 @@ class LeverCollectorTest {
 
         assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
     }
+
+    @Test
+    @DisplayName("근무지 목록이 배열이 아니면 마감을 미룬다")
+    void keepsOpenWhenAllLocationsIsNotArray() {
+        page(0, seoul(1, 2));
+        crawl();
+
+        List<Map<String, Object>> second = seoul(1, 2);
+        second.get(1).remove("country");
+        second.get(1).put("categories", Map.of("location", "Head Office", "allLocations", false));
+        page(0, second);
+        crawl();
+
+        assertThat(collected()).containsEntry("2", PostingStatus.OPEN);
+    }
 }

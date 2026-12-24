@@ -67,7 +67,9 @@ class LeverCollector extends AtsCollector {
         JsonNode first = categories.path("location");
         locations.add(placeText(first));
         boolean malformed = notText(first);
-        for (JsonNode location : categories.path("allLocations")) {
+        JsonNode all = categories.path("allLocations");
+        malformed |= !all.isArray() && !all.isNull() && !all.isMissingNode();
+        for (JsonNode location : all) {
             locations.add(placeText(location));
             malformed |= notText(location);
         }
