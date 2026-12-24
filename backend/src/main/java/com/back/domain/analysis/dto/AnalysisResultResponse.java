@@ -42,7 +42,10 @@ public record AnalysisResultResponse(
                         .sorted(Comparator.comparing(TailoredAnalysisItem::getRequirementKind))
                         .map(Item::from)
                         .toList(),
-                documents.stream().map(Document::from).toList(),
+                documents.stream()
+                        .sorted(Comparator.comparing(TailoredAnalysisDocument::getDocType))
+                        .map(Document::from)
+                        .toList(),
                 analysis.getCreatedAt().atZone(ZoneId.systemDefault()).toOffsetDateTime());
     }
 

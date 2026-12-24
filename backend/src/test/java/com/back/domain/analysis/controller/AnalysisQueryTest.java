@@ -114,6 +114,51 @@ class AnalysisQueryTest {
                 .andExpect(jsonPath("$.data.items[*].postingQuote", Matchers.contains("필수1", "필수2", "우대", "협업")));
     }
 
+    @Test
+    @DisplayName("공고 요건을 다시 정리해 지워져도 열리고 공고 문장은 남는다")
+    void deletedRequirement() throws Exception {
+        Long postingId = posting("토스", "Server Developer");
+        Long analysisId = done(userId, postingId, null);
+        item(analysisId, requirement(postingId, "REQUIRED", "AWS"), "REQUIRED", "AWS 운영 경험", null, null);
+        jdbc.update("delete from posting_requirements where posting_id = ?", postingId);
+
+        open(analysisId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].requirementId").value((Object) null))
+                .andExpect(jsonPath("$.data.items[0].postingQuote").value("AWS 운영 경험"));
+    }
+
+    @Test
+    @DisplayName("파일이 지워져도 열리고 이름은 남으며 fileAvailable 은 false 다. 문서는 이력서, 포트폴리오, 자기소개서 순이다")
+    void deletedFile() throws Exception {
+        Long analysisId = done(userId, posting("토스", "Server Developer"), null);
+        Long fileId = fixture.addFile(userId);
+        document(analysisId, "COVER_LETTER", fixture.addFile(userId), "자기소개서 v1");
+        document(analysisId, "PORTFOLIO", fixture.addFile(userId), "포트폴리오 v2");
+        document(analysisId, "RESUME", fileId, "이력서 v3");
+        jdbc.update("delete from stored_files where id = ?", fileId);
+
+        open(analysisId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.documents[*].label", Matchers.contains("이력서 v3", "포트폴리오 v2", "자기소개서 v1")))
+                .andExpect(jsonPath("$.data.documents[*].fileAvailable", Matchers.contains(false, true, true)));
+    }
+
+    @Test
+    @DisplayName("분석할 수 없었던 결과도 이유와 함께 열린다")
+    void unavailable() throws Exception {
+        Long analysisId = unavailable(posting("토스", "Server Developer"), "필수 요건이 없어요.");
+
+        open(analysisId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.data.unavailableReason").value("필수 요건이 없어요."))
+                .andExpect(jsonPath("$.data.requiredMatchRate").value((Object) null))
+                .andExpect(jsonPath("$.data.verdict").value((Object) null))
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.documents").isEmpty());
+    }
+
     private ResultActions open(Long analysisId) throws Exception {
         return perform(get("/api/v1/analyses/{analysisId}", analysisId));
     }
@@ -137,6 +182,16 @@ class AnalysisQueryTest {
                 postingId,
                 applicationId,
                 "0".repeat(64));
+    }
+
+    private Long unavailable(Long postingId, String reason) {
+        return fixture.insert(
+                "insert into tailored_analyses (user_id, posting_id, bundle_key, status, unavailable_reason)"
+                        + " values (?, ?, ?, 'UNAVAILABLE', ?)",
+                userId,
+                postingId,
+                "0".repeat(64),
+                reason);
     }
 
     private Long requirement(Long postingId, String kind, String content) {
