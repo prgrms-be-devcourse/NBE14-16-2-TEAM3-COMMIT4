@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -313,6 +314,30 @@ class CrawlRunnerTest {
 
         assertThat(collected()).extracting(JobPosting::getTitle).containsExactly("영업 관리");
         assertThat(count("skipped")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("도는 중에 다시 부르면 건너뛰고, 끝난 뒤에는 다시 돈다")
+    void skipsWhileRunning(CapturedOutput output) {
+        CrawlRunner[] runner = new CrawlRunner[1];
+        AtomicInteger listed = new AtomicInteger();
+        PostingCollector reentrant = new BrokenCollector() {
+            @Override
+            public List<PostingTask> list(CrawlSession session) {
+                if (listed.incrementAndGet() == 1) {
+                    runner[0].run("all");
+                }
+                return List.of();
+            }
+        };
+        runner[0] = runner("team@jobs.example", true, reentrant);
+
+        runner[0].run("all");
+        assertThat(listed).hasValue(1);
+        assertThat(output).contains("이미 수집 중");
+
+        runner[0].run("all");
+        assertThat(listed).hasValue(2);
     }
 
     private static class BrokenCollector implements PostingCollector {

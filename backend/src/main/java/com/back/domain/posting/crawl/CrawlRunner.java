@@ -7,6 +7,7 @@ import com.back.domain.posting.crawl.PostingCollector.PostingTask;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -32,6 +33,8 @@ public class CrawlRunner implements ApplicationRunner {
     private final RequestThrottle throttle;
     private final PostingSaver saver;
     private final CrawlMetrics metrics;
+    // 켤 때 한 번 실행과 예약 실행이 겹치지 않게 한다.
+    private final AtomicBoolean running = new AtomicBoolean();
 
     public CrawlRunner(
             List<PostingCollector> collectors,
@@ -75,7 +78,15 @@ public class CrawlRunner implements ApplicationRunner {
         if (selected.isEmpty()) {
             log.warn("돌릴 수집기가 없습니다. target={}", target);
         }
-        selected.forEach(this::runOne);
+        if (!running.compareAndSet(false, true)) {
+            log.warn("이미 수집 중이라 건너뜀. target={}", target);
+            return;
+        }
+        try {
+            selected.forEach(this::runOne);
+        } finally {
+            running.set(false);
+        }
     }
 
     private void runOne(PostingCollector collector) {
