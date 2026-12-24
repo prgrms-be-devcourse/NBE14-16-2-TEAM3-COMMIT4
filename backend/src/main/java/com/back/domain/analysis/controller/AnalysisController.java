@@ -6,11 +6,14 @@ import com.back.domain.analysis.service.AnalysisQueryService;
 import com.back.global.response.ApiResponse;
 import com.back.global.response.CursorPageResponse;
 import com.back.global.security.LoginUser;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -21,8 +24,13 @@ public class AnalysisController {
     private final AnalysisQueryService queryService;
 
     @GetMapping
-    public ApiResponse<CursorPageResponse<AnalysisSummaryResponse>> list(@AuthenticationPrincipal LoginUser loginUser) {
-        return ApiResponse.ok(queryService.getList(loginUser.id()));
+    public ApiResponse<CursorPageResponse<AnalysisSummaryResponse>> list(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @RequestParam(required = false) Long postingId,
+            @RequestParam(required = false) Long applicationId,
+            @RequestParam(required = false) Long cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int size) {
+        return ApiResponse.ok(queryService.getList(loginUser.id(), postingId, applicationId, cursor, size));
     }
 
     @GetMapping("/{analysisId}")

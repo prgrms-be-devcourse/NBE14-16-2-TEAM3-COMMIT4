@@ -1,5 +1,6 @@
 package com.back.domain.analysis.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -8,6 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.back.domain.document.support.DocumentFixture;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
+import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
@@ -193,6 +197,81 @@ class AnalysisQueryTest {
                 .andExpect(jsonPath("$.data.items").isEmpty())
                 .andExpect(jsonPath("$.data.nextCursor").value((Object) null))
                 .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("nextCursor 로 끝까지 이어 받으면 빠지거나 겹치는 것이 없다")
+    void paging() throws Exception {
+        Long postingId = posting("토스", "Server Developer");
+        List<Integer> saved = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            saved.addFirst(done(userId, postingId, null).intValue());
+        }
+
+        List<Integer> received = new ArrayList<>();
+        List<Integer> pageSizes = new ArrayList<>();
+        String cursor = null;
+        do {
+            ResultActions result = cursor == null ? search("size", "2") : search("size", "2", "cursor", cursor);
+            String body = result.andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString(StandardCharsets.UTF_8);
+            List<Integer> ids = JsonPath.read(body, "$.data.items[*].id");
+            received.addAll(ids);
+            pageSizes.add(ids.size());
+            cursor = JsonPath.read(body, "$.data.nextCursor");
+            assertThat(JsonPath.<Boolean>read(body, "$.data.hasNext")).isEqualTo(cursor != null);
+        } while (cursor != null && pageSizes.size() < 10);
+
+        assertThat(received).isEqualTo(saved);
+        assertThat(pageSizes).containsExactly(2, 2, 1);
+    }
+
+    @Test
+    @DisplayName("size 가 1~50 밖이거나 cursor 가 숫자가 아니면 400 이다")
+    void invalidPaging() throws Exception {
+        search("size", "0").andExpect(status().isBadRequest());
+        search("size", "51").andExpect(status().isBadRequest());
+        search("cursor", "abc").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("postingId 로 거르고, applicationId 로 거르면 담기 전에 한 분석도 나온다")
+    void filters() throws Exception {
+        Long postingId = posting("토스", "Server Developer");
+        Long otherPostingId = posting("당근", "Backend Developer");
+        Long beforeSaving = done(userId, postingId, null);
+        Long applicationId = fixture.addApplication(userId, postingId);
+        Long afterSaving = done(userId, postingId, applicationId);
+        Long other = done(userId, otherPostingId, null);
+
+        search("postingId", otherPostingId.toString())
+                .andExpect(jsonPath("$.data.items[*].id", Matchers.contains(other.intValue())));
+        search("applicationId", applicationId.toString())
+                .andExpect(jsonPath(
+                        "$.data.items[*].id", Matchers.contains(afterSaving.intValue(), beforeSaving.intValue())));
+        search("applicationId", applicationId.toString(), "postingId", otherPostingId.toString())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("남의 지원이나 없는 지원의 id 로 목록을 부르면 404 다")
+    void othersApplication() throws Exception {
+        Long otherId = fixture.createUser();
+        Long postingId = posting("토스", "Server Developer");
+        Long othersApplicationId = fixture.addApplication(otherId, postingId);
+        done(userId, postingId, null);
+
+        search("applicationId", othersApplicationId.toString()).andExpect(status().isNotFound());
+        search("applicationId", String.valueOf(Long.MAX_VALUE)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 401 이다")
+    void loginRequired() throws Exception {
+        mockMvc.perform(get("/api/v1/analyses")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/analyses/1")).andExpect(status().isUnauthorized());
     }
 
     private ResultActions search(String... params) throws Exception {
