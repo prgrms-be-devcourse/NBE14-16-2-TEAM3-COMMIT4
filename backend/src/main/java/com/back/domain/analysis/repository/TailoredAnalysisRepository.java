@@ -1,11 +1,14 @@
 package com.back.domain.analysis.repository;
 
 import com.back.domain.analysis.entity.TailoredAnalysis;
+import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface TailoredAnalysisRepository extends JpaRepository<TailoredAnalysis, Long> {
+
+    List<TailoredAnalysis> findByApplicationIdOrderByIdDesc(Long applicationId);
 
     @Modifying
     @Query("""

@@ -11,6 +11,7 @@ import com.back.domain.application.dto.ApplicationUpdateRequest;
 import com.back.domain.application.dto.ApplicationVersionUploadRequest;
 import com.back.domain.application.dto.ApplicationVersionUploadResponse;
 import com.back.domain.application.entity.ApplicationStatus;
+import com.back.domain.application.service.ApplicationDetailService;
 import com.back.domain.application.service.ApplicationDocumentService;
 import com.back.domain.application.service.ApplicationQueryService;
 import com.back.domain.application.service.ApplicationService;
@@ -52,6 +53,7 @@ public class ApplicationController {
 
     private final ApplicationService applicationService;
     private final ApplicationQueryService applicationQueryService;
+    private final ApplicationDetailService applicationDetailService;
     private final ApplicationDocumentService applicationDocumentService;
     private final ApplicationStatusService applicationStatusService;
 
@@ -68,6 +70,12 @@ public class ApplicationController {
     public ApiResponse<Map<ApplicationStatus, List<ApplicationSummaryResponse>>> board(
             @AuthenticationPrincipal LoginUser loginUser) {
         return ApiResponse.ok(applicationQueryService.getBoard(loginUser.id()));
+    }
+
+    @GetMapping("/applications/{applicationId}")
+    public ApiResponse<ApplicationDetailResponse> detail(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long applicationId) {
+        return ApiResponse.ok(applicationDetailService.getDetail(loginUser.id(), applicationId));
     }
 
     @PatchMapping("/applications/{applicationId}")

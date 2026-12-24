@@ -30,6 +30,7 @@ public class ApplicationStatusService {
     private final ApplicationStatusHistoryRepository historyRepository;
     private final ApplicationDocumentRepository applicationDocumentRepository;
     private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
+    private final ApplicationDetailService applicationDetailService;
 
     @Transactional
     public ApplicationDetailResponse changeStatus(
@@ -53,10 +54,7 @@ public class ApplicationStatusService {
         ApplicationStatusHistory history = new ApplicationStatusHistory(application, status);
         toSubmit.forEach(slot -> submit(history, slot));
         historyRepository.save(history);
-        return ApplicationDetailResponse.of(
-                application,
-                historyRepository.findByApplicationIdOrderById(applicationId),
-                historyRepository.findSubmittedDocuments(applicationId));
+        return applicationDetailService.getDetail(userId, applicationId);
     }
 
     private void submit(ApplicationStatusHistory history, ApplicationDocument slot) {
