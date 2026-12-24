@@ -18,6 +18,7 @@ import com.back.domain.notification.repository.NotificationSettingRepository;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingStatus;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
 import com.back.support.IntegrationTest;
@@ -250,6 +251,20 @@ class PostingChangedNotificationTest {
 
         assertThat(saved().getStatus()).isEqualTo(PostingStatus.OPEN);
         assertThat(notifications(0)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("처음 저장과 직무만 바뀐 것은 알릴 바뀜이 아니다")
+    void createdOrCategoryOnly() {
+        CollectedPosting posting =
+                new CollectedPosting(company, before.title(), regionA, before.experience(), null, url);
+        assertThat(saver.save(posting).changedPostingId()).isNull();
+
+        PostingSaver.Saved saved = saver.save(new CollectedPosting(
+                company, before.title(), regionA, before.experience(), null, url, JobCategory.BACKEND));
+
+        assertThat(saved.result()).isEqualTo(PostingSaver.Result.UPDATED);
+        assertThat(saved.changedPostingId()).isNull();
     }
 
     @Test
