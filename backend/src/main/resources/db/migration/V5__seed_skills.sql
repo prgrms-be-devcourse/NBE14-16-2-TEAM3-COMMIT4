@@ -1,5 +1,6 @@
 -- 스킬과 다른 이름의 처음 값 (CM4-59). 값을 늘리거나 고칠 때는 이 파일이 아니라 새 마이그레이션에서 한다.
 -- 급 없이 적힌 이름(컴활, 운전면허 등)은 어느 급으로 볼지 정해지지 않아 넣지 않았다.
+-- 같은 이름을 손으로 넣어 둔 DB 도 있어, 그 행은 id 를 두고 급과 만점만 맞춘다. 이미 있는 다른 이름은 그대로 둔다.
 
 INSERT INTO skills (name, grade_group, grade_rank, max_score)
 VALUES ('Java', NULL, NULL, NULL),
@@ -312,7 +313,12 @@ VALUES ('Java', NULL, NULL, NULL),
        ('조리', NULL, NULL, NULL),
        ('커피 제조', NULL, NULL, NULL),
        ('시설 경비', NULL, NULL, NULL),
-       ('농작물 재배', NULL, NULL, NULL);
+       ('농작물 재배', NULL, NULL, NULL)
+AS new
+ON DUPLICATE KEY UPDATE
+    grade_group = new.grade_group,
+    grade_rank = new.grade_rank,
+    max_score = new.max_score;
 
 INSERT INTO skill_aliases (alias, skill_id)
 SELECT v.alias, s.id
@@ -794,4 +800,5 @@ FROM (VALUES
     ROW('작물 재배', '농작물 재배'),
     ROW('농작물재배', '농작물 재배')
 ) AS v (alias, name)
-JOIN skills s ON s.name = v.name;
+JOIN skills s ON s.name = v.name
+ON DUPLICATE KEY UPDATE skill_id = skill_aliases.skill_id;
