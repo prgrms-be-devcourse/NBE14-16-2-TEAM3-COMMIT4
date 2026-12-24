@@ -172,6 +172,27 @@ class CrawlRunnerTest {
     }
 
     @Test
+    @DisplayName("내용이 바뀌어도 요건 정리 상태는 그대로 둔다. 본문이 없어 다시 정리할 것이 없다")
+    void changedKeepsRequirementStatus() {
+        crawl();
+        entityManager
+                .createQuery("update JobPosting p set p.requirementStatus = :done"
+                        + " where p.sourceUrl like 'https://jobs.example/%'")
+                .setParameter("done", RequirementStatus.DONE)
+                .executeUpdate();
+        posting("/1", "가나상사", "재무 담당자", "경력 5년 이상", "2027-02-28");
+
+        crawl();
+
+        JobPosting changed = jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl("https://jobs.example/careers/1")
+                .orElseThrow();
+        assertThat(changed.getTitle()).isEqualTo("재무 담당자");
+        assertThat(changed.getDeadline()).isEqualTo(LocalDate.of(2027, 2, 28));
+        assertThat(changed.getRequirementStatus()).isEqualTo(RequirementStatus.DONE);
+    }
+
+    @Test
     @DisplayName("원문이 그대로이고 수집이 읽지 못하면 이미 채워진 연차 구간은 지우지 않는다")
     void keepsCareerYears() {
         posting("/1", "가나상사", "회계 담당자", "경력 우대", "2027-01-31");
