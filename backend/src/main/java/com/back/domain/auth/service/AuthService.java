@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -62,9 +63,6 @@ public class AuthService {
     /**
      * 이메일과 비밀번호로 로그인한다.
      *
-     * <p>토큰을 저장한 뒤 비밀번호가 그대로인지 다시 본다. 비밀번호를 확인하고 토큰을 저장하는 사이에 비밀번호 재설정이 끝나면, 재설정이 토큰을 모두 지운
-     * 뒤에 옛 비밀번호로 만든 토큰이 남기 때문이다. 재설정은 커밋한 뒤에 토큰을 지우므로, 여기서 옛 값이 보이면 이 토큰도 곧 지워진다.
-     *
      * @throws BusinessException 이메일이나 비밀번호가 틀리면 {@link ErrorCode#INVALID_CREDENTIALS}, 소셜로 가입한 계정이면 {@link
      *     ErrorCode#SOCIAL_ACCOUNT}
      */
@@ -78,19 +76,11 @@ public class AuthService {
         if (!user.hasPassword()) {
             throw new BusinessException(ErrorCode.SOCIAL_ACCOUNT);
         }
-        String checkedHash = user.getPasswordHash();
-        if (!passwordEncoder.matches(password, checkedHash)) {
+        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
-        IssuedTokens tokens = issueTokens(user);
-        boolean unchanged = userRepository
-                .findPasswordHashById(user.getId())
-                .filter(checkedHash::equals)
-                .isPresent();
-        if (!unchanged) {
-            refreshTokenRepository.consume(tokens.refreshToken());
-            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
-        }
+        IssuedTokens tokens = issueTokensIfPasswordUnchanged(user)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
         return new LoginResult(tokens, user);
     }
 
@@ -152,6 +142,25 @@ public class AuthService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 을 쓸 수 없습니다.", e);
         }
+    }
+
+    /**
+     * 토큰을 만들되, {@code user} 를 읽은 뒤 비밀번호가 바뀌었으면 토큰을 버리고 빈 값을 돌려준다.
+     *
+     * <p>토큰을 저장한 뒤 비밀번호가 그대로인지 다시 본다. 비밀번호를 확인하고 토큰을 저장하는 사이에 비밀번호가 바뀌면, 모두 로그아웃시킨 뒤에 옛 비밀번호로
+     * 만든 토큰이 남기 때문이다. 비밀번호를 바꾸는 쪽은 커밋한 뒤에 토큰을 지우므로, 여기서 옛 값이 보이면 이 토큰도 곧 지워진다.
+     */
+    public Optional<IssuedTokens> issueTokensIfPasswordUnchanged(User user) {
+        IssuedTokens tokens = issueTokens(user);
+        boolean unchanged = userRepository
+                .findPasswordHashById(user.getId())
+                .filter(hash -> hash.equals(user.getPasswordHash()))
+                .isPresent();
+        if (!unchanged) {
+            refreshTokenRepository.consume(tokens.refreshToken());
+            return Optional.empty();
+        }
+        return Optional.of(tokens);
     }
 
     private String newRefreshToken() {

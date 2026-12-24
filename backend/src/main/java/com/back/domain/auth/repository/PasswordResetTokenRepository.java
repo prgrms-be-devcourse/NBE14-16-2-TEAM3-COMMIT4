@@ -52,6 +52,15 @@ public class PasswordResetTokenRepository {
             return userId
             """, String.class);
 
+    /** KEYS[1] 사용자 키. ARGV[1] 토큰 키 앞부분. 사용자 키가 가리키는 토큰과 사용자 키를 함께 지운다. */
+    private static final RedisScript<Long> DELETE_BY_USER = new DefaultRedisScript<>("""
+            local latest = redis.call('GET', KEYS[1])
+            if latest then
+                redis.call('DEL', ARGV[1] .. latest)
+            end
+            return redis.call('DEL', KEYS[1])
+            """, Long.class);
+
     private final StringRedisTemplate redis;
 
     /**
@@ -82,6 +91,11 @@ public class PasswordResetTokenRepository {
                 hash(token),
                 Long.toString(ttl.toMillis()),
                 TOKEN_KEY_PREFIX);
+    }
+
+    /** 그 사용자에게 보낸 링크를 쓸 수 없게 한다. 링크를 쓰지 않고 비밀번호를 바꿨을 때 부른다. */
+    public void deleteByUserId(long userId) {
+        redis.execute(DELETE_BY_USER, List.of(USER_KEY_PREFIX + userId), TOKEN_KEY_PREFIX);
     }
 
     /** 메일을 보내지 못한 토큰을 지운다. */

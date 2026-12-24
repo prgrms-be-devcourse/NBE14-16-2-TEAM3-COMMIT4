@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -23,9 +24,12 @@ import org.hibernate.type.SqlTypes;
  * LoginUser}로 받는다.
  *
  * <p>닉네임 규칙(12자, 공백 불가)은 DB 의 CHECK 도 막지만, 알맞은 오류 문구를 주려고 가입 요청에서 먼저 검사한다.
+ *
+ * <p>바뀐 칸만 저장한다({@code @DynamicUpdate}). 모든 칸을 저장하면, 닉네임을 바꾸는 사이에 비밀번호가 바뀌었을 때 옛 비밀번호로 되돌려 버린다.
  */
 @Getter
 @Entity
+@DynamicUpdate
 @Table(name = "users")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User extends BaseEntity {
@@ -87,6 +91,16 @@ public class User extends BaseEntity {
     /** 이메일 인증을 마친 시각을 적는다. */
     public void verifyEmail(LocalDateTime verifiedAt) {
         this.emailVerifiedAt = verifiedAt;
+    }
+
+    /** 닉네임을 바꾼다. 규칙은 요청에서 먼저 검사한다. */
+    public void changeNickname(String newNickname) {
+        this.nickname = newNickname;
+    }
+
+    /** 화면 설정(밝은·어두운 화면)을 바꾼다. */
+    public void changeTheme(Theme newTheme) {
+        this.theme = newTheme;
     }
 
     /** 비밀번호를 바꾼다. 해시한 값을 받는다. 소셜 계정에 비밀번호를 새로 만들 때는 쓰지 않는다. */

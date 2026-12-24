@@ -20,4 +20,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** 지금 DB 에 있는 비밀번호 해시. 이미 읽어 둔 엔티티가 아니라 DB 의 값을 다시 본다. */
     @Query("select u.passwordHash from User u where u.id = :userId")
     Optional<String> findPasswordHashById(long userId);
+
+    /** 가입한 소셜({@code KAKAO}, {@code NAVER}, {@code GOOGLE}). 이메일로 가입했으면 빈 값. */
+    @Query(
+            value = "select provider from social_accounts where user_id = :userId order by id limit 1",
+            nativeQuery = true)
+    Optional<String> findSocialProvider(long userId);
 }

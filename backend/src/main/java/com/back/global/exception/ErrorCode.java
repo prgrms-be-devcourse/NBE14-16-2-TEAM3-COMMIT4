@@ -64,6 +64,9 @@ public enum ErrorCode {
             HttpStatus.CONFLICT, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이라 비밀번호가 없어요. 가입한 소셜 계정으로 로그인해 주세요."),
     INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN", "재설정 링크가 맞지 않거나 만료됐어요. 링크를 다시 받아 주세요."),
 
+    // 내 계정 (API 명세 1-12)
+    WRONG_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "WRONG_CURRENT_PASSWORD", "현재 비밀번호가 맞지 않아요."),
+
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,
