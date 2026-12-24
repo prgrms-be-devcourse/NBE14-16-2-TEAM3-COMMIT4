@@ -3,6 +3,7 @@ package com.back.domain.posting.crawl;
 import com.back.domain.posting.crawl.CrawlException.Reason;
 import com.back.domain.posting.crawl.CrawlMetrics.PostingResult;
 import com.back.domain.posting.crawl.CrawlMetrics.RunOutcome;
+import com.back.domain.posting.crawl.CrawlMetrics.SkipReason;
 import com.back.domain.posting.crawl.PostingCollector.PostingTask;
 import java.time.Duration;
 import java.util.HashSet;
@@ -152,11 +153,11 @@ public class CrawlRunner implements ApplicationRunner {
             outcome = collect(collector);
         } catch (CrawlException e) {
             log.warn("수집 중단 collector={} {}", key, e.getMessage());
-            metrics.removalSkipped(key);
+            metrics.removalSkipped(key, SkipReason.ERROR);
             outcome = e.reason() == Reason.REQUEST ? RunOutcome.FAILED : RunOutcome.BLOCKED;
         } catch (RuntimeException e) {
             log.warn("수집 실패 collector={} error={}", key, e.getClass().getName());
-            metrics.removalSkipped(key);
+            metrics.removalSkipped(key, SkipReason.ERROR);
             outcome = RunOutcome.FAILED;
         }
         Duration duration = Duration.ofNanos(System.nanoTime() - start);
@@ -171,7 +172,7 @@ public class CrawlRunner implements ApplicationRunner {
             metrics.removed(key, closer.closeMissing(collector.urlPrefix(), seen));
         } catch (RuntimeException e) {
             log.warn("사라진 공고 마감 실패 collector={} error={}", key, e.getClass().getName());
-            metrics.removalSkipped(key);
+            metrics.removalSkipped(key, SkipReason.ERROR);
         }
     }
 
@@ -181,7 +182,7 @@ public class CrawlRunner implements ApplicationRunner {
         List<PostingTask> tasks = collector.list(session);
         Set<String> seen = new HashSet<>();
         // 원문 링크를 모르는 공고가 하나라도 있으면 무엇이 사라졌는지 알 수 없다.
-        boolean allSeen = !tasks.isEmpty();
+        boolean allSeen = true;
         int attempted = 0;
         int failed = 0;
         for (PostingTask task : tasks) {
@@ -214,10 +215,14 @@ public class CrawlRunner implements ApplicationRunner {
                 log.warn("공고 하나 실패 collector={} error={}", key, e.getClass().getName());
             }
         }
-        if (allSeen && failed == 0 && attempted == tasks.size() && !unsafePrefixes.contains(key)) {
-            closeMissing(collector, seen);
+        if (tasks.isEmpty()) {
+            metrics.removalSkipped(key, SkipReason.EMPTY_LIST);
+        } else if (!allSeen || failed > 0 || attempted < tasks.size()) {
+            metrics.removalSkipped(key, SkipReason.INCOMPLETE);
+        } else if (unsafePrefixes.contains(key)) {
+            metrics.removalSkipped(key, SkipReason.PREFIX_OVERLAP);
         } else {
-            metrics.removalSkipped(key);
+            closeMissing(collector, seen);
         }
         // 모두 실패했으면 화면이 바뀌었을 가능성이 높으니 성공으로 세지 않는다.
         return attempted > 0 && failed == attempted ? RunOutcome.FAILED : RunOutcome.SUCCESS;

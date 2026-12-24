@@ -36,6 +36,18 @@ public class CrawlMetrics {
         BLOCKED
     }
 
+    /** 사라진 공고를 판단하지 않은 이유. */
+    public enum SkipReason {
+        /** 목록이 통째로 비었음 */
+        EMPTY_LIST,
+        /** 공고 실패, 상한, 중간에 멈춤, 주소 앞부분 밖의 링크로 다 알지 못함 */
+        INCOMPLETE,
+        /** 수집기의 주소 앞부분이 비었거나 겹침 */
+        PREFIX_OVERLAP,
+        /** 접속 막힘이나 오류로 수집 또는 마감 처리가 멈춤 */
+        ERROR
+    }
+
     private final MeterRegistry registry;
     private final Map<String, AtomicLong> lastSuccess = new ConcurrentHashMap<>();
 
@@ -49,9 +61,9 @@ public class CrawlMetrics {
                 .increment(count));
     }
 
-    /** 목록을 다 읽지 못해 사라진 공고를 판단하지 않은 회차. */
-    public void removalSkipped(String collector) {
-        record(() -> registry.counter("crawl.removal.skipped", "collector", collector)
+    /** 사라진 공고를 판단하지 않은 회차. */
+    public void removalSkipped(String collector, SkipReason reason) {
+        record(() -> registry.counter("crawl.removal.skipped", "collector", collector, "reason", tag(reason))
                 .increment());
     }
 

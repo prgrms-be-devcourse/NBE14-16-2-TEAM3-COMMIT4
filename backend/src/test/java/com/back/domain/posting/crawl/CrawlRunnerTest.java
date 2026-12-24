@@ -372,8 +372,9 @@ class CrawlRunnerTest {
     }
 
     private double skippedRemovals() {
-        return registry.counter("crawl.removal.skipped", "collector", "fake-site")
-                .count();
+        return registry.find("crawl.removal.skipped").tag("collector", "fake-site").counters().stream()
+                .mapToDouble(Counter::count)
+                .sum();
     }
 
     @Test
@@ -402,12 +403,18 @@ class CrawlRunnerTest {
         assertThat(skippedRemovals()).isZero();
     }
 
-    private void assertNothingClosedAfterSecondRun() {
+    private double skippedBecause(String reason) {
+        return registry.counter("crawl.removal.skipped", "collector", "fake-site", "reason", reason)
+                .count();
+    }
+
+    private void assertNothingClosedAfterSecondRun(String reason) {
         crawl();
 
         assertThat(at("/2").getStatus()).isEqualTo(PostingStatus.OPEN);
         assertThat(count("removed")).isZero();
         assertThat(skippedRemovals()).isEqualTo(1);
+        assertThat(skippedBecause(reason)).isEqualTo(1);
     }
 
     @Test
@@ -416,7 +423,7 @@ class CrawlRunnerTest {
         crawl();
         list("/1", "/missing");
 
-        assertNothingClosedAfterSecondRun();
+        assertNothingClosedAfterSecondRun("incomplete");
     }
 
     @Test
@@ -425,7 +432,7 @@ class CrawlRunnerTest {
         crawl();
         list();
 
-        assertNothingClosedAfterSecondRun();
+        assertNothingClosedAfterSecondRun("empty_list");
     }
 
     @Test
@@ -434,7 +441,7 @@ class CrawlRunnerTest {
         crawl();
         list(Collections.nCopies(CrawlRunner.MAX_POSTINGS_PER_RUN + 1, "/1").toArray(String[]::new));
 
-        assertNothingClosedAfterSecondRun();
+        assertNothingClosedAfterSecondRun("incomplete");
     }
 
     @Test
@@ -444,7 +451,7 @@ class CrawlRunnerTest {
         list("/1");
         site.status("https://jobs.example/careers/1", 429);
 
-        assertNothingClosedAfterSecondRun();
+        assertNothingClosedAfterSecondRun("error");
     }
 
     @Test
@@ -563,6 +570,7 @@ class CrawlRunnerTest {
         boolean blank = otherPrefix.isBlank();
         assertThat(at("/2").getStatus()).isEqualTo(blank ? PostingStatus.CLOSED : PostingStatus.OPEN);
         assertThat(skippedRemovals()).isEqualTo(blank ? 0 : 1);
+        assertThat(skippedBecause("prefix_overlap")).isEqualTo(blank ? 0 : 1);
         assertThat(output).contains("주소 앞부분").contains("disabled");
     }
 
