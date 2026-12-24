@@ -1,5 +1,6 @@
 package com.back.domain.application.service;
 
+import com.back.domain.analysis.repository.TailoredAnalysisRepository;
 import com.back.domain.application.dto.ApplicationDetailResponse;
 import com.back.domain.application.dto.ApplicationDocumentResponse;
 import com.back.domain.application.entity.Application;
@@ -31,6 +32,7 @@ public class ApplicationDetailService {
     private final ApplicationDocumentVersionRepository applicationDocumentVersionRepository;
     private final ScheduleRepository scheduleRepository;
     private final PostingQueryService postingQueryService;
+    private final TailoredAnalysisRepository analysisRepository;
 
     public ApplicationDetailResponse getDetail(Long userId, Long applicationId) {
         Application application = applicationRepository
@@ -44,7 +46,8 @@ public class ApplicationDetailService {
                 postingQueryService
                         .summarize(userId, List.of(application.getPosting()))
                         .getFirst(),
-                documentsOf(applicationId));
+                documentsOf(applicationId),
+                analysisRepository.findByApplicationIdOrderByIdDesc(applicationId));
     }
 
     private Map<DocType, ApplicationDocumentResponse> documentsOf(Long applicationId) {

@@ -1,5 +1,7 @@
 package com.back.domain.application.dto;
 
+import com.back.domain.analysis.entity.AnalysisVerdict;
+import com.back.domain.analysis.entity.TailoredAnalysis;
 import com.back.domain.application.entity.Application;
 import com.back.domain.application.entity.ApplicationStatus;
 import com.back.domain.application.entity.ApplicationStatusHistory;
@@ -10,6 +12,7 @@ import com.back.domain.schedule.entity.Schedule;
 import com.back.domain.schedule.entity.ScheduleKind;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -25,7 +28,8 @@ public record ApplicationDetailResponse(
         boolean deadlineAlertOn,
         PostingSummaryResponse posting,
         List<TimelineEntry> timeline,
-        Documents documents) {
+        Documents documents,
+        List<Analysis> analyses) {
 
     public static ApplicationDetailResponse of(
             Application application,
@@ -33,7 +37,8 @@ public record ApplicationDetailResponse(
             List<SubmittedDocumentRow> submittedDocuments,
             List<Schedule> schedules,
             PostingSummaryResponse posting,
-            Map<DocType, ApplicationDocumentResponse> documents) {
+            Map<DocType, ApplicationDocumentResponse> documents,
+            List<TailoredAnalysis> analyses) {
         return new ApplicationDetailResponse(
                 application.getId(),
                 application.getStatus(),
@@ -44,7 +49,8 @@ public record ApplicationDetailResponse(
                         .map(history -> TimelineEntry.of(
                                 history, history == histories.getLast(), submittedDocuments, schedules))
                         .toList(),
-                Documents.from(documents));
+                Documents.from(documents),
+                analyses.stream().map(Analysis::from).toList());
     }
 
     public record TimelineEntry(
@@ -107,6 +113,17 @@ public record ApplicationDetailResponse(
         private static Documents from(Map<DocType, ApplicationDocumentResponse> byType) {
             return new Documents(
                     byType.get(DocType.RESUME), byType.get(DocType.PORTFOLIO), byType.get(DocType.COVER_LETTER));
+        }
+    }
+
+    public record Analysis(Long id, BigDecimal requiredMatchRate, AnalysisVerdict verdict, OffsetDateTime createdAt) {
+
+        private static Analysis from(TailoredAnalysis analysis) {
+            return new Analysis(
+                    analysis.getId(),
+                    analysis.getRequiredMatchRate(),
+                    analysis.getVerdict(),
+                    analysis.getCreatedAt().atZone(ZoneId.systemDefault()).toOffsetDateTime());
         }
     }
 }

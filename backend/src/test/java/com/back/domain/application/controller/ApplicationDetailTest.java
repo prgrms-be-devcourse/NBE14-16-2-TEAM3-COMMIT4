@@ -1,6 +1,7 @@
 package com.back.domain.application.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -13,6 +14,8 @@ import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -183,6 +186,31 @@ class ApplicationDetailTest {
     }
 
     @Test
+    @DisplayName("이 지원의 분석만 최신 순으로 나오고, 분석하지 못한 결과는 일치율과 판정이 null 이다")
+    void analyses() throws Exception {
+        Long applicationId = application("APPLIED");
+        Long postingId = postingIdOf(applicationId);
+        Integer doneId = addAnalysis(userId, postingId, applicationId, "DONE", "75.00", "GOOD");
+        Integer unavailableId = addAnalysis(userId, postingId, applicationId, "UNAVAILABLE", null, null);
+        addAnalysis(fixture.createUser(), postingId, null, "DONE", "10.00", "NEEDS_WORK");
+        Long otherApplicationId = application("APPLIED");
+        addAnalysis(userId, postingIdOf(otherApplicationId), otherApplicationId, "DONE", "20.00", "NEEDS_WORK");
+
+        String response = body(detail(applicationId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.analyses[1].requiredMatchRate").value(75.0))
+                .andExpect(jsonPath("$.data.analyses[1].verdict").value("GOOD")));
+
+        assertThat(JsonPath.<List<Integer>>read(response, "$.data.analyses[*].id"))
+                .containsExactly(unavailableId, doneId);
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.analyses[0]"))
+                .containsEntry("requiredMatchRate", null)
+                .containsEntry("verdict", null);
+        assertThat(OffsetDateTime.parse(JsonPath.read(response, "$.data.analyses[0].createdAt")))
+                .isCloseTo(OffsetDateTime.now(), within(1, ChronoUnit.MINUTES));
+    }
+
+    @Test
     @DisplayName("없는 지원과 다른 사용자의 지원은 404 다")
     void notFound() throws Exception {
         Long othersApplicationId = fixture.addApplication(fixture.createUser(), "회사", "공고", "PREPARING");
@@ -238,6 +266,22 @@ class ApplicationDetailTest {
                 applicationId);
         return jdbc.queryForObject(
                 "select max(id) from schedules where application_id = ?", Integer.class, applicationId);
+    }
+
+    private Integer addAnalysis(
+            Long ownerId, Long postingId, Long applicationId, String status, String matchRate, String verdict) {
+        jdbc.update(
+                "insert into tailored_analyses"
+                        + " (user_id, posting_id, application_id, bundle_key, status, required_match_rate, verdict)"
+                        + " values (?, ?, ?, ?, ?, ?, ?)",
+                ownerId,
+                postingId,
+                applicationId,
+                "0".repeat(64),
+                status,
+                matchRate,
+                verdict);
+        return jdbc.queryForObject("select max(id) from tailored_analyses", Integer.class);
     }
 
     private Long postingIdOf(Long applicationId) {
