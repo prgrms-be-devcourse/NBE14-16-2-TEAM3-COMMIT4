@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +78,12 @@ class CollectedRequirementTest {
 
         private boolean broken;
         private boolean nothing;
+        private boolean officialApi;
+
+        @Override
+        public Set<String> apiHosts() {
+            return officialApi ? hosts() : Set.of();
+        }
 
         @Override
         public Optional<String> readBody(CrawlSession session, String url) {
@@ -196,6 +203,18 @@ class CollectedRequirementTest {
 
         assertThat(site.requested.stream().filter(url::equals)).hasSize(3);
         assertThat(aiClient.prompts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("공식 API 로 적은 호스트의 원문은 수집할 때처럼 robots.txt 를 보지 않고 읽는다")
+    void officialApiSkipsRobots() {
+        collector.officialApi = true;
+        site.robots("User-agent: *\nDisallow: /careers/\n");
+        aiClient.reply(GOOD);
+
+        assertThat(organize()).isEqualTo(Outcome.DONE);
+
+        assertThat(site.requested).containsExactly(url);
     }
 
     @ParameterizedTest

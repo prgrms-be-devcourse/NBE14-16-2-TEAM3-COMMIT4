@@ -1,7 +1,6 @@
 package com.back.domain.posting.repository;
 
 import com.back.domain.posting.entity.JobPosting;
-import com.back.domain.posting.entity.PostingStatus;
 import com.back.domain.posting.entity.RequirementStatus;
 import com.back.domain.posting.entity.SourceType;
 import jakarta.persistence.LockModeType;

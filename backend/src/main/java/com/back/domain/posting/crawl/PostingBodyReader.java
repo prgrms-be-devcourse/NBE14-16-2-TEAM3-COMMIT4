@@ -56,7 +56,8 @@ public class PostingBodyReader {
             return Optional.empty();
         }
         try {
-            CrawlSession session = new CrawlSession(fetcher, throttle, collector.hosts(), properties.contact());
+            CrawlSession session =
+                    new CrawlSession(fetcher, throttle, collector.hosts(), collector.apiHosts(), properties.contact());
             Optional<String> read = collector.readBody(session, sourceUrl).filter(body -> !body.isBlank());
             if (read.isPresent()) {
                 return read;
