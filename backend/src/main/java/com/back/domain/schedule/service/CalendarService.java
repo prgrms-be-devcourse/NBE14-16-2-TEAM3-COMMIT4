@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class CalendarService {
 
     private static final int MAX_DAYS = 62;
-    private static final Comparator<Event> BY_TIME = Comparator.comparing(Event::date)
+    public static final Comparator<Event> BY_TIME = Comparator.comparing(Event::date)
             .thenComparing(Event::startTime, Comparator.nullsLast(Comparator.naturalOrder()));
 
     private final ScheduleRepository scheduleRepository;

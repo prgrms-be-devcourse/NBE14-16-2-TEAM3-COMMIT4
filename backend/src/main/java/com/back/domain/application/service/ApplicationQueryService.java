@@ -48,7 +48,8 @@ public class ApplicationQueryService {
         return board;
     }
 
-    private Map<ApplicationStatus, Long> countByStatus(Long userId) {
+    /** 상태별 내 지원 수. 지원이 없는 상태는 0 이다. */
+    public Map<ApplicationStatus, Long> countByStatus(Long userId) {
         Map<ApplicationStatus, Long> counts = new EnumMap<>(ApplicationStatus.class);
         for (ApplicationStatus status : ApplicationStatus.values()) {
             counts.put(status, 0L);
