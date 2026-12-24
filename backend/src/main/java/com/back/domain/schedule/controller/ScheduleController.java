@@ -2,6 +2,7 @@ package com.back.domain.schedule.controller;
 
 import com.back.domain.schedule.dto.ScheduleCreateRequest;
 import com.back.domain.schedule.dto.ScheduleResponse;
+import com.back.domain.schedule.dto.ScheduleUpdateRequest;
 import com.back.domain.schedule.service.ScheduleService;
 import com.back.global.response.ApiResponse;
 import com.back.global.security.LoginUser;
@@ -9,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -30,5 +32,13 @@ public class ScheduleController {
             @PathVariable Long applicationId,
             @Valid @RequestBody ScheduleCreateRequest request) {
         return ApiResponse.ok(scheduleService.add(loginUser.id(), applicationId, request));
+    }
+
+    @PatchMapping("/schedules/{scheduleId}")
+    public ApiResponse<ScheduleResponse> update(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long scheduleId,
+            @Valid @RequestBody ScheduleUpdateRequest request) {
+        return ApiResponse.ok(scheduleService.update(loginUser.id(), scheduleId, request));
     }
 }

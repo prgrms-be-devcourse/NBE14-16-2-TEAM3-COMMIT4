@@ -5,12 +5,15 @@ import com.back.domain.application.entity.ApplicationStatusHistory;
 import com.back.domain.application.repository.ApplicationStatusHistoryRepository;
 import com.back.domain.schedule.dto.ScheduleCreateRequest;
 import com.back.domain.schedule.dto.ScheduleResponse;
+import com.back.domain.schedule.dto.ScheduleUpdateRequest;
 import com.back.domain.schedule.entity.Schedule;
 import com.back.domain.schedule.entity.ScheduleKind;
 import com.back.domain.schedule.repository.ScheduleRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
+import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +40,26 @@ public class ScheduleService {
                 request.startTime(),
                 request.endTime()));
         return ScheduleResponse.of(schedule, scheduleRepository.findOverlaps(schedule.getId()));
+    }
+
+    public ScheduleResponse update(Long userId, Long scheduleId, ScheduleUpdateRequest request) {
+        Schedule schedule = scheduleRepository
+                .findByIdAndApplicationUserId(scheduleId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        ScheduleKind kind = Objects.requireNonNullElse(request.getKind(), schedule.getKind());
+        String title = request.getTitle() == null
+                ? schedule.getTitle()
+                : titleOrDefault(request.getTitle().orElse(null), schedule.getApplication(), kind);
+        LocalDate date = Objects.requireNonNullElse(request.getDate(), schedule.getDate());
+        LocalTime startTime = request.getStartTime() == null
+                ? schedule.getStartTime()
+                : request.getStartTime().orElse(null);
+        LocalTime endTime = request.getEndTime() == null
+                ? schedule.getEndTime()
+                : request.getEndTime().orElse(null);
+        checkTime(startTime, endTime);
+        schedule.change(kind, title, date, startTime, endTime);
+        return ScheduleResponse.of(schedule, scheduleRepository.findOverlaps(scheduleId));
     }
 
     private static void checkTime(LocalTime startTime, LocalTime endTime) {

@@ -207,6 +207,110 @@ class ScheduleControllerTest {
         }
     }
 
+    @Test
+    @DisplayName("고칠 때 보낸 칸만 바뀌고, 달려 있던 진행 단계 줄은 그대로다")
+    void update() throws Exception {
+        Long applicationId = saveApplication("토스");
+        Integer id = addedId(applicationId, """
+                {"kind": "INTERVIEW", "title": "1차 면접", "date": "2026-12-23", "startTime": "14:00", "endTime": "15:00"}
+                """);
+        changeStatus(applicationId, "INTERVIEW");
+
+        update(id, "{\"date\": \"2026-12-24\"}").andExpect(status().isOk());
+        update(id, "{\"kind\": \"ETC\", \"title\": \"설명회\"}").andExpect(status().isOk());
+        String response = body(update(id, "{\"endTime\": \"16:00\"}").andExpect(status().isOk()));
+
+        String detail = detail(applicationId);
+        assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.schedule"))
+                .isEqualTo(Map.of(
+                        "id", id,
+                        "kind", "ETC",
+                        "title", "설명회",
+                        "date", "2026-12-24",
+                        "startTime", "14:00",
+                        "endTime", "16:00",
+                        "historyId", JsonPath.<Integer>read(detail, "$.data.timeline[0].historyId")));
+        assertThat(JsonPath.<List<String>>read(detail, "$.data.timeline[0].schedules[*].title"))
+                .containsExactly("설명회");
+    }
+
+    @Test
+    @DisplayName("고칠 때 시간에 null 을 보내면 시간이 지워진다")
+    void clearTime() throws Exception {
+        Integer id = addedId(saveApplication("토스"), schedule("2026-12-23", "14:00", "15:00"));
+
+        update(id, "{\"endTime\": null}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.schedule.startTime").value("14:00"))
+                .andExpect(jsonPath("$.data.schedule.endTime").value(nullValue()));
+        update(id, "{\"startTime\": null}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.schedule.startTime").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("고칠 때 제목을 비우면 회사 이름과 종류로 다시 채우고, 종류만 바꾸면 제목은 그대로다")
+    void updateTitle() throws Exception {
+        Integer id = addedId(saveApplication("토스"), schedule("2026-12-23", null, null));
+
+        update(id, "{\"kind\": \"INTERVIEW\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.schedule.title").value("일정"));
+        update(id, "{\"title\": null}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.schedule.title").value("토스 면접"));
+        update(id, "{\"kind\": \"CODING_TEST\", \"title\": \"\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.schedule.title").value("토스 코딩 테스트"));
+    }
+
+    @Test
+    @DisplayName("고친 뒤의 시간이나 제목이 규칙에 맞지 않으면 400 이고 바뀌지 않는다")
+    void updateWithInvalidInput() throws Exception {
+        Long applicationId = saveApplication("토스");
+        Integer id = addedId(applicationId, schedule("2026-12-23", "14:00", "15:00"));
+
+        for (String changes : List.of(
+                "{\"startTime\": \"15:00\"}",
+                "{\"endTime\": \"13:00\"}",
+                "{\"startTime\": null}",
+                "{\"title\": \"%s\"}".formatted("가".repeat(101)))) {
+            update(id, changes)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+        assertThat(JsonPath.<Map<String, Object>>read(detail(applicationId), "$.data.timeline[0].schedules[0]"))
+                .containsEntry("title", "일정")
+                .containsEntry("startTime", "14:00")
+                .containsEntry("endTime", "15:00");
+    }
+
+    @Test
+    @DisplayName("고친 뒤의 시간으로 겹침을 다시 찾고, 자기 자신은 뺀다")
+    void overlapsAfterUpdate() throws Exception {
+        Long applicationId = saveApplication("토스");
+        Integer otherId = addedId(applicationId, schedule("2026-12-24", "14:00", "15:00"));
+        Integer id = addedId(applicationId, schedule("2026-12-23", "14:00", "15:00"));
+
+        String response = body(update(id, "{\"date\": \"2026-12-24\"}").andExpect(status().isOk()));
+
+        assertThat(JsonPath.<List<Integer>>read(response, "$.data.overlaps[*].id"))
+                .containsExactly(otherId);
+    }
+
+    @Test
+    @DisplayName("없는 일정과 다른 사용자의 일정은 고칠 수 없다")
+    void updateMissingSchedule() throws Exception {
+        Integer othersId = addedId(saveApplication("토스"), schedule("2026-12-23", null, null));
+        userId = fixture.createUser();
+
+        for (Integer id : List.of(othersId, 999_999_999)) {
+            update(id, "{\"date\": \"2026-12-24\"}")
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        }
+    }
+
     private Long saveApplication(String companyName) throws Exception {
         Long postingId = jdbc.queryForObject(
                 "select posting_id from applications where id = ?",
@@ -241,6 +345,10 @@ class ScheduleControllerTest {
 
     private static String quoted(String time) {
         return time == null ? null : "\"" + time + "\"";
+    }
+
+    private ResultActions update(Integer scheduleId, String changes) throws Exception {
+        return perform(patch("/api/v1/schedules/{id}", scheduleId), changes);
     }
 
     private Integer addedId(Long applicationId, String schedule) throws Exception {

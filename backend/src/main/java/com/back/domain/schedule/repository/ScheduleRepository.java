@@ -2,6 +2,7 @@ package com.back.domain.schedule.repository;
 
 import com.back.domain.schedule.entity.Schedule;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -13,6 +14,8 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
             order by s.date, s.startTime nulls last, s.id
             """)
     List<Schedule> findByApplicationId(Long applicationId);
+
+    Optional<Schedule> findByIdAndApplicationUserId(Long id, Long userId);
 
     @Query("""
             select other from Schedule mine

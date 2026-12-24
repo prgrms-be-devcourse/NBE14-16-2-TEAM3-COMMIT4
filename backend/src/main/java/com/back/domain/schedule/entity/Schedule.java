@@ -67,6 +67,10 @@ public class Schedule {
             LocalTime endTime) {
         this.application = statusHistory.getApplication();
         this.statusHistory = statusHistory;
+        change(kind, title, date, startTime, endTime);
+    }
+
+    public void change(ScheduleKind kind, String title, LocalDate date, LocalTime startTime, LocalTime endTime) {
         this.kind = kind;
         this.title = title;
         this.date = date;
