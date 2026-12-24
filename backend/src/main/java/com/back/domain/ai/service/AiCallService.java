@@ -95,9 +95,9 @@ public class AiCallService {
     private long recordStart(AiCallRequest<?> request, LocalDateTime startedAt, Runnable beforeStart) {
         return transaction.execute(status -> {
             beforeStart.run();
-            aiUsageService.checkAvailableWithLock(request.callType(), request.userId());
+            aiUsageService.checkAvailableWithLock(request.callType(), request.userId(), request.skipDailyLimit());
             return aiCallLogRepository
-                    .save(AiCallLog.started(call(request, null, startedAt, startedAt)))
+                    .save(AiCallLog.started(call(request, null, startedAt, startedAt), request.skipDailyLimit()))
                     .getId();
         });
     }
