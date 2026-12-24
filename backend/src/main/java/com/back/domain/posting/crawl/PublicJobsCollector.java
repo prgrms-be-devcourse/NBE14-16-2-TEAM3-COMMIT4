@@ -1,6 +1,7 @@
 package com.back.domain.posting.crawl;
 
 import com.back.domain.posting.crawl.CrawlException.Reason;
+import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -9,6 +10,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +56,13 @@ class PublicJobsCollector implements PostingCollector {
             "사회복지.종교", JobCategory.PUBLIC_WELFARE,
             "이용.숙박.여행.오락.스포츠", JobCategory.PERSONAL_SERVICE,
             "음식서비스", JobCategory.PERSONAL_SERVICE);
+
+    private static final Map<String, Education> EDUCATIONS = Map.of(
+            "고졸", Education.HIGH,
+            "대졸(2", Education.ASSOCIATE,
+            "대졸(4", Education.BACHELOR,
+            "석사", Education.MASTER,
+            "박사", Education.DOCTOR);
 
     private final String serviceKey;
     private final ObjectMapper objectMapper;
@@ -213,7 +222,8 @@ class PublicJobsCollector implements PostingCollector {
             String regions,
             String experience,
             String deadline,
-            String categories) {
+            String categories,
+            String educations) {
 
         static Item of(JsonNode node) {
             return new Item(
@@ -223,7 +233,8 @@ class PublicJobsCollector implements PostingCollector {
                     text(node, "workRgnNmLst"),
                     text(node, "recrutSeNm"),
                     text(node, "pbancEndYmd"),
-                    text(node, "ncsCdNmLst"));
+                    text(node, "ncsCdNmLst"),
+                    text(node, "acbgCondNmLst"));
         }
 
         private static String text(JsonNode node, String name) {
@@ -241,7 +252,8 @@ class PublicJobsCollector implements PostingCollector {
                     experience,
                     deadline.isEmpty() ? null : LocalDate.parse(deadline, DateTimeFormatter.BASIC_ISO_DATE),
                     PUBLIC_JOBS_PREFIX + number,
-                    category());
+                    category(),
+                    education());
         }
 
         /** 우리 표의 지역 하나로 모일 때만. 광주와 전남은 한 지역이다. */
@@ -259,6 +271,24 @@ class PublicJobsCollector implements PostingCollector {
             List<JobCategory> found =
                     split(categories).stream().map(CATEGORIES::get).distinct().toList();
             return found.size() == 1 ? found.get(0) : null;
+        }
+
+        /** 가장 낮은 학력. 학력무관이거나 처음 보는 값이 섞여 무엇이 가장 낮은지 모르면 null. */
+        private Education education() {
+            List<Optional<Education>> found =
+                    split(educations).stream().map(Item::level).toList();
+            if (found.isEmpty() || found.stream().anyMatch(Optional::isEmpty)) {
+                return null;
+            }
+            return found.stream().map(Optional::get).min(Comparator.naturalOrder()).get();
+        }
+
+        // 값의 정확한 모양은 실제 응답으로 확인하지 못해 앞부분만 본다.
+        private static Optional<Education> level(String label) {
+            return EDUCATIONS.entrySet().stream()
+                    .filter(entry -> label.startsWith(entry.getKey()))
+                    .map(Map.Entry::getValue)
+                    .findFirst();
         }
 
         private static List<String> split(String list) {

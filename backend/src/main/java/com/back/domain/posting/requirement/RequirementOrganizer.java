@@ -276,6 +276,8 @@ public class RequirementOrganizer {
             return;
         }
         clear(postingId);
+        boolean educationCollected = requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(postingId).stream()
+                .anyMatch(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER);
         Map<String, TalentTag> talentTags = talentTagRepository.findAll().stream()
                 .collect(Collectors.toMap(TalentTag::getName, Function.identity()));
         int order = 0;
@@ -291,7 +293,7 @@ public class RequirementOrganizer {
                             : null,
                     skills.isEmpty() ? null : item.matchMode() == null ? MatchMode.ANY : item.matchMode(),
                     years != null && years >= 0 && years <= 60 ? years : null,
-                    item.minEducation(),
+                    educationCollected ? null : item.minEducation(),
                     order++));
             skills.forEach((skill, minScore) ->
                     requirementSkillRepository.save(new PostingRequirementSkill(requirement, skill, minScore)));
@@ -372,7 +374,7 @@ public class RequirementOrganizer {
 
     // 요건이 바뀌면 그 요건으로 계산해 둔 추천 점수도 맞지 않는다.
     private void clear(long postingId) {
-        jobPostingRepository.deleteRequirements(postingId);
+        jobPostingRepository.deleteOrganizedRequirements(postingId);
         jobPostingRepository.deleteRecommendations(postingId);
     }
 }

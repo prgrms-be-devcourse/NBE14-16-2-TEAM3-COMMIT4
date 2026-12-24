@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.entity.PostingStatus;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.reference.entity.JobCategory;
@@ -455,6 +456,53 @@ class PublicJobsCollectorTest {
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageNotContaining("자격");
         }
+    }
+
+    private List<String> requirementsOf(int number) {
+        return entityManager
+                .createQuery(
+                        "select r from PostingRequirement r where r.posting.id = :id order by r.sortOrder, r.id",
+                        PostingRequirement.class)
+                .setParameter("id", at(number).getId())
+                .getResultList()
+                .stream()
+                .map(row -> row.getKind() + "|" + row.getContent() + "|" + row.getMinEducation())
+                .toList();
+    }
+
+    private void crawlWithEducation(String education) {
+        Map<String, Object> item = item(1);
+        item.put("acbgCondNmLst", education);
+        items(item);
+        crawl();
+    }
+
+    @Test
+    @DisplayName("학력 조건은 AI 없이 가장 낮은 학력의 필수 요건 한 줄로 들어가고, 바뀌면 고친다")
+    void fillsEducation() {
+        crawlWithEducation("");
+        assertThat(requirementsOf(1)).isEmpty();
+
+        // 이미 모은 공고에도 채운다.
+        crawlWithEducation("대졸(4년),대졸(2~3년),석사");
+        assertThat(requirementsOf(1)).containsExactly("REQUIRED|학력: 전문대졸 이상|ASSOCIATE");
+
+        crawlWithEducation("고졸");
+        crawlWithEducation("고졸");
+        assertThat(requirementsOf(1)).containsExactly("REQUIRED|학력: 고졸 이상|HIGH");
+
+        crawlWithEducation("학력무관,고졸");
+        assertThat(requirementsOf(1)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"대졸(4년), BACHELOR", "석사, MASTER", "박사, DOCTOR", "학력무관, null", "'중졸이하,고졸', null", "처음 보는 값, null"})
+    @DisplayName("알 수 없는 학력 값이 섞이면 가장 낮은 것을 알 수 없어 비운다")
+    void educationLabels(String label, String expected) {
+        crawlWithEducation(label);
+
+        assertThat(requirementsOf(1).stream().map(row -> row.substring(row.lastIndexOf('|') + 1)))
+                .containsExactlyElementsOf("null".equals(expected) ? List.of() : List.of(expected));
     }
 }
 

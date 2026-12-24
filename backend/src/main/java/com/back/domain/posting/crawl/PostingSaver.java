@@ -3,8 +3,11 @@ package com.back.domain.posting.crawl;
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingContent;
+import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.posting.repository.PostingRequirementRepository;
+import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
@@ -17,6 +20,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -53,6 +57,7 @@ public class PostingSaver {
     private final JobPostingRepository jobPostingRepository;
     private final CompanyRepository companyRepository;
     private final RegionRepository regionRepository;
+    private final PostingRequirementRepository requirementRepository;
     private final CrawlProperties properties;
     private final Clock clock;
 
@@ -79,14 +84,32 @@ public class PostingSaver {
             } else if (posting.recategorize(content.jobCategory())) {
                 result = Result.UPDATED;
             }
+            syncEducation(posting, collected.minEducation());
             // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
             return new Saved(result, posting.seenAgain(LocalDate.now(clock)));
         }
         Company company = companyRepository
                 .findFirstByNameOrderById(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
-        jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
+        JobPosting created = jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
+        syncEducation(created, collected.minEducation());
         return new Saved(Result.CREATED, false);
+    }
+
+    /** 수집처가 알려 준 학력은 AI 없이 필수 요건 한 줄로 둔다. 달라졌으면 그 줄을 바꾼다. */
+    private void syncEducation(JobPosting posting, Education education) {
+        List<PostingRequirement> current = requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
+                .filter(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER)
+                .toList();
+        Education before = current.isEmpty() ? null : current.getFirst().getMinEducation();
+        if (before == education) {
+            return;
+        }
+        requirementRepository.deleteAll(current);
+        if (education != null) {
+            requirementRepository.save(PostingRequirement.collectedEducation(posting, education));
+        }
+        jobPostingRepository.deleteRecommendations(posting.getId());
     }
 
     private PostingContent content(CollectedPosting collected, String title) {

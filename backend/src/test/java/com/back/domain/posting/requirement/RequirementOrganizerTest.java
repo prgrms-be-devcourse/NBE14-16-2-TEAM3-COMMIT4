@@ -115,6 +115,27 @@ class RequirementOrganizerTest {
     }
 
     @Test
+    @DisplayName("수집 때 코드로 넣은 학력 요건은 AI 가 정리해도 남고, AI 가 낸 학력 기준은 겹쳐 세지 않는다")
+    void keepsCollectedEducation() {
+        Long postingId = fixture.crawled("https://example.com/jobs/education");
+        jdbcTemplate.update(
+                "insert into posting_requirements (posting_id, kind, content, min_education, sort_order)"
+                        + " values (?, 'REQUIRED', '학력: 고졸 이상', 'HIGH', -1)",
+                postingId);
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
+        aiClient.reply("""
+                {"requirements": [{"kind": "REQUIRED", "content": "대학 졸업", "minEducation": "BACHELOR"}]}
+                """);
+
+        assertThat(organizers.organizer(aiClient, false, reader).organize(postingId))
+                .isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId))
+                .containsExactly("REQUIRED|학력: 고졸 이상|-|-|-|HIGH|-", "REQUIRED|대학 졸업|-|-|-|-|-");
+    }
+
+    @Test
     @DisplayName("본문을 읽어 요건, 기준, 연차를 저장하고 DONE 이 된다")
     void organizes() {
         Long postingId = fixture.imported(userId, URL, BODY);
