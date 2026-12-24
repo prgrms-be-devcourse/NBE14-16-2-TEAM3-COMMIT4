@@ -27,7 +27,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -47,7 +51,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type) (round(increase(ai_call_duration_seconds_count{job=\"backend\"}[$__range])))",
+          "expr": "sum by (type) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\"} - ai_call_duration_seconds_count{job=\"backend\"} offset 15s, 0)[$__range:15s]))",
           "legendFormat": "{{type}}",
           "instant": true,
           "range": false
@@ -73,6 +77,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
           "noValue": "실패 없음"
         },
         "overrides": []
@@ -93,7 +101,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type, reason) (round(increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[$__range]))) > 0",
+          "expr": "sum by (type, reason) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} - ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} offset 15s, 0)[$__range:15s])) > 0",
           "legendFormat": "{{type}} {{reason}}",
           "instant": true,
           "range": false
@@ -154,7 +162,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(round(increase(ai_call_duration_seconds_count{job=\"backend\",type=\"REQUIREMENT\"}[$__range])))",
+          "expr": "sum(sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",type=\"REQUIREMENT\"} - ai_call_duration_seconds_count{job=\"backend\",type=\"REQUIREMENT\"} offset 15s, 0)[$__range:15s]))",
           "legendFormat": "오늘",
           "instant": true,
           "range": false
@@ -200,7 +208,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type, result) (round(increase(ai_call_duration_seconds_count{job=\"backend\"}[5m])))",
+          "expr": "sum by (type, result) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\"} - ai_call_duration_seconds_count{job=\"backend\"} offset 15s, 0)[5m:15s]))",
           "legendFormat": "{{type}} {{result}}"
         }
       ]
@@ -244,7 +252,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type, reason) (round(increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[5m]))) > 0",
+          "expr": "sum by (type, reason) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} - ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} offset 15s, 0)[5m:15s])) > 0",
           "legendFormat": "{{type}} {{reason}}"
         }
       ]
@@ -268,6 +276,10 @@
         "defaults": {
           "unit": "s",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "호출 없음"
         },
         "overrides": []
@@ -357,7 +369,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -377,7 +393,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type) (round(increase(ai_call_tokens_input_total{job=\"backend\"}[$__range])))",
+          "expr": "sum by (type) (sum_over_time(clamp_min(ai_call_tokens_input_total{job=\"backend\"} - ai_call_tokens_input_total{job=\"backend\"} offset 15s, 0)[$__range:15s]))",
           "legendFormat": "{{type}}",
           "instant": true,
           "range": false
@@ -402,7 +418,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -422,7 +442,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (type) (round(increase(ai_call_tokens_output_total{job=\"backend\"}[$__range])))",
+          "expr": "sum by (type) (sum_over_time(clamp_min(ai_call_tokens_output_total{job=\"backend\"} - ai_call_tokens_output_total{job=\"backend\"} offset 15s, 0)[$__range:15s]))",
           "legendFormat": "{{type}}",
           "instant": true,
           "range": false
@@ -448,6 +468,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "호출 없음"
         },
         "overrides": []
@@ -468,7 +492,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, type) (round(increase(ai_call_duration_seconds_count{job=\"backend\"}[$__range]))) > 0",
+          "expr": "sum by (model, type) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\"} - ai_call_duration_seconds_count{job=\"backend\"} offset 15s, 0)[$__range:15s])) > 0",
           "legendFormat": "{{model}} {{type}}",
           "instant": true,
           "range": false
@@ -494,6 +518,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
           "noValue": "실패 없음"
         },
         "overrides": []
@@ -514,7 +542,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, reason) (round(increase(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"}[$__range]))) > 0",
+          "expr": "sum by (model, reason) (sum_over_time(clamp_min(ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} - ai_call_duration_seconds_count{job=\"backend\",result=\"failure\"} offset 15s, 0)[$__range:15s])) > 0",
           "legendFormat": "{{model}} {{reason}}",
           "instant": true,
           "range": false
@@ -540,6 +568,10 @@
         "defaults": {
           "unit": "s",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "호출 없음"
         },
         "overrides": []
@@ -586,6 +618,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "토큰 없음"
         },
         "overrides": []
@@ -606,7 +642,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, type) (round(increase(ai_call_tokens_input_total{job=\"backend\"}[$__range]))) > 0",
+          "expr": "sum by (model, type) (sum_over_time(clamp_min(ai_call_tokens_input_total{job=\"backend\"} - ai_call_tokens_input_total{job=\"backend\"} offset 15s, 0)[$__range:15s])) > 0",
           "legendFormat": "{{model}} {{type}}",
           "instant": true,
           "range": false
@@ -632,6 +668,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "토큰 없음"
         },
         "overrides": []
@@ -652,7 +692,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (model, type) (round(increase(ai_call_tokens_output_total{job=\"backend\"}[$__range]))) > 0",
+          "expr": "sum by (model, type) (sum_over_time(clamp_min(ai_call_tokens_output_total{job=\"backend\"} - ai_call_tokens_output_total{job=\"backend\"} offset 15s, 0)[$__range:15s])) > 0",
           "legendFormat": "{{model}} {{type}}",
           "instant": true,
           "range": false
@@ -678,6 +718,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "아직 없음"
         },
         "overrides": []
@@ -722,6 +766,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "아직 없음"
         },
         "overrides": []
@@ -766,6 +814,10 @@
         "defaults": {
           "unit": "short",
           "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
           "noValue": "아직 없음"
         },
         "overrides": []
