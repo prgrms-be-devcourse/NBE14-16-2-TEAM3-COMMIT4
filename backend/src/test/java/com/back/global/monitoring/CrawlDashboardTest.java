@@ -192,6 +192,23 @@ class CrawlDashboardTest {
                         "reason=\"empty_list\"");
     }
 
+    @Test
+    @DisplayName("상태 표는 빈 목록 회차를 누적값 그대로 보여 준다. 늘어난 수는 첫 표본부터 1이면 놓친다")
+    void statusTableShowsEmptyListTotal() throws Exception {
+        JsonNode dashboard = objectMapper.readTree(Files.readString(DASHBOARD));
+        List<String> statusTable = new ArrayList<>();
+        for (JsonNode panel : dashboard.path("panels")) {
+            if (panel.path("title").asString().equals("수집기별 상태")) {
+                for (JsonNode target : panel.path("targets")) {
+                    statusTable.add(target.path("expr").asString());
+                }
+            }
+        }
+
+        assertThat(statusTable)
+                .contains("sum by (collector) (crawl_removal_skipped_total{job=\"backend\",reason=\"empty_list\"})");
+    }
+
     private List<String> expressions() throws IOException {
         List<String> expressions = new ArrayList<>();
         JsonNode dashboard = objectMapper.readTree(Files.readString(DASHBOARD));

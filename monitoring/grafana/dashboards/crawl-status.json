@@ -29,7 +29,7 @@
       "id": 2,
       "type": "table",
       "title": "수집기별 상태",
-      "description": "\"아직 돌지 않음\"은 실패가 아니다. 켠 뒤 한 번도 돌지 않았다는 뜻이다. \"성공한 적 없음\"은 돌았지만 모두 실패하거나 막혔다는 뜻이다.",
+      "description": "\"빈 목록\"은 목록이 통째로 비어 마감하지 않은 회차 수(서버를 켠 뒤 누적, 정확한 값)다. \"아직 돌지 않음\"은 실패가 아니다. 켠 뒤 한 번도 돌지 않았다는 뜻이다. \"성공한 적 없음\"은 돌았지만 모두 실패하거나 막혔다는 뜻이다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -156,6 +156,36 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "빈 목록"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "걸린 시간 (회차 평균)"
             },
             "properties": [
@@ -201,7 +231,8 @@
               "Value #B": 2,
               "Value #C": 3,
               "Value #D": 4,
-              "Value #E": 5
+              "Value #E": 5,
+              "Value #F": 6
             },
             "renameByName": {
               "collector": "수집기",
@@ -209,7 +240,8 @@
               "Value #B": "성공한 회차",
               "Value #C": "실패한 회차",
               "Value #D": "막힌 회차",
-              "Value #E": "걸린 시간 (회차 평균)"
+              "Value #E": "걸린 시간 (회차 평균)",
+              "Value #F": "빈 목록"
             }
           }
         }
@@ -266,6 +298,17 @@
             "uid": "prometheus"
           },
           "expr": "sum by (collector) (crawl_run_duration_seconds_sum{job=\"backend\"}) / (sum by (collector) (crawl_run_duration_seconds_count{job=\"backend\"}) > 0)",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (collector) (crawl_removal_skipped_total{job=\"backend\",reason=\"empty_list\"})",
           "instant": true,
           "range": false,
           "format": "table"
@@ -441,7 +484,7 @@
       "id": 4,
       "type": "bargauge",
       "title": "목록이 통째로 비어 마감하지 않은 수집기 (고른 기간)",
-      "description": "목록이 비면 사라진 공고를 마감하지 않고, 회차는 성공으로 센다. 여기에 보이면 그 회사 채용 화면을 직접 확인한다. 숫자는 고른 기간의 그런 회차 수(어림값)다.",
+      "description": "목록이 비면 사라진 공고를 마감하지 않고, 회차는 성공으로 센다. 여기에 보이면 그 회사 채용 화면을 직접 확인한다. 숫자는 고른 기간의 어림값이라 빠질 수 있으니 정확한 수는 \"수집기별 상태\" 표의 \"빈 목록\"을 본다. 여러 기관을 한 번에 읽는 수집기는 전체가 비어야 나타난다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
