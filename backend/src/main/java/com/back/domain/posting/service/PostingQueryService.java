@@ -80,13 +80,17 @@ public class PostingQueryService {
         JobPosting posting = jobPostingRepository
                 .findVisibleWithCompany(postingId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        MyApplication myApplication = applicationsOf(userId, List.of(posting)).get(postingId);
+        if (posting.isTakenDown()) {
+            return PostingDetailResponse.takenDown(posting, myApplication);
+        }
         List<PostingRequirement> requirements = postingRequirementRepository.findAllOfPosting(posting);
         return PostingDetailResponse.of(
                 posting,
                 PostingSummaryResponse.of(
                         posting,
                         skillsOf(List.of(posting)).getOrDefault(postingId, List.of()),
-                        applicationsOf(userId, List.of(posting)).get(postingId),
+                        myApplication,
                         LocalDateTime.now(ZoneId.systemDefault())),
                 requirements,
                 skillsOfRequirements(requirements));
