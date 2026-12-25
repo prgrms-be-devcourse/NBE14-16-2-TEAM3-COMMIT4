@@ -142,6 +142,16 @@ describe("서버가 오래 멈췄을 때", () => {
     expect(refreshCount()).toBeLessThanOrEqual(6);
   });
 
+  it("처음 되살리기를 함께 기다린 요청은 다시 기다리지 않고 보낸다", async () => {
+    reply = (path) => (path === "/postings" ? ok("목록") : new Promise<never>(() => {}));
+    const start = Date.now();
+    let sentAt = 0;
+    void token.restoreSession();
+    void apiFetch("/postings").then(() => (sentAt = Date.now() - start));
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(sentAt).toBeLessThan(11_000);
+  });
+
   it("늦은 요청을 끊지 않고 하나만 두어, 새 쿠키를 잃고 로그아웃되지 않게 한다", async () => {
     reply = async (path) => {
       if (path !== "/auth/token/refresh") return ok(USER);

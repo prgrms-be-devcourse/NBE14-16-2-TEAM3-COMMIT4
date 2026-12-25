@@ -189,7 +189,6 @@ async function resumeRestore() {
  * 로그인 전의 내용을 주므로, 거절당한 뒤에 받으면 늦다.
  */
 export async function getAccessToken(): Promise<string | null> {
-  await restoring;
   if (restoreInterrupted) {
     restoreInterrupted = false;
     restoring = resumeRestore();
