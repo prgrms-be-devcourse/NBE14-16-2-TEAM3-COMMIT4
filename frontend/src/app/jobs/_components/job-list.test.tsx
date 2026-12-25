@@ -77,6 +77,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -319,6 +320,22 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
     act(() => address.arrive());
     expect(box().value).toBe("개발자");
     await vi.waitFor(() => expect(lastList(calls).get("query")).toBe("개발자"));
+  });
+
+  it("검색어를 보낸 직후, 화면이 다시 그려지기 전에 친 글자를 지우지 않는다", async () => {
+    server();
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+    address.delayed = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    type("개발");
+    // act 로 감싸지 않아, 검색어는 보냈지만 화면은 아직 다시 그려지지 않았다.
+    vi.advanceTimersByTime(300);
+    expect(address.waiting).toHaveLength(1);
+    type("개발자");
+
+    expect(box().value).toBe("개발자");
   });
 
   it("조건을 이어서 바꾸면 앞의 선택이 남는다", async () => {
