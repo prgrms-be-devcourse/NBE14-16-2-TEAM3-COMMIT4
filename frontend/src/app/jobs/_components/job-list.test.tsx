@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { useSyncExternalStore } from "react";
+import Link from "next/link";
+import { Activity, type ReactNode, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { posting } from "../_lib/fixture";
@@ -410,16 +411,32 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
   }
 
   /** 경력 메뉴를 열어 둔 채 "개발"을 보낸다. */
-  async function sent() {
+  async function sent(page: ReactNode = <JobList />) {
     server();
-    renderPage(<JobList />);
+    const view = renderPage(page);
     await screen.findByText("공고 1");
     press(/^경력/);
     address.delayed = true;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     send("개발");
     expect(address.waiting).toHaveLength(1);
+    return view;
   }
+
+  /** 위쪽 메뉴의 "공고"처럼 같은 창에서 옮기는 링크. 누른 것만 흉내 낸다. */
+  const menu = (
+    <Link href="/jobs" onClick={(event) => event.preventDefault()}>
+      메뉴 공고
+    </Link>
+  );
+  const withMenu = (
+    <>
+      {menu}
+      <JobList />
+    </>
+  );
+  const clickMenu = (init?: MouseEventInit) =>
+    fireEvent.click(screen.getByRole("link", { name: "메뉴 공고" }), init);
 
   /** 방문 기록을 옮긴다. 라우터는 보낸 주소를 버리고 옮긴 곳을 보여 준다. */
   function travel(href: string) {
@@ -487,6 +504,46 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
 
     expect(box().value).toBe("디자인");
     expect(lastSent().get("q")).toBe("디자인");
+  });
+
+  it("주소가 같은 화면으로 가는 링크를 누르면, 버려진 검색어가 남지 않는다", async () => {
+    await sent(withMenu);
+
+    clickMenu();
+    // 라우터는 보낸 주소를 버린다. 옮긴 주소는 처음과 같아 주소 값은 그대로다.
+    address.waiting = [];
+    act(() => address.apply("/jobs"));
+
+    expect(box().value).toBe("");
+    pick("신입");
+    expect(lastSent().toString()).toBe("career=NEW");
+  });
+
+  it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }])(
+    "링크를 새 탭이나 새 창으로 열면(%o) 검색어는 그대로다",
+    async (init) => {
+      await sent(withMenu);
+
+      clickMenu(init);
+
+      expect(box().value).toBe("개발");
+    },
+  );
+
+  it("주소에 반영되기 전에 다른 화면에 갔다 오면, 버려진 검색어가 남지 않는다", async () => {
+    const screenAt = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <JobList />
+      </Activity>
+    );
+    const view = await sent(screenAt("visible"));
+
+    // 다른 화면으로 옮기면 목록은 지워지지 않고 숨는다. 라우터는 보낸 주소를 버린다.
+    act(() => view.rerenderPage(screenAt("hidden")));
+    address.waiting = [];
+    act(() => view.rerenderPage(screenAt("visible")));
+
+    expect(box().value).toBe("");
   });
 });
 
