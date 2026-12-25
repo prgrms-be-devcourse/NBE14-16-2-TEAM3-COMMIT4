@@ -175,4 +175,24 @@ describe("지난 분석", () => {
     expect(await screen.findByRole("link", { name: /백엔드 개발자 32/ })).toBeTruthy();
     await vi.waitFor(() => expect(more.disabled).toBe(false));
   });
+
+  it("실패를 알린 뒤 다시 열 때 상태를 못 읽으면 안내를 지운다", async () => {
+    let broken = false;
+    server({
+      "/analyses/current": () =>
+        broken
+          ? fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.")
+          : ok({ postingId: 8, status: "FAILED" }),
+    });
+    const client = new QueryClient();
+    const first = renderWith(client);
+    await screen.findByRole("link", { name: "공고 보기" });
+    first.unmount();
+
+    broken = true;
+    renderWith(client);
+
+    await vi.waitFor(() => expect(screen.queryByText("마지막 분석을 마치지 못했어요.")).toBeNull());
+    expect(screen.queryByRole("link", { name: "공고 보기" })).toBeNull();
+  });
 });

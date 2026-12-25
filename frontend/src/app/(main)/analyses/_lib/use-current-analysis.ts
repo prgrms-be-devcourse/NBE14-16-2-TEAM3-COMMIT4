@@ -7,10 +7,12 @@ import { fetchCurrentAnalysis } from "./api";
  * 진행 중인 분석을 지켜보는 일은 분석 창(CM4-81)이 한다.
  */
 export function useCurrentAnalysis() {
-  return useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["analysis-current"],
     queryFn: ({ signal }) => fetchCurrentAnalysis(signal),
     retry: false,
     staleTime: 0,
-  }).data;
+  });
+  // 다시 읽기가 실패해도 앞의 응답이 남아 있어서, 지난 실패를 계속 알리지 않게 버린다.
+  return isError ? null : data;
 }
