@@ -47,6 +47,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import(RequirementOrganizers.class)
 class RecommendationTriggerTest {
 
+    // 부를 때마다 오늘을 읽으면 자정을 넘기는 사이에 마감일이 달라져 내용이 바뀐 것으로 본다
+    private static final LocalDate DEADLINE = LocalDate.now().plusDays(30);
+
     @Autowired
     private RecommendationService service;
 
@@ -206,7 +209,7 @@ class RecommendationTriggerTest {
 
     private CollectedPosting collected(
             String title, com.back.domain.reference.entity.JobCategory category, String url) {
-        return new CollectedPosting("추천수집회사", title, null, null, LocalDate.now().plusDays(30), url, category);
+        return new CollectedPosting("추천수집회사", title, null, null, DEADLINE, url, category);
     }
 
     /** 저장하고 요건 정리를 마친 것처럼 만든다. 처음 저장할 때만 요건을 넣는다. */
@@ -286,7 +289,8 @@ class RecommendationTriggerTest {
         for (int i = 0; i < 400; i++) {
             ids.add(fixture.posting());
         }
-        long middle = ids.get(250);
+        // 다른 테스트가 남긴 공고가 앞에 있어도 200 씩 떨어진 셋은 늘 서로 다른 묶음이다
+        long middle = ids.get(200);
         long last = ids.get(400);
         for (long id : List.of(middle, last)) {
             fixture.requirement(id, "REQUIRED", "Java");
