@@ -57,7 +57,7 @@ public class PostingQueryService {
 
         return new PostingListResponse(
                 summarize(userId, page),
-                hasNext ? PostingCursor.after(page.getLast()) : null,
+                hasNext ? PostingCursor.after(page.getLast(), today) : null,
                 hasNext,
                 postingQueryRepository.count(userId, request, today));
     }
