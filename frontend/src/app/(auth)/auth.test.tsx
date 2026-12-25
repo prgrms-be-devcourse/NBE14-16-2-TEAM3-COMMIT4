@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,6 +97,17 @@ describe("로그인", () => {
     expect(sent("/auth/login")).toHaveLength(1);
   });
 
+  it("인터넷이 끊겼으면 나중에 보내지 않고 바로 알린다", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    onlineManager.setOnline(false);
+    show("/login", <LoginForm />);
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    submit();
+    expect(await screen.findAllByText("서버에 연결할 수 없습니다.")).not.toHaveLength(0);
+    onlineManager.setOnline(true);
+    vi.restoreAllMocks();
+  });
+
   it("다른 사이트로는 보내지 않는다", async () => {
     replies["/auth/login"] = ok(LOGIN);
     show("/login?next=//evil.com", <LoginForm />);
@@ -132,6 +143,10 @@ describe("회원가입", () => {
     show("/signup", <SignupForm />);
     fill();
     await screen.findByLabelText(/인증 코드/);
+    // 코드를 보낸 뒤 이메일 칸이 바뀌어도 코드를 받은 이메일로 가입한다.
+    fireEvent.change(document.querySelector("input[name=email]")!, {
+      target: { value: "other@b.c" },
+    });
     type(/인증 코드/, " 123 456");
     press("인증하고 가입하기");
     expect(await screen.findAllByText("INVALID_VERIFICATION_CODE")).not.toHaveLength(0);
@@ -179,6 +194,33 @@ describe("비밀번호 재설정", () => {
     type(/이메일/, "a@b.c");
     press("재설정 링크 보내기");
     expect(await screen.findByText(/메일을 보내지 못했어요/)).toBeTruthy();
+  });
+
+  it("기다리는 사이에 화면을 떠났으면 끌고 가지 않는다", async () => {
+    let respond = () => {};
+    show("/password-reset?token=t", <PasswordReset />);
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise((resolve) => {
+          respond = () =>
+            resolve(
+              new Response(JSON.stringify({ error: { code: "INVALID_RESET_TOKEN" } }), {
+                status: 400,
+              }),
+            );
+        }),
+    );
+    fireEvent.change(document.querySelector("input[name=password]")!, {
+      target: { value: "Abcd123!" },
+    });
+    type(/확인/, "Abcd123!");
+    press("비밀번호 바꾸기");
+    await new Promise((done) => setTimeout(done, 20));
+    cleanup();
+    respond();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it("쓸 수 없는 링크면 다시 받는 화면으로 보낸다", async () => {

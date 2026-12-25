@@ -84,7 +84,10 @@ export function SignupForm() {
         open={code.open}
         onClose={code.close}
         busy={busy}
-        onSubmit={(emailCode) => sendSignup({ ...readForm(), emailCode, agreements })}
+        onSubmit={(emailCode) =>
+          // 코드를 보내는 사이에 이메일 칸을 고쳤을 수 있다. 코드를 받은 이메일로 가입한다.
+          sendSignup({ ...readForm(), email: code.email, emailCode, agreements })
+        }
       />
     </>
   );

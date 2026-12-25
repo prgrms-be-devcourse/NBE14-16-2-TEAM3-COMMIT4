@@ -12,15 +12,20 @@ export function useSubmit<Data, Variables>({
   once = false,
   onSuccess,
   onError,
+  move,
 }: {
   send: (variables: Variables) => Promise<Data>;
   once?: boolean;
   onSuccess: (data: Data, variables: Variables) => void;
   onError: (error: Error, variables: Variables) => void;
+  /** 응답을 받은 뒤의 화면 이동. 기다리는 사이에 이 화면을 떠났으면 부르지 않는다. */
+  move?: { onSuccess?: () => void; onError?: (error: Error) => void };
 }) {
   const locked = useRef(false);
   const { mutate, isPending, isSuccess, variables } = useMutation({
     mutationFn: send,
+    // 기본값은 인터넷이 끊기면 멈췄다가 연결될 때 저절로 보낸다. 바로 실패를 알린다.
+    networkMode: "always",
     onSuccess,
     onError,
     onSettled: (_data, error) => {
@@ -31,7 +36,7 @@ export function useSubmit<Data, Variables>({
   function submit(next: Variables) {
     if (locked.current) return;
     locked.current = true;
-    mutate(next);
+    mutate(next, move);
   }
 
   return { submit, busy: isPending || (once && isSuccess), isSuccess, variables };

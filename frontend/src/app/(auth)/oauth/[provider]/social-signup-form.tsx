@@ -44,10 +44,14 @@ export function SocialSignupForm({
     onError: (error) => {
       toast(errorMessage(error));
       if (!canRetryCode(error)) code.close();
-      if (error instanceof ApiError && error.code === "INVALID_SIGNUP_TOKEN") {
-        // 가입 토큰은 10분만 쓸 수 있다. 소셜 로그인부터 다시 해야 한다.
-        router.replace(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
-      }
+    },
+    move: {
+      onError: (error) => {
+        if (error instanceof ApiError && error.code === "INVALID_SIGNUP_TOKEN") {
+          // 가입 토큰은 10분만 쓸 수 있다. 소셜 로그인부터 다시 해야 한다.
+          router.replace(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+        }
+      },
     },
   });
   const { signupToken, email, emailVerificationRequired } = signup;

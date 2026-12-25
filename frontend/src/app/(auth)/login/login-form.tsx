@@ -53,9 +53,9 @@ export function LoginForm() {
         <SubmitButton busy={busy}>로그인</SubmitButton>
       </form>
       <div className={`row between ${styles.links}`}>
-        <Link href="/password-reset" className="text-sub">
-          비밀번호를 잊었어요
-        </Link>
+        <AuthLink href="/password-reset">
+          <span className="text-sub">비밀번호를 잊었어요</span>
+        </AuthLink>
         <AuthLink href="/signup">
           <b>회원가입</b>
         </AuthLink>

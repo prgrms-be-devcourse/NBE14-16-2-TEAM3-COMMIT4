@@ -9,6 +9,10 @@ import type { SessionUser } from "./session";
  * 새로고침하면 사라지므로, 브라우저가 들고 있는 Refresh 쿠키로 다시 받는다(명세 1-4).
  */
 let accessToken: string | null = null;
+/** 이 시각이 지나면 보내기 전에 새로 받는다. */
+let renewAt = Infinity;
+/** 서버에 닿지 못해 되살리기를 끝내지 못했다. 로그인이 끝난 것인지 아직 모른다. */
+let restoreInterrupted = false;
 let restoring: Promise<SessionUser | null> | null = null;
 let renewing: Promise<string> | null = null;
 let notify: (user: SessionUser | null) => void = () => {};
@@ -23,7 +27,8 @@ export function onSessionChange(listener: (user: SessionUser | null) => void) {
 
 /** 로그인이나 가입 응답으로 로그인한 상태를 만든다. */
 export function startSession(login: { accessToken: string; user: SessionUser }) {
-  accessToken = login.accessToken;
+  setToken(login.accessToken);
+  restoreInterrupted = false;
   notify(toSessionUser(login.user));
 }
 
@@ -35,22 +40,55 @@ export function endSession() {
 
 /** 새로고침 뒤에 로그인을 되살린다. 되살리지 못하면 null. 여러 번 불러도 한 번만 한다. */
 export function restoreSession(): Promise<SessionUser | null> {
-  restoring ??= (async () => {
-    try {
-      const token = await requestAccessToken();
-      const user = await requestUser(token);
-      accessToken = token;
-      return user;
-    } catch {
-      return null;
-    }
-  })();
+  restoring ??= restore();
   return restoring;
 }
 
-/** 지금 쓸 토큰. 로그인을 되살리는 중이면 끝날 때까지 기다린다. */
+const RESTORE_RETRY_MS = 10_000;
+
+async function restore(): Promise<SessionUser | null> {
+  try {
+    const token = await requestAccessToken();
+    const user = await requestUser(token);
+    setToken(token);
+    return user;
+  } catch (error) {
+    if (!isSignedOut(error)) {
+      restoreInterrupted = true;
+      setTimeout(() => void getAccessToken().catch(() => {}), RESTORE_RETRY_MS);
+    }
+    return null;
+  }
+}
+
+/** 서버에 닿지 못해 멈춘 되살리기를 다시 한다. */
+async function resumeRestore() {
+  const user = await restore();
+  if (user) notify(user);
+  return user;
+}
+
+/**
+ * 지금 쓸 토큰. 로그인을 되살리는 중이면 끝날 때까지 기다린다.
+ *
+ * 만료가 가까우면 먼저 새로 받는다. 공고 목록 같은 공개 API는 만료된 토큰을 받아도 거절하지 않고
+ * 로그인 전의 내용을 주므로, 거절당한 뒤에 받으면 늦다.
+ */
 export async function getAccessToken(): Promise<string | null> {
   await restoring;
+  if (restoreInterrupted) {
+    restoreInterrupted = false;
+    restoring = resumeRestore();
+  }
+  await restoring;
+  if (accessToken && Date.now() >= renewAt) {
+    try {
+      return await renewAccessToken(accessToken);
+    } catch (error) {
+      // 로그인이 끝났으면 로그인 전으로 보낸다. 그 밖에는 잘못된 내용을 보여 주지 않게 에러를 알린다.
+      if (!isSignedOut(error) || accessToken) throw error;
+    }
+  }
   return accessToken;
 }
 
@@ -75,8 +113,7 @@ async function renew(rejected: string): Promise<string> {
   try {
     token = await requestAccessToken();
   } catch (error) {
-    const signedOut = error instanceof ApiError && error.status === 401;
-    if (signedOut && accessToken === rejected) endSession();
+    if (isSignedOut(error) && accessToken === rejected) endSession();
     throw error;
   }
   if (accessToken !== rejected) throw sessionChanged();
@@ -85,8 +122,21 @@ async function renew(rejected: string): Promise<string> {
     startSession({ accessToken: token, user: await requestUser(token) });
     throw sessionChanged();
   }
-  accessToken = token;
+  setToken(token);
   return token;
+}
+
+const RENEW_EARLY_MS = 60_000;
+
+function setToken(token: string) {
+  accessToken = token;
+  // 이 기기의 시계가 틀릴 수 있어서 만료 시각이 아니라 받은 때부터 남은 시간으로 잰다.
+  const { iat, exp } = readPayload(token);
+  renewAt = iat && exp ? Date.now() + (exp - iat) * 1000 - RENEW_EARLY_MS : Infinity;
+}
+
+function isSignedOut(error: unknown) {
+  return error instanceof ApiError && error.status === 401;
 }
 
 async function requestAccessToken() {
@@ -109,12 +159,13 @@ function sessionChanged() {
   return new ApiError(401, "SESSION_CHANGED", "로그인한 계정이 바뀌었어요. 다시 시도해 주세요.");
 }
 
-/** 토큰의 주인. 서버가 확인한 값이 아니므로 계정이 바뀌었는지 볼 때만 쓴다. */
-function userIdOf(token: string): string | null {
+const userIdOf = (token: string) => readPayload(token).sub ?? null;
+
+/** 토큰의 내용. 서버가 확인한 값이 아니므로 언제 새로 받을지, 계정이 바뀌었는지 볼 때만 쓴다. */
+function readPayload(token: string): { sub?: string; iat?: number; exp?: number } {
   try {
-    const payload = token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/");
-    return JSON.parse(atob(payload)).sub ?? null;
+    return JSON.parse(atob(token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/")));
   } catch {
-    return null;
+    return {};
   }
 }

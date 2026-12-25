@@ -70,6 +70,52 @@ describe("새로고침 뒤 되살리기", () => {
   });
 });
 
+describe("서버에 닿지 못했을 때", () => {
+  it("되살리기를 다음 요청에서 다시 한다", async () => {
+    let down = true;
+    reply = (path) => {
+      if (path === "/auth/token/refresh")
+        return down ? fail(503, "UNAVAILABLE") : ok({ accessToken: OLD });
+      return ok(path === "/users/me" ? USER : "목록");
+    };
+    expect(await token.restoreSession()).toBeNull();
+    down = false;
+    await Promise.all([apiFetch("/a"), apiFetch("/b")]);
+    expect(changes).toEqual([USER]);
+    expect(refreshCount()).toBe(2);
+    expect(calls.slice(-2).map((call) => call.token)).toEqual([OLD, OLD]);
+  });
+});
+
+describe("만료가 가까울 때", () => {
+  const timed = (n: number) => `h.${btoa(JSON.stringify({ sub: "1", iat: 1000, exp: 2800, n }))}.s`;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    token.startSession({ accessToken: timed(1), user: USER });
+    changes = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("공개 API가 로그인 전의 내용을 주지 않게 보내기 전에 새로 받는다", async () => {
+    reply = (path) => ok(path === "/auth/token/refresh" ? { accessToken: timed(2) } : "목록");
+    await apiFetch("/postings");
+    expect(refreshCount()).toBe(0);
+    vi.setSystemTime(Date.now() + 1_750_000);
+    await Promise.all([apiFetch("/postings"), apiFetch("/postings/1")]);
+    expect(refreshCount()).toBe(1);
+    expect(calls.slice(-2).map((call) => call.token)).toEqual([timed(2), timed(2)]);
+  });
+
+  it("더 이어 갈 수 없으면 로그아웃하고 로그인 전으로 보낸다", async () => {
+    reply = (path) =>
+      path === "/auth/token/refresh" ? fail(401, "INVALID_REFRESH_TOKEN") : ok("목록");
+    vi.setSystemTime(Date.now() + 1_900_000);
+    expect(await apiFetch("/postings")).toBe("목록");
+    expect(calls.at(-1)?.token).toBeNull();
+    expect(changes).toEqual([null]);
+  });
+});
+
 describe("토큰이 만료됐을 때", () => {
   beforeEach(() => {
     token.startSession({ accessToken: OLD, user: USER });

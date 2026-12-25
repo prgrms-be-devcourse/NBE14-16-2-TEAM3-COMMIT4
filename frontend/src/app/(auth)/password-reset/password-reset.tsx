@@ -74,13 +74,15 @@ function NewPasswordForm({ token }: { token: string }) {
       // 서버가 모든 기기의 로그인을 끊었다. 이 화면도 맞춘다.
       endSession();
       toast("비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.");
-      router.replace("/login");
     },
-    onError: (error) => {
-      toast(errorMessage(error));
-      if (error instanceof ApiError && error.code === "INVALID_RESET_TOKEN") {
-        router.replace("/password-reset");
-      }
+    onError: (error) => toast(errorMessage(error)),
+    move: {
+      onSuccess: () => router.replace("/login"),
+      onError: (error) => {
+        if (error instanceof ApiError && error.code === "INVALID_RESET_TOKEN") {
+          router.replace("/password-reset");
+        }
+      },
     },
   });
 
