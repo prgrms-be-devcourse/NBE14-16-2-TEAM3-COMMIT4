@@ -32,9 +32,7 @@ describe("분석 결과", () => {
     renderPage(<AnalysisResultLoader id="31" />);
 
     expect(await screen.findByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
-    expect(screen.getByRole("img", { name: "필수 요건 2개 중 1개 근거 확인" }).textContent).toBe(
-      "50%",
-    );
+    expect(screen.getByRole("img", { name: "필수 요건 일치율 50%" }).textContent).toBe("50%");
     expect(screen.getByText("필수 요건 2개 중 1개에서 근거를 확인했어요.")).toBeTruthy();
     expect(calls).toContain("/analyses/31");
   });

@@ -92,7 +92,7 @@ function Summary({ result, required }: { result: AnalysisResult; required: Analy
         height="116"
         viewBox="0 0 116 116"
         role="img"
-        aria-label={`필수 요건 ${required.length}개 중 ${confirmed}개 근거 확인`}
+        aria-label={`필수 요건 일치율 ${rate}%`}
       >
         <circle className="ring-bg" cx="58" cy="58" r="48" fill="none" strokeWidth="10" />
         {/* 0% 에 둥근 끝을 두면 점이 찍힌다. */}
