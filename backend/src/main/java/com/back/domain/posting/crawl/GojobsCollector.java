@@ -9,6 +9,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -201,18 +202,28 @@ class GojobsCollector implements PostingCollector {
                 .map(Region::getName);
     }
 
-    /** 새 공고의 지역. 근무지 칸이 주소 하나로 분명하지 않으면 null. */
+    /** 새 공고의 지역. 근무지 칸의 주소가 모두 분명하고 한 지역으로 모일 때만 넣고, 아니면 null. */
     private String region(CrawlSession session, URI uri) {
         Element label = session.get(uri).html().selectFirst("th:contains(근무지역)");
         if (label == null || label.nextElementSibling() == null) {
             throw new IllegalStateException("근무지역 칸 없음");
         }
         Element cell = label.nextElementSibling();
-        String address = cell.wholeText().replace('\u00a0', ' ').strip();
-        // 여러 곳을 나누는 방식은 확인하지 못해서, 줄이 나뉘거나 모르는 기호가 있으면 비운다.
-        if (!cell.select("br").isEmpty()
-                || cell.select("p, div, li").size() > 1
-                || !ADDRESS.matcher(address).matches()) {
+        // 줄이 나뉜 칸은 여러 곳을 나누는 방식을 확인하지 못해서 비운다.
+        if (!cell.select("br").isEmpty() || cell.select("p, div, li").size() > 1) {
+            return null;
+        }
+        String addresses = cell.wholeText().replace('\u00a0', ' ');
+        List<String> regions = Arrays.stream(addresses.split(",", -1))
+                .map(address -> regionOf(address.strip()))
+                .distinct()
+                .toList();
+        return regions.size() == 1 ? regions.getFirst() : null;
+    }
+
+    /** 주소 하나의 지역. 모르는 기호나 줄바꿈, 다른 시·도 이름이 있으면 null. */
+    private static String regionOf(String address) {
+        if (!ADDRESS.matcher(address).matches()) {
             return null;
         }
         // 시·도는 첫 낱말로만 본다. 통째로 보면 "해운대구"가 대구에, "경기도 광주시"가 광주에 걸린다.
