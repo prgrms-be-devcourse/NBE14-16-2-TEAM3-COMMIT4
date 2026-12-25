@@ -21,8 +21,11 @@ import com.back.support.RecommendationFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -52,9 +55,6 @@ class RecommendationTriggerTest {
 
     @Autowired
     private RecommendationService service;
-
-    @Autowired
-    private RecommendationNightlyJob nightlyJob;
 
     @Autowired
     private ApplicationEventPublisher events;
@@ -273,6 +273,9 @@ class RecommendationTriggerTest {
     @DisplayName("새벽 계산은 대상 회원 전체를 하루에 한 번만 돈다")
     void nightly() {
         redis.delete(redis.keys("recommendation:nightly:*"));
+        // 두 번 도는 사이에 날짜가 바뀌지 않게 시계를 멈춘다
+        RecommendationNightlyJob nightlyJob = new RecommendationNightlyJob(
+                service, redis, Clock.fixed(Instant.parse("2031-01-01T00:00:00Z"), ZoneOffset.UTC));
 
         nightlyJob.run();
         assertThat(fixture.scores(userId, postingId)).containsExactly("100.00|1|-");
