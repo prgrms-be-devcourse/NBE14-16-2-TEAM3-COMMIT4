@@ -2,20 +2,24 @@ package com.back.domain.analysis.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.back.domain.ai.client.AiCallException;
 import com.back.domain.ai.client.AiClient;
+import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.client.AiPrompt;
 import com.back.domain.ai.client.AiReply;
 import com.back.domain.document.support.DocumentFixture;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -56,6 +61,9 @@ class AnalysisRequestTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private StringRedisTemplate redis;
 
     @MockitoBean
     private AiClient aiClient;
@@ -321,6 +329,154 @@ class AnalysisRequestTest {
         }
     }
 
+    @Test
+    @DisplayName("분석한 적이 없으면 data 가 null 이다")
+    void currentIsNullWithoutHistory() throws Exception {
+        assertThat(current().isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("AI 가 실패하면 예전 결과가 있어도 FAILED 이고 횟수를 쓰지 않으며, 잠금이 풀려 다시 요청할 수 있다")
+    void currentIsFailedEvenWithOldResult() throws Exception {
+        aiAnswersNothingFound();
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        long old = awaitFinished().path("analysisId").asLong();
+
+        aiAnswers(prompt -> {
+            throw new AiCallException(AiFailure.TIMEOUT);
+        });
+        start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+
+        JsonNode failed = awaitFinished();
+        assertThat(failed.path("status").asString()).isEqualTo("FAILED");
+        assertThat(failed.path("postingId").asLong()).isEqualTo(postingId);
+        assertThat(failed.path("analysisId").isNull()).isTrue();
+        assertThat(failed.path("finishedAt").asString()).isNotBlank();
+        perform(get("/api/v1/analyses/" + old)).andExpect(status().isOk());
+        assertThat(logs()).containsExactly("SUCCESS:1", "FAILED:0");
+
+        aiAnswersNothingFound();
+        start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+        assertThat(awaitFinished().path("status").asString()).isEqualTo("DONE");
+    }
+
+    @Test
+    @DisplayName("답에 빠지거나 겹치거나 모르는 요건이 있으면 저장하지 않고 FAILED 다")
+    void answerMustCoverEveryRequirementOnce() throws Exception {
+        String nothing = item(0, "NOT_FOUND", null, null, null);
+        for (String answer : List.of(
+                answer(nothing, item(1, "NOT_FOUND", null, null, null)),
+                answer(nothing, nothing, item(2, "NOT_FOUND", null, null, null)))) {
+            aiAnswers(prompt -> answer);
+            start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+            assertThat(awaitFinished().path("status").asString()).isEqualTo("FAILED");
+        }
+        assertThat(analysisCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("문서에 없는 문장을 근거로 대면 CONFIRMED 를 NEEDS_CHECK 로 낮추고 그 문장은 남기지 않는다. 띄어쓰기 차이는 본다")
+    void downgradesQuoteNotInDocument() throws Exception {
+        aiAnswers(prompt -> answer(
+                item(0, "CONFIRMED", "결제서버를  3년\n운영", "RESUME", null),
+                item(1, "CONFIRMED", "AWS 를 5년 운영", "RESUME", null),
+                item(2, "CONFIRMED", "결제 서버", "PORTFOLIO", null)));
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        perform(get("/api/v1/analyses/" + awaitFinished().path("analysisId").asLong()))
+                .andExpect(jsonPath("$.data.requiredMatchRate").value(50.0))
+                .andExpect(jsonPath("$.data.items[0].result").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.items[1].result").value("NEEDS_CHECK"))
+                .andExpect(jsonPath("$.data.items[1].evidence").doesNotExist())
+                .andExpect(jsonPath("$.data.items[2].result").value("NEEDS_CHECK"));
+        assertThat(prompts.getFirst().instructions()).contains("지어내라고 권하지 않는다");
+    }
+
+    @Test
+    @DisplayName("일치율 75 는 GOOD, 50 아래는 NEEDS_WORK 다")
+    void verdictBoundaries() throws Exception {
+        requirementIds.add(requirement("REQUIRED", "협업", 3));
+        requirementIds.add(requirement("REQUIRED", "문서화", 4));
+        for (int confirmed : List.of(3, 1)) {
+            aiAnswers(prompt -> answer(java.util.stream.IntStream.range(0, 5)
+                    .mapToObj(i -> {
+                        // 2번은 우대사항이라 일치율에 넣지 않는다
+                        int order = List.of(0, 1, 3, 4).indexOf(i);
+                        boolean found = order >= 0 && order < confirmed;
+                        return found
+                                ? item(i, "CONFIRMED", "결제 서버", "RESUME", null)
+                                : item(i, "NOT_FOUND", null, null, null);
+                    })
+                    .toArray(String[]::new)));
+            start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+            perform(get("/api/v1/analyses/" + awaitFinished().path("analysisId").asLong()))
+                    .andExpect(jsonPath("$.data.requiredMatchRate").value(confirmed * 25.0))
+                    .andExpect(jsonPath("$.data.verdict").value(confirmed == 3 ? "GOOD" : "NEEDS_WORK"));
+        }
+    }
+
+    @Test
+    @DisplayName("기다리는 사이에 공고 내용이 바뀌면 아무것도 저장하지 않고 FAILED 다. 지운 파일은 이름만 남긴다")
+    void changedDuringAnalysisFails() throws Exception {
+        aiAnswers(prompt -> {
+            jdbc.update("update job_postings set content_hash = ? where id = ?", "c".repeat(64), postingId);
+            return answer(
+                    item(0, "NOT_FOUND", null, null, null),
+                    item(1, "NOT_FOUND", null, null, null),
+                    item(2, "NOT_FOUND", null, null, null));
+        });
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        assertThat(awaitFinished().path("status").asString()).isEqualTo("FAILED");
+        assertThat(analysisCount()).isZero();
+        assertThat(logs()).containsExactly("FAILED:0");
+    }
+
+    @Test
+    @DisplayName("서버가 강제로 꺼져 잠금만 사라지면, 부르기 전에 남긴 기록으로 FAILED 다")
+    void lostLockWithStartedLogIsFailed() throws Exception {
+        jdbc.update(
+                "insert into ai_call_logs (user_id, call_type, posting_id, result, counted, error_code,"
+                        + " started_at, finished_at) values (?, 'ANALYSIS', ?, 'FAILED', false, 'IN_PROGRESS',"
+                        + " now(6), now(6))",
+                userId,
+                postingId);
+
+        JsonNode current = current();
+
+        assertThat(current.path("status").asString()).isEqualTo("FAILED");
+        assertThat(current.path("postingId").asLong()).isEqualTo(postingId);
+    }
+
+    @Test
+    @DisplayName("퍼센트는 시간이 지날수록 줄지 않고 끝나기 전에는 95 를 넘지 않으며, 끝나면 100, 실패면 null 이다")
+    void progressFollowsElapsedTime() throws Exception {
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
+        int before = -1;
+        for (int seconds : List.of(0, 15, 30, 60, 600)) {
+            redis.opsForValue().set("lock:analysis:" + userId, "t|" + postingId + "|" + now.minusSeconds(seconds));
+            int percent = current().path("progressPercent").asInt(-1);
+            assertThat(percent).isGreaterThanOrEqualTo(before).isBetween(0, 95);
+            before = percent;
+        }
+        assertThat(before).isEqualTo(95);
+        redis.delete("lock:analysis:" + userId);
+
+        aiAnswersNothingFound();
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        assertThat(awaitFinished().path("progressPercent").asInt()).isEqualTo(100);
+
+        aiAnswers(prompt -> {
+            throw new AiCallException(AiFailure.TIMEOUT);
+        });
+        start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+        assertThat(awaitFinished().path("progressPercent").isNull()).isTrue();
+    }
+
+    private int analysisCount() {
+        return jdbc.queryForObject("select count(*) from tailored_analyses where user_id = ?", Integer.class, userId);
+    }
+
     private void aiAnswersNothingFound() {
         aiAnswers(prompt -> answer(
                 item(0, "NOT_FOUND", null, null, null),
@@ -348,11 +504,14 @@ class AnalysisRequestTest {
     }
 
     private void aiAnswers(Function<AiPrompt, String> answer) {
-        when(aiClient.ask(any())).thenAnswer(call -> {
-            AiPrompt prompt = call.getArgument(0);
-            prompts.add(prompt);
-            return new AiReply(answer.apply(prompt), "test-model", 100, 20);
-        });
+        // when(...) 은 앞에 정한 실패를 실행해 버려서 doAnswer 로 정한다
+        doAnswer(call -> {
+                    AiPrompt prompt = call.getArgument(0);
+                    prompts.add(prompt);
+                    return new AiReply(answer.apply(prompt), "test-model", 100, 20);
+                })
+                .when(aiClient)
+                .ask(any());
     }
 
     private String item(int requirement, String result, String quote, String docType, String suggestion) {

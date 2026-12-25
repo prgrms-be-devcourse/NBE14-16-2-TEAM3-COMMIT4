@@ -1,5 +1,9 @@
 package com.back.domain.analysis.service;
 
+import com.back.domain.ai.entity.AiCallLog;
+import com.back.domain.ai.entity.AiCallResult;
+import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.ai.repository.AiCallLogRepository;
 import com.back.domain.analysis.dto.AnalysisCurrentResponse;
 import com.back.domain.analysis.dto.AnalysisCurrentResponse.Status;
 import com.back.domain.analysis.entity.TailoredAnalysis;
@@ -7,6 +11,9 @@ import com.back.domain.analysis.repository.AnalysisLockRepository;
 import com.back.domain.analysis.repository.AnalysisLockRepository.AnalysisLock;
 import com.back.domain.analysis.repository.TailoredAnalysisRepository;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -16,6 +23,10 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class AnalysisStatusService {
 
+    /** 분석 한 번에 보통 걸리는 시간. 실제 AI 를 붙이면 그라파나의 걸린 시간을 보고 고친다. */
+    private static final Duration USUAL_DURATION = Duration.ofSeconds(30);
+
+    private final AiCallLogRepository callLogRepository;
     private final AnalysisLockRepository lockRepository;
     private final TailoredAnalysisRepository analysisRepository;
     private final Clock clock;
@@ -29,12 +40,36 @@ public class AnalysisStatusService {
     public AnalysisCurrentResponse current(Long userId) {
         Optional<AnalysisLock> lock = lockRepository.find(userId);
         if (lock.isPresent()) {
-            return new AnalysisCurrentResponse(lock.get().postingId(), Status.PENDING, null, null);
+            Duration elapsed = Duration.between(lock.get().startedAt(), LocalDateTime.now(clock));
+            return new AnalysisCurrentResponse(lock.get().postingId(), Status.PENDING, null, null, percent(elapsed));
         }
-        return analysisRepository
-                .findFirstByUserIdOrderByIdDesc(userId)
-                .map(this::finished)
-                .orElse(null);
+        Optional<TailoredAnalysis> result = analysisRepository.findFirstByUserIdOrderByIdDesc(userId);
+        // 부르기 전에 남긴 줄도 FAILED 라, 서버가 강제로 꺼져 잠금만 사라진 분석도 여기서 실패로 보인다
+        Optional<AiCallLog> failure = callLogRepository
+                .findFirstByUserIdAndCallTypeOrderByIdDesc(userId, AiCallType.ANALYSIS)
+                .filter(log -> log.getResult() == AiCallResult.FAILED)
+                .filter(log -> result.isEmpty()
+                        || log.getFinishedAt().isAfter(result.get().getCreatedAt()));
+        if (failure.isPresent()) {
+            return new AnalysisCurrentResponse(
+                    failure.get().getPostingId(),
+                    Status.FAILED,
+                    null,
+                    offset(failure.get().getFinishedAt()),
+                    null);
+        }
+        return result.map(this::finished).orElse(null);
+    }
+
+    /** AI 를 한 번 부를 뿐이라 실제 진행률은 알 수 없다. 지난 시간만으로 어림해서 줄어들지 않는다. */
+    private static int percent(Duration elapsed) {
+        long seconds = Math.max(0, elapsed.toSeconds());
+        long usual = USUAL_DURATION.toSeconds();
+        return (int) (seconds <= usual ? 90 * seconds / usual : Math.min(95, 90 + (seconds - usual) / 6));
+    }
+
+    private OffsetDateTime offset(LocalDateTime time) {
+        return time.atZone(clock.getZone()).toOffsetDateTime();
     }
 
     private AnalysisCurrentResponse finished(TailoredAnalysis analysis) {
@@ -42,6 +77,7 @@ public class AnalysisStatusService {
                 analysis.getPosting().getId(),
                 Status.valueOf(analysis.getStatus().name()),
                 analysis.getId(),
-                analysis.getCreatedAt().atZone(clock.getZone()).toOffsetDateTime());
+                offset(analysis.getCreatedAt()),
+                100);
     }
 }

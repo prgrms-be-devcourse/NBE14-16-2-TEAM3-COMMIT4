@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -244,7 +245,8 @@ public class AnalysisRequestService {
                             input.postingId(),
                             INSTRUCTIONS,
                             input.content(),
-                            AnalysisAnswer.class),
+                            AnalysisAnswer.class,
+                            input::isAnsweredBy),
                     answer -> AiSaved.counted(save(userId, input, answer)));
         } catch (RuntimeException e) {
             log.warn("분석하지 못함: {}", e.getClass().getName());
@@ -277,22 +279,28 @@ public class AnalysisRequestService {
     private Long save(Long userId, Input input, AnalysisAnswer answer) {
         lockUser(userId);
         JobPosting posting = jobPostingRepository.findById(input.postingId()).orElseThrow();
+        // 기다리는 사이에 내용이 바뀌면 요건도 바뀌어 항목을 이을 수 없다. 저장 실패로 끝나 횟수를 쓰지 않는다
+        if (!Objects.equals(posting.getContentHash(), input.contentHash())) {
+            throw new IllegalStateException("분석하는 사이에 공고가 바뀜");
+        }
         Map<Long, PostingRequirement> requirements =
                 requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
                         .collect(Collectors.toMap(PostingRequirement::getId, Function.identity()));
-        BigDecimal rate = matchRate(input, answer);
+        List<AnalysisAnswer.Item> items =
+                answer.items().stream().map(input::checkQuote).toList();
+        BigDecimal rate = matchRate(input, items);
         TailoredAnalysis analysis = analysisRepository.save(TailoredAnalysis.done(
                 userId, posting, applicationId(userId, posting.getId()), input.bundleKey(), rate, verdict(rate)));
-        for (AnalysisAnswer.Item item : answer.items()) {
-            DocType evidence = docType(item.evidenceDocType());
+        for (AnalysisAnswer.Item item : items) {
+            PostingRequirement requirement = requirements.get(item.requirementId());
             String suggestion = blankToNull(item.suggestion());
             itemRepository.save(new TailoredAnalysisItem(
                     analysis,
-                    requirements.get(item.requirementId()),
+                    requirement,
                     item.result(),
-                    requirements.get(item.requirementId()).getContent(),
-                    blankToNull(item.documentQuote()),
-                    evidence,
+                    requirement.getContent(),
+                    item.documentQuote(),
+                    docType(item.evidenceDocType()),
                     suggestion,
                     suggestion == null ? null : docType(item.suggestDocType())));
         }
@@ -317,12 +325,12 @@ public class AnalysisRequestService {
                         document.label())));
     }
 
-    private static BigDecimal matchRate(Input input, AnalysisAnswer answer) {
+    private static BigDecimal matchRate(Input input, List<AnalysisAnswer.Item> items) {
         List<Long> required = input.requirements().stream()
                 .filter(r -> r.kind() == RequirementKind.REQUIRED)
                 .map(Requirement::id)
                 .toList();
-        long confirmed = answer.items().stream()
+        long confirmed = items.stream()
                 .filter(item ->
                         item.result() == AnalysisItemResult.CONFIRMED && required.contains(item.requirementId()))
                 .count();
@@ -400,6 +408,38 @@ public class AnalysisRequestService {
             } catch (NoSuchAlgorithmException e) {
                 throw new IllegalStateException(e);
             }
+        }
+
+        /** 요건마다 정확히 하나씩 답해야 받는다. */
+        boolean isAnsweredBy(AnalysisAnswer answer) {
+            return answer.items().size() == requirements.size()
+                    && answer.items().stream()
+                            .map(AnalysisAnswer.Item::requirementId)
+                            .collect(Collectors.toSet())
+                            .equals(requirements.stream().map(Requirement::id).collect(Collectors.toSet()));
+        }
+
+        /** 댄 문장이 그 문서에 없으면 근거로 남기지 않고, 확인됨은 확인 필요로 낮춘다. 띄어쓰기와 줄바꿈 차이는 보지 않는다. */
+        AnalysisAnswer.Item checkQuote(AnalysisAnswer.Item item) {
+            String quote = blankToNull(item.documentQuote());
+            boolean found = quote != null
+                    && documents.stream()
+                            .anyMatch(document -> document.docType().name().equals(item.evidenceDocType())
+                                    && withoutSpaces(document.text()).contains(withoutSpaces(quote)));
+            AnalysisItemResult result = !found && item.result() == AnalysisItemResult.CONFIRMED
+                    ? AnalysisItemResult.NEEDS_CHECK
+                    : item.result();
+            return new AnalysisAnswer.Item(
+                    item.requirementId(),
+                    result,
+                    found ? quote : null,
+                    found ? item.evidenceDocType() : null,
+                    item.suggestion(),
+                    item.suggestDocType());
+        }
+
+        private static String withoutSpaces(String text) {
+            return text.replaceAll("\\s+", "");
         }
 
         String content() {
