@@ -23,7 +23,11 @@ class ContactRemoverTest {
                 "Contact：\n\nJane A. Doe, Talent Team\nExcel required",
                 "담당자:\n홍길동\nExcel required",
                 "○ 채용 문의\n○ 인사팀 홍길동 주임\nExcel required",
-                "담당자\r\n홍길동 (02-123-4567)\r\nExcel required"
+                "담당자\r\n홍길동 (02-123-4567)\r\nExcel required",
+                "담당자:\nJane Doe\nExcel required",
+                "담당자:\nDoe, Jane\nExcel required",
+                "담당자:\nJane Doe <jane@sample.example>\nExcel required",
+                "담당자\r\n- Jane A. Doe (02-123-4567)\r\nExcel required"
             })
     @DisplayName("담당자 표지 다음 줄에 적힌 이름도 지우고 그 뒤 요건은 남긴다")
     void nameOnTheNextLineIsRemoved(String text) {
@@ -48,7 +52,12 @@ class ContactRemoverTest {
                 "문의:\n지원 자격: 엑셀 사용",
                 "문의:\n신입 가능",
                 "담당자:\n신입",
-                "담당자\n전공 무관"
+                "담당자\n전공 무관",
+                "담당자:\nSQL / Python",
+                "담당자:\nExcel 가능자",
+                "담당자:\nJava Spring 우대",
+                "담당자:\nExperience with Spring Boot",
+                "회계 담당자\nMicrosoft Excel"
             })
     @DisplayName("표지 다음 줄이 이름이 아니면 남긴다")
     void requirementAfterALabelStays(String text) {
