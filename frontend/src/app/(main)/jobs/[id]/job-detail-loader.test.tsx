@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { posting } from "../_lib/fixture";
+import { rememberList } from "../_lib/last-list";
 import { fail, fakeServer, ok, renderPage } from "../_lib/test-page";
 import { JobDetailLoader } from "./job-detail-loader";
 
@@ -29,6 +30,18 @@ describe("공고 상세 불러오기", () => {
     expect(await notFound()).toBeTruthy();
     expect(screen.getByRole("link", { name: "공고 보러 가기" }).getAttribute("href")).toBe("/jobs");
     expect(calls).toHaveLength(1);
+  });
+
+  it("없는 공고에서 목록으로 갈 때도 마지막에 본 조건을 남긴다", async () => {
+    rememberList("q=java");
+    fakeServer(() => fail(404, "NOT_FOUND", "찾는 대상이 없어요."));
+    renderPage(<JobDetailLoader id="999" />);
+
+    expect(await notFound()).toBeTruthy();
+    expect(screen.getByRole("link", { name: "공고 보러 가기" }).getAttribute("href")).toBe(
+      "/jobs?q=java",
+    );
+    rememberList("");
   });
 
   it("숫자가 아닌 id 는 부르지 않는다", async () => {
