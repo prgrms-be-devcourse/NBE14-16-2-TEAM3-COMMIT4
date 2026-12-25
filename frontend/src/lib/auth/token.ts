@@ -94,6 +94,8 @@ export async function changeCookie<T>(send: () => Promise<T>): Promise<T> {
 /**
  * 로그인이나 가입 요청을 보낸다. 새 Refresh 쿠키를 받으므로 앞선 로그인을 되살리는 일을 먼저 끝낸다.
  * 두면 늦게 온 앞사람의 응답이 방금 로그인한 사람을 앞사람으로 바꾼다.
+ *
+ * 끊은 뒤 로그인에 실패하면 앞사람은 새 쿠키를 잃어 로그아웃될 수 있다. 계정이 바뀌는 것보다 나아서 그대로 둔다.
  */
 export async function requestLogin<T>(path: string, init: RequestInit): Promise<T> {
   if (!refreshLate) await restoring;
