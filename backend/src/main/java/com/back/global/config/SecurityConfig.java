@@ -57,6 +57,10 @@ public class SecurityConfig {
         "/api/v1/dev/token"
     };
 
+    /** 소셜 로그인과 소셜 가입 마치기 (명세 1-6, 1-7). 같은 깊이에 API 가 늘어도 저절로 공개되지 않게 하나씩 적는다. */
+    private static final RequestMatcher SOCIAL_LOGIN = PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.POST, "/api/v1/auth/social/{name:kakao|naver|google|signup}");
+
     private static final RequestMatcher POSTING_LIST =
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/postings");
 
@@ -75,6 +79,8 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.requestMatchers(PUBLIC_PATHS)
+                        .permitAll()
+                        .requestMatchers(SOCIAL_LOGIN)
                         .permitAll()
                         // 공고 목록은 로그인 없이 본다. 내 것을 보는 view(SAVED, RECOMMENDED)는 열지 않는다.
                         .requestMatchers(SecurityConfig::isPublicPostingList)

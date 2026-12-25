@@ -17,6 +17,7 @@ import com.back.domain.auth.service.PasswordResetService;
 import com.back.domain.auth.support.RecordingEmailSender;
 import com.back.domain.auth.support.RecordingMailConfig;
 import com.back.domain.user.entity.User;
+import com.back.domain.user.repository.SocialAccountRepository;
 import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -63,6 +64,9 @@ class PasswordResetLogoutTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private SocialAccountRepository socialAccountRepository;
 
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
@@ -203,7 +207,8 @@ class PasswordResetLogoutTest {
     }
 
     private AuthService authService(UserRepository users, PasswordEncoder encoder) {
-        return new AuthService(users, encoder, jwtProvider, refreshTokenRepository, refreshTokenProperties);
+        return new AuthService(
+                users, socialAccountRepository, encoder, jwtProvider, refreshTokenRepository, refreshTokenProperties);
     }
 
     private String login(AuthService service, String password) {
