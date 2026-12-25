@@ -323,4 +323,16 @@ class CompanyRequirementTest {
         assertThat(site.requested).isEmpty();
         assertThat(fixture.status(postingId)).isEqualTo("PENDING");
     }
+
+    @Test
+    @DisplayName("원문 읽기 숫자는 읽기 전에 0 으로 만들어 첫 건이 상황판에서 빠지지 않는다")
+    void bodyReadCountersStartAtZero() {
+        new CrawlMetrics(meters).prepare("lever-sample");
+
+        assertThat(meters.find("requirement.body.read")
+                        .tag("collector", "lever-sample")
+                        .counters())
+                .extracting(counter -> counter.getId().getTag("result") + "=" + counter.count())
+                .containsExactlyInAnyOrder("success=0.0", "empty=0.0", "failed=0.0");
+    }
 }

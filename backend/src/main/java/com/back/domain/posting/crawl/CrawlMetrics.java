@@ -75,6 +75,9 @@ public class CrawlMetrics {
                 registry.counter("crawl.removal.skipped", "collector", collector, "reason", tag(reason));
             }
             registry.timer("crawl.run.duration", "collector", collector);
+            for (BodyResult result : BodyResult.values()) {
+                registry.counter("requirement.body.read", "collector", collector, "result", tag(result));
+            }
         });
     }
 
