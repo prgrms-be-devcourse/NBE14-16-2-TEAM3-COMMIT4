@@ -8,7 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.back.global.security.LoginUser;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -225,6 +228,43 @@ class PostingImportPreviewTest extends PostingImportTestBase {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("INVALID_URL"));
         }
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("스킴이나 호스트가 빠진 이상한 주소는 500 이 아니라 INVALID_URL")
+    void noSchemeOrHost() throws Exception {
+        Map<String, String> wrong = new LinkedHashMap<>();
+        for (String entered : new String[] {
+            "//회사.example/a",
+            "//a.example/a",
+            "//회사.example:443/a?q=1#x",
+            "//",
+            "/채용/1",
+            "채용/1",
+            "?q=한",
+            "#한",
+            "회사.example/a",
+            "mailto:담당@회사.example",
+            "https:회사.example",
+            "https:/회사",
+            "http:///a",
+            "https:///채용",
+            "file:///a",
+            "https://",
+            "https://:443/1",
+            "https://@/1",
+            "https://한글@/1",
+            "https://한글:abc/1",
+            ":한글"
+        }) {
+            var response = preview(userId, entered).andReturn().getResponse();
+            String body = response.getContentAsString(StandardCharsets.UTF_8);
+            if (response.getStatus() != 400 || !body.contains("INVALID_URL")) {
+                wrong.put(entered, response.getStatus() + " " + body);
+            }
+        }
+        assertThat(wrong).isEmpty();
         assertThat(requested).isEmpty();
     }
 

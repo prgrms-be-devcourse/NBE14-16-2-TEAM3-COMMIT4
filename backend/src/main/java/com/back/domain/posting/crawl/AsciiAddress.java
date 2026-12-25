@@ -19,6 +19,10 @@ public final class AsciiAddress {
         }
         try {
             URI uri = new URI(url.strip());
+            // 스킴이 없는 주소는 요청할 수 없고, 호스트를 바꿔 다시 조립할 수도 없다.
+            if (uri.getScheme() == null) {
+                return Optional.empty();
+            }
             String authority = uri.getRawAuthority();
             if (authority != null && !authority.chars().allMatch(c -> c < 128)) {
                 uri = new URI(withAsciiHost(uri, authority));
