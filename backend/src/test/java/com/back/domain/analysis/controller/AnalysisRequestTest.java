@@ -427,7 +427,7 @@ class AnalysisRequestTest {
     }
 
     @Test
-    @DisplayName("기다리는 사이에 공고 내용이 바뀌면 아무것도 저장하지 않고 FAILED 다. 지운 파일은 이름만 남긴다")
+    @DisplayName("기다리는 사이에 공고 내용이 바뀌면 아무것도 저장하지 않고 FAILED 다")
     void changedDuringAnalysisFails() throws Exception {
         aiAnswers(prompt -> {
             jdbc.update("update job_postings set content_hash = ? where id = ?", "c".repeat(64), postingId);
