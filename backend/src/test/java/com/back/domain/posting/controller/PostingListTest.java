@@ -124,6 +124,19 @@ class PostingListTest {
     }
 
     @Test
+    @DisplayName("접수 중인 공고에 원문이 내려간 시각이 남아 있어도 id 순으로 겹치거나 빠짐 없이 이어 받는다")
+    void openWithRemovedAt() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        JobPosting first = crawled(today);
+        JobPosting second = crawled(today);
+        em.flush();
+        jdbc.update("update job_postings set source_removed_at = ? where id = ?", today.atStartOfDay(), second.getId());
+        em.clear();
+
+        assertThat(readAll(1, false, 2)).containsExactlyElementsOf(idsOf(List.of(first, second)));
+    }
+
+    @Test
     @DisplayName("배포 전의 커서는 200 이고 남은 공고를 빠뜨리지 않는다")
     void oldCursorWithClosed() throws Exception {
         List<JobPosting> all = mixedPostings();
