@@ -20,6 +20,7 @@ import com.back.domain.posting.entity.SourceType;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.repository.PostingRequirementSkillRepository;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Skill;
 import com.back.domain.reference.entity.TalentTag;
@@ -42,6 +43,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
@@ -102,6 +104,7 @@ public class RequirementOrganizer {
     private final TransactionOperations transaction;
     private final EntityManager entityManager;
     private final StringRedisTemplate redis;
+    private final ApplicationEventPublisher events;
 
     private static final int MAX_FAILURES = 3;
     // 공고 내용 때문에 나는 실패만 세 번에 넣는다. AI 쪽 장애나 설정 문제로 공고가 30일 동안 빠지지 않게 한다.
@@ -292,6 +295,7 @@ public class RequirementOrganizer {
                     requirementSkillRepository.save(new PostingRequirementSkill(requirement, skill, minScore)));
         }
         posting.requirementsOrganized(answer.minCareerYears(), answer.maxCareerYears(), answer.category());
+        events.publishEvent(new RecommendationStale.Posting(postingId));
     }
 
     /** 목록에 있는 스킬만 남긴다. 점수는 만점이 있는 시험에, 만점 안의 값일 때만 둔다. */
@@ -352,6 +356,7 @@ public class RequirementOrganizer {
                             new PostingRequirementSkill(requirement, skill.getSkill(), skill.getMinScore())));
         }
         posting.requirementsOrganized(source.getMinCareerYears(), source.getMaxCareerYears(), source.getJobCategory());
+        events.publishEvent(new RecommendationStale.Posting(target.id()));
         return true;
     }
 
@@ -368,6 +373,6 @@ public class RequirementOrganizer {
     // 요건이 바뀌면 그 요건으로 계산해 둔 추천 점수도 맞지 않는다.
     private void clear(long postingId) {
         jobPostingRepository.deleteRequirements(postingId);
-        jobPostingRepository.deleteRecommendations(postingId);
+        jobPostingRepository.clearRecommendations(postingId);
     }
 }

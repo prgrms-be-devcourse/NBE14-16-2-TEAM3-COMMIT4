@@ -3,6 +3,7 @@ package com.back.domain.posting.crawl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.back.domain.recommendation.service.RecommendationNightlyJob;
 import com.back.support.IntegrationTest;
 import java.time.Clock;
 import java.time.Instant;
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -45,6 +48,7 @@ class CrawlSchedulerTest {
 
     private final CrawlRunner runner = mock(CrawlRunner.class);
     private final PostingCloser closer = mock(PostingCloser.class);
+    private final RecommendationNightlyJob recommendations = mock(RecommendationNightlyJob.class);
     private final List<CrawlScheduler> schedulers = new ArrayList<>();
 
     @BeforeEach
@@ -59,7 +63,7 @@ class CrawlSchedulerTest {
 
     private CrawlScheduler scheduler(StringRedisTemplate template, String now) {
         Clock clock = Clock.fixed(Instant.parse(now), ZoneId.of("Asia/Seoul"));
-        CrawlScheduler scheduler = new CrawlScheduler(runner, closer, template, clock);
+        CrawlScheduler scheduler = new CrawlScheduler(runner, closer, recommendations, template, clock);
         schedulers.add(scheduler);
         return scheduler;
     }
@@ -98,6 +102,32 @@ class CrawlSchedulerTest {
         assertThat(crawlThread.get()).isNotSameAs(Thread.currentThread());
         verify(runner, times(1)).run("all");
         verify(closer, times(1)).closeExpired();
+    }
+
+    @Test
+    @DisplayName("전체 추천 계산은 수집과 마감 처리가 끝난 뒤에 시작한다. 겹치면 마감 처리가 교착으로 질 수 있다")
+    void recommendationsStartAfterClosing() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+                    release.await(10, TimeUnit.SECONDS);
+                    return null;
+                })
+                .when(runner)
+                .run("all");
+
+        Future<?> run = scheduler().start();
+
+        verify(runner, timeout(10_000)).run("all");
+        verifyNoInteractions(recommendations);
+        release.countDown();
+        await(run);
+        InOrder order = inOrder(runner, closer, recommendations);
+        order.verify(runner).run("all");
+        order.verify(closer).closeExpired();
+        order.verify(recommendations).start();
+        // 따로 04:00 에 시작하면 수집과 겹친다
+        assertThat(RecommendationNightlyJob.class.getDeclaredMethods())
+                .noneMatch(method -> method.isAnnotationPresent(Scheduled.class));
     }
 
     @Test
@@ -141,12 +171,12 @@ class CrawlSchedulerTest {
 
         await(scheduler(down, "2027-03-31T19:00:00Z").start());
 
-        verifyNoInteractions(runner, closer);
+        verifyNoInteractions(runner, closer, recommendations);
         assertThat(output).contains("예약 수집 건너뜀").contains("RedisConnectionFailureException");
     }
 
     @Test
-    @DisplayName("수집이 터져도 마감 처리는 돌고, 마감 처리가 터져도 다음 예약은 돈다")
+    @DisplayName("수집이 터져도 마감 처리와 추천 계산은 돌고, 마감 처리가 터져도 다음 예약은 돈다")
     void failureDoesNotStopTheRest(CapturedOutput output) throws Exception {
         doThrow(new IllegalStateException("본문표시글")).when(runner).run("all");
         doThrow(new IllegalStateException("본문표시글")).when(closer).closeExpired();
@@ -156,6 +186,7 @@ class CrawlSchedulerTest {
 
         verify(runner, times(2)).run("all");
         verify(closer, times(2)).closeExpired();
+        verify(recommendations, times(2)).start();
         assertThat(output).contains("IllegalStateException").doesNotContain("본문표시글");
     }
 }

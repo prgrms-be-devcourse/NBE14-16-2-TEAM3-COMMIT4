@@ -407,7 +407,7 @@ class PostingListTest {
     }
 
     @Test
-    @DisplayName("RECOMMENDED 는 커리어 정보가 없으면 409, 있으면 추천 계산 전이라 빈 목록이다")
+    @DisplayName("RECOMMENDED 는 직무, 연차, 기술을 다 채우기 전에는 409, 채우면 추천 계산 전이라 빈 목록이다")
     void recommendedView() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "list-rec@example.com");
         crawled(null);
@@ -416,7 +416,15 @@ class PostingListTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
 
-        jdbc.update("insert into career_profiles (user_id) values (?)", userId);
+        jdbc.update("insert into career_profiles (user_id, career_years) values (?, 3)", userId);
+        jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", userId);
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
+
+        jdbc.update(
+                "insert into career_profile_skills (user_id, skill_id) select ?, id from skills where name = 'Java'",
+                userId);
         mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
