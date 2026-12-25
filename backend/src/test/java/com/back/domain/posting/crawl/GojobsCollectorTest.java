@@ -29,8 +29,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 지어낸 화면으로 나라일터 수집기를 끝까지 돌려 DB, 숫자, 로그를 본다. 실제 사이트는 열지 않는다. */
 @SpringBootTest
@@ -88,8 +88,7 @@ class GojobsCollectorTest {
                 <tr><td>1</td><td class="ta_l"><div><img alt="교육"/></div>
                 <a href="javascript:fn_apmView('020', '%d')"> %s </a></td>
                 <td> 지어낸교육청 </td><td> 2030-03-01</b> </td><td> %s </td><td> 3 </td></tr>
-                """
-                .formatted(number, title, deadline);
+                """.formatted(number, title, deadline);
     }
 
     private static String row(int number) {
@@ -98,9 +97,7 @@ class GojobsCollectorTest {
 
     /** 검색 표와 목록 표, 쪽 번호. 실제 화면처럼 표 제목 안에 줄바꿈이 있다. */
     private void page(int page, int lastLink, String... rows) {
-        site.html(
-                listUrl(page),
-                """
+        site.html(listUrl(page), """
                 <table><caption>일반채용 모집공고
                     검색</caption><tr><th>기관명</th><td><input/></td></tr></table>
                 <table><caption>일반채용 모집공고
@@ -108,8 +105,7 @@ class GojobsCollectorTest {
                 <tr><th>번호</th><th>공고명</th><th>기관명</th><th>게시일</th><th>마감일</th><th>조회</th></tr>
                 %s</table>
                 <div id="paging"><a href="#" onclick="fn_egov_link_page(%d); return false;">끝</a></div>
-                """
-                        .formatted(String.join("", rows), lastLink));
+                """.formatted(String.join("", rows), lastLink));
     }
 
     /** 한 쪽짜리 목록과 그 다음의 빈 쪽. */
@@ -119,15 +115,12 @@ class GojobsCollectorTest {
     }
 
     private void detail(int number, String workArea) {
-        site.html(
-                PREFIX + number,
-                """
+        site.html(PREFIX + number, """
                 <table><tr><th>공고명</th><td>직원 채용</td></tr>
                 <tr><th>근무지역</th><td> %s </td></tr>
                 <tr><th>첨부파일</th><td><a href="/down">%s.hwp</a></td></tr></table>
                 <div class="content">%s</div>
-                """
-                        .formatted(workArea, NAME, SECRET));
+                """.formatted(workArea, NAME, SECRET));
     }
 
     private CrawlRunner runner(boolean enabled) {
@@ -496,5 +489,18 @@ class GojobsCollectorTest {
         crawl();
 
         assertThat(site.requested).containsExactly(SITE + "/robots.txt");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"060", "INJAE"})
+    @DisplayName("상세 주소가 다른 종류의 공고는 담지 않는다")
+    void skipsOtherKinds(String kind) {
+        list(row(1).replace("'020'", "'" + kind + "'"));
+        detail(1, "서울특별시 중구");
+
+        crawl();
+
+        assertThat(collected()).isEmpty();
+        assertThat(site.requested).doesNotContain(PREFIX + 1);
     }
 }

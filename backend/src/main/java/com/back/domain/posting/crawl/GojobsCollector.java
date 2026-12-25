@@ -39,10 +39,11 @@ class GojobsCollector implements PostingCollector {
     // 접수 중인 목록은 80쪽 안팎이다(2026-12 확인).
     private static final int MAX_PAGES = 300;
     private static final int PAGE_SIZE = 10;
-    private static final Pattern VIEW = Pattern.compile("fn_apmView\\('\\w+',\\s*'(\\d+)'\\)");
+    private static final Pattern VIEW = Pattern.compile("fn_apmView\\('(\\w+)',\\s*'(\\d+)'\\)");
+    // 이 종류는 상세 주소가 apmView.do 가 아니라서 원문 링크를 만들 수 없다.
+    private static final Set<String> OTHER_KINDS = Set.of("060", "INJAE");
     // 모집이 아닌 알림. "시행계획 공고"는 모집이라 계획만으로는 거르지 않는다.
-    private static final Pattern NOTICE =
-            Pattern.compile("합격|취소|(전형|면접|시험)\\s*결과|면접\\s*(시험|전형)?\\s*(일정|계획)");
+    private static final Pattern NOTICE = Pattern.compile("합격|취소|(전형|면접|시험)\\s*결과|면접\\s*(시험|전형)?\\s*(일정|계획)");
 
     private static final Pattern PAGE_LINK = Pattern.compile("fn_egov_link_page\\((\\d+)\\)");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -113,11 +114,13 @@ class GojobsCollector implements PostingCollector {
                 return tasks(session, rows.values(), repeated);
             }
             for (Element row : found) {
-                Matcher view = VIEW.matcher(row.select("a[href*=fn_apmView]").attr("href"));
-                if (!view.find() || row.select("> td").size() < 5 || isPast(row.select("> td").get(4).text(), today)) {
+                Matcher view = view(row);
+                if (!view.hasMatch()
+                        || row.select("> td").size() < 5
+                        || isPast(row.select("> td").get(4).text(), today)) {
                     throw unreadable(uri);
                 }
-                repeated |= rows.put(view.group(1), row) != null;
+                repeated |= rows.put(view.group(2), row) != null;
             }
         }
         throw unreadable(URI.create(list + MAX_PAGES));
@@ -126,6 +129,7 @@ class GojobsCollector implements PostingCollector {
     private List<PostingTask> tasks(CrawlSession session, Collection<Element> rows, boolean repeated) {
         List<PostingTask> tasks = new ArrayList<>(rows.stream()
                 .filter(row -> !NOTICE.matcher(row.select("> td:eq(1)").text()).find())
+                .filter(row -> !OTHER_KINDS.contains(view(row).group(1)))
                 .<PostingTask>map(row -> () -> posting(session, row))
                 .toList());
         if (repeated) {
@@ -135,6 +139,13 @@ class GojobsCollector implements PostingCollector {
             });
         }
         return tasks;
+    }
+
+    /** 행의 공고 링크. 읽지 못하면 {@code hasMatch()} 가 false 다. */
+    private static Matcher view(Element row) {
+        Matcher view = VIEW.matcher(row.select("a[href*=fn_apmView]").attr("href"));
+        view.find();
+        return view;
     }
 
     private static int lastLink(Document document) {
@@ -157,10 +168,8 @@ class GojobsCollector implements PostingCollector {
 
     private CollectedPosting posting(CrawlSession session, Element row) {
         List<Element> cells = row.select("> td");
-        Matcher view = VIEW.matcher(row.select("a[href*=fn_apmView]").attr("href"));
-        view.find();
         String deadline = cells.get(4).text();
-        String url = DETAIL + view.group(1);
+        String url = DETAIL + view(row).group(2);
         return new CollectedPosting(
                 cells.get(2).text(),
                 cells.get(1).text(),
@@ -187,8 +196,9 @@ class GojobsCollector implements PostingCollector {
         if (label == null || label.nextElementSibling() == null) {
             throw new IllegalStateException("근무지역 칸 없음");
         }
-        return KoreanLocations.region(Arrays.stream(label.nextElementSibling().text().split(","))
-                .map(place -> place.strip().split("\\s+", 2)[0])
-                .toList());
+        return KoreanLocations.region(
+                Arrays.stream(label.nextElementSibling().text().split(","))
+                        .map(place -> place.strip().split("\\s+", 2)[0])
+                        .toList());
     }
 }
