@@ -288,6 +288,12 @@ class AnalysisRequestTest {
         start(body(applicationVersion, false).replace("DOCUMENT_VERSION", "APPLICATION_VERSION"))
                 .andExpect(status().isNotFound());
 
+        // 같은 공고에 지원한 다른 사람의 공고 안 버전
+        Long strangerAttached = fixture.attach(fixture.addApplication(stranger, postingId), "RESUME", others);
+        Long strangersVersion = fixture.addApplicationVersion(strangerAttached, 2, fixture.fileIdOf(others));
+        start(body(strangersVersion, false).replace("DOCUMENT_VERSION", "APPLICATION_VERSION"))
+                .andExpect(status().isNotFound());
+
         start(body(version(userId, "PORTFOLIO", "글"), false)).andExpect(status().isBadRequest());
 
         jdbc.update(
