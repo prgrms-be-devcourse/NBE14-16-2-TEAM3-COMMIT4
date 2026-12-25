@@ -15,6 +15,11 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.select.NodeTraversor;
+import org.jsoup.select.NodeVisitor;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -23,7 +28,7 @@ import tools.jackson.databind.ObjectMapper;
  * 여러 회사가 함께 쓰는 채용 시스템의 공개 API. 회사 하나가 수집기 하나라서 켜기, 실패, 마감이 회사별로 나뉜다. 키가 없는 곳이라
  * robots.txt 를 확인한다.
  *
- * <p>회사 이름은 설정의 것을 쓴다. 응답의 본문과 담당자 정보는 읽지 않고, 예외에도 응답 글을 넣지 않는다. 로그에 남기는 응답 글은 한국이 아니라고
+ * <p>회사 이름은 설정의 것을 쓴다. 목록에서는 본문과 담당자 정보를 읽지 않고, 원문은 요건을 정리할 때 공고 한 건씩 읽는다. 예외에는 응답 글을 넣지 않는다. 로그에 남기는 응답 글은 한국이 아니라고
  * 보고 뺀 근무지 가운데 연락처나 주소가 없는 짧은 것뿐이다.
  */
 @Slf4j
@@ -39,6 +44,12 @@ abstract class AtsCollector implements PostingCollector {
             "@|://|www\\.|[\\p{L}\\p{Nd}-]\\.[a-z]{2,}|(\\p{Nd}[^\\p{L}\\p{Nd}]*){7}", Pattern.CASE_INSENSITIVE);
     // 이 낱말이 있으면 짧아도 담당자 이름이 적혀 있을 수 있다.
     private static final Pattern CONTACT_WORD = Pattern.compile("담당|문의|연락|contact|recruiter", Pattern.CASE_INSENSITIVE);
+
+    // 회사 하나의 원문을 하루에 읽는 횟수. 실패한 읽기는 AI 호출 상한에 안 들어가 따로 막는다.
+    private static final int DAILY_BODY_READS = 200;
+    // 글로 바꿀 때 앞뒤에서 줄을 바꾸는 태그
+    private static final Set<String> BLOCKS =
+            Set.of("p", "div", "ul", "ol", "li", "br", "tr", "table", "h1", "h2", "h3", "h4", "h5", "h6");
 
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
@@ -74,6 +85,60 @@ abstract class AtsCollector implements PostingCollector {
     @Override
     public int maxPostings() {
         return MAX_POSTINGS;
+    }
+
+    @Override
+    public boolean readsBody() {
+        return true;
+    }
+
+    @Override
+    public int dailyBodyReads() {
+        return DAILY_BODY_READS;
+    }
+
+    /** 글이 그림뿐인 공고가 있어, 빈 글은 읽기 실패가 아니다. */
+    @Override
+    public boolean bodyMayBeEmpty() {
+        return true;
+    }
+
+    /** 원문 링크에서 앞부분을 뗀 공고 번호. */
+    String postingNumber(String url) {
+        return url.substring(linkPrefix.length());
+    }
+
+    /**
+     * HTML 을 글로. 연락처를 줄 끝까지 지우고 나열한 항목을 줄로 가리므로, 블록마다 줄을 바꾸고 목록 항목은 '- ' 로 시작한다.
+     */
+    static String plain(String html) {
+        StringBuilder text = new StringBuilder();
+        NodeTraversor.traverse(
+                new NodeVisitor() {
+                    @Override
+                    public void head(Node node, int depth) {
+                        if (node instanceof TextNode words) {
+                            text.append(words.getWholeText().replaceAll("[\\s\u00a0]+", " "));
+                        } else if (BLOCKS.contains(node.nodeName())) {
+                            text.append(node.nodeName().equals("li") ? "\n- " : "\n");
+                        }
+                    }
+
+                    @Override
+                    public void tail(Node node, int depth) {
+                        if (BLOCKS.contains(node.nodeName())) {
+                            text.append('\n');
+                        }
+                    }
+                },
+                Jsoup.parseBodyFragment(html).body());
+        // 항목 안의 문단 때문에 표시만 남은 줄은 다음 줄에 붙인다.
+        return text.toString()
+                .replaceAll("(?m)^- *\\n\\s*", "- ")
+                .lines()
+                .map(String::strip)
+                .filter(line -> !line.isEmpty() && !line.equals("-"))
+                .collect(Collectors.joining("\n"));
     }
 
     /** 읽지 못하는 응답이면 이번 회차를 멈춘다. */

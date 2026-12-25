@@ -9,6 +9,7 @@ import com.back.support.IntegrationTest;
 import com.back.support.RequirementFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.persistence.EntityManager;
 import java.net.URI;
 import java.time.Clock;
@@ -96,6 +97,11 @@ class CollectedRequirementTest {
         }
 
         @Override
+        public boolean readsBody() {
+            return true;
+        }
+
+        @Override
         public int dailyBodyReads() {
             return dailyReads;
         }
@@ -150,7 +156,8 @@ class CollectedRequirementTest {
                         site,
                         new RequestThrottle(() -> 0L, duration -> {}),
                         redis,
-                        Clock.system(ZoneId.of("Asia/Seoul"))));
+                        Clock.system(ZoneId.of("Asia/Seoul")),
+                        new CrawlMetrics(new SimpleMeterRegistry())));
     }
 
     private Outcome organize() {
@@ -208,7 +215,7 @@ class CollectedRequirementTest {
         }
 
         assertThat(site.requested.stream().filter(url::equals)).hasSize(3);
-        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+        assertThat(fixture.status(postingId)).isEqualTo("FAILED");
         assertThat(fixture.calls(postingId)).isEmpty();
         assertThat(aiClient.prompts()).isEmpty();
         assertNoBodyLeft(output);
@@ -266,7 +273,7 @@ class CollectedRequirementTest {
         assertThat(site.requested.stream().filter(url::equals)).hasSize(1);
         assertThat(aiClient.prompts()).isEmpty();
         assertThat(fixture.requirements(postingId)).isEmpty();
-        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+        assertThat(fixture.status(postingId)).isEqualTo("FAILED");
     }
 
     @Test

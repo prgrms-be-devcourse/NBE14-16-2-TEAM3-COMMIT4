@@ -148,8 +148,25 @@ class RequirementJobTest {
                 .doesNotContain(real);
         Long publicPosting = fixture.crawled("https://job.alio.go.kr/recruitview.do?idx=" + System.nanoTime());
         assertThat(targets(new ScriptedAiClient(), true, Integer.MAX_VALUE))
-                .contains(test, imported, publicPosting)
-                .doesNotContain(real);
+                .contains(test, imported, publicPosting, real);
+    }
+
+    @Test
+    @DisplayName("회사 공고와 공공기관 공고를 번갈아 골라 먼저 쌓인 쪽이 뒤를 막지 않는다")
+    void companyAndPublicPostingsAlternate() {
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        String alio = "https://job.alio.go.kr/recruitview.do?idx=";
+        Long first = posting("PENDING");
+        Long second = posting("PENDING");
+        Long publicFirst = fixture.crawled(alio + System.nanoTime());
+        Long publicSecond = fixture.crawled(alio + System.nanoTime());
+        Long imported = fixture.imported(fixture.user(), "https://example.com/jobs/alternate", "본문");
+
+        List<Long> mine = List.of(first, second, publicFirst, publicSecond, imported);
+        assertThat(targets(new ScriptedAiClient(), true, Integer.MAX_VALUE).stream()
+                        .filter(mine::contains)
+                        .toList())
+                .containsExactly(imported, first, publicFirst, second, publicSecond);
     }
 
     @Test

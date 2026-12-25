@@ -10,6 +10,7 @@ import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
 import com.back.domain.posting.crawl.ContactRemover;
 import com.back.domain.posting.crawl.PostingBodyReader;
+import com.back.domain.posting.crawl.PostingCollector;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.MatchMode;
 import com.back.domain.posting.entity.PostingRequirement;
@@ -32,7 +33,10 @@ import jakarta.persistence.LockModeType;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +44,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -81,7 +86,7 @@ public class RequirementOrganizer {
             규칙:
             - REQUIRED 는 필수 요건, PREFERRED 는 우대사항, TALENT 는 인재상이다. 해당 내용이 없으면 만들지 않는다.
             - 공고에 적혀 있지 않은 요건, 기술, 연차, 학력을 지어내지 않는다.
-            - content 는 원문을 옮기지 말고 80자 안으로 짧게 새로 쓴다. 사람 이름과 연락처는 쓰지 않는다.
+            - content 는 영어 공고여도 한국어로 쓴다. 원문을 옮기지 말고 80자 안으로 짧게 새로 쓴다. 사람 이름과 연락처는 쓰지 않는다.
             - talentTag 는 TALENT 요건에만 쓴다.
             - jobCategory 는 아래 목록에서 공고의 직무가 분명할 때만 이름 그대로 하나 고른다. 분명하지 않으면 null.
               DEV_OTHER 는 그 밖의 개발, ENGINEERING 은 소프트웨어가 아닌 기계·전기·화학·바이오 연구와 공학, OTHER 는 목록의 다른 값이 아닌 직무다.
@@ -147,14 +152,41 @@ public class RequirementOrganizer {
         }
         boolean capFull = collectedCapReached();
         Set<String> exhausted = bodyReader.exhaustedPrefixes();
-        return jobPostingRepository.findRequirementTargets().stream()
+        Set<String> unreadable = bodyReader.unreadablePrefixes();
+        List<JobPostingRepository.RequirementTarget> targets = jobPostingRepository.findRequirementTargets().stream()
                 .filter(target -> target.getOwnerUserId() != null
                         || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
                 // 원문 읽기 한도가 찬 수집처의 공고는 다음 날까지 고르지 않는다.
                 .filter(target -> target.getOwnerUserId() != null
-                        || exhausted.stream().noneMatch(target.getSourceUrl()::startsWith))
-                .map(JobPostingRepository.RequirementTarget::getId)
+                        || Stream.concat(exhausted.stream(), unreadable.stream())
+                                .noneMatch(target.getSourceUrl()::startsWith))
                 .toList();
+        return ordered(targets);
+    }
+
+    // 가져온 공고가 먼저다. 수집 공고는 회사와 공공기관을 번갈아 놓아, 먼저 쌓인 쪽이 하루 상한을 다 쓰지 않게 한다.
+    private static List<Long> ordered(List<JobPostingRepository.RequirementTarget> targets) {
+        List<Long> ids = new ArrayList<>();
+        Deque<Long> company = new ArrayDeque<>();
+        Deque<Long> publicJobs = new ArrayDeque<>();
+        for (JobPostingRepository.RequirementTarget target : targets) {
+            if (target.getOwnerUserId() != null) {
+                ids.add(target.getId());
+            } else if (target.getSourceUrl().startsWith(PostingCollector.PUBLIC_JOBS_PREFIX)) {
+                publicJobs.add(target.getId());
+            } else {
+                company.add(target.getId());
+            }
+        }
+        while (!company.isEmpty() || !publicJobs.isEmpty()) {
+            if (!company.isEmpty()) {
+                ids.add(company.poll());
+            }
+            if (!publicJobs.isEmpty()) {
+                ids.add(publicJobs.poll());
+            }
+        }
+        return ids;
     }
 
     public Outcome organize(long postingId) {
@@ -184,6 +216,9 @@ public class RequirementOrganizer {
                     .read(target.id(), target.sourceUrl(), target.companyName())
                     .orElse(null);
             if (body == null) {
+                if (bodyReader.gaveUp(target.id())) {
+                    transaction.executeWithoutResult(status -> markFailed(target));
+                }
                 return bodyReader.exhausted(target.sourceUrl()) ? Outcome.EXHAUSTED : Outcome.SKIPPED;
             }
         }
@@ -194,6 +229,7 @@ public class RequirementOrganizer {
         if (!ContactRemover.hasText(body)) {
             // 정리할 글이 없는 공고다. 요건을 지어내지 않고, 내용이 바뀌기 전에는 다시 읽지 않는다.
             redis.opsForValue().set(target.failuresKey(), String.valueOf(MAX_FAILURES), FAILURES_KEPT);
+            transaction.executeWithoutResult(status -> markFailed(target));
             return Outcome.SKIPPED;
         }
         return ask(target, body);

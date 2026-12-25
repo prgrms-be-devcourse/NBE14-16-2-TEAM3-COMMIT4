@@ -103,6 +103,11 @@ class PublicJobsCollector implements PostingCollector {
     }
 
     @Override
+    public boolean readsBody() {
+        return true;
+    }
+
+    @Override
     public int dailyBodyReads() {
         return DAILY_DETAILS;
     }
