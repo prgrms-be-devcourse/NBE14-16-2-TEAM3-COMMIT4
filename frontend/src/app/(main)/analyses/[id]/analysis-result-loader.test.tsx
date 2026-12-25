@@ -114,4 +114,80 @@ describe("분석 결과", () => {
     const detail = await screen.findByRole("button", { name: "지원 상세" });
     expect((detail as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("분석 불가는 이유를 알려 주고 일치율을 그리지 않는다", async () => {
+    server(
+      result({
+        status: "UNAVAILABLE",
+        unavailableReason: "이력서에서 글자를 읽지 못했어요.",
+        requiredMatchRate: null,
+        verdict: null,
+        items: [],
+      }),
+    );
+    renderPage(<AnalysisResultLoader id="31" />);
+
+    expect(await screen.findByText("이력서에서 글자를 읽지 못했어요.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "분석할 수 없었어요" })).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "필수 요건별 결과" })).toBeNull();
+    expect(screen.getByText(/읽은 문서/).textContent).toContain("이력서 v3");
+  });
+
+  it("비어 온 값이 있어도 깨지지 않는다", async () => {
+    server(
+      result({
+        requiredMatchRate: 0,
+        verdict: "NEEDS_WORK",
+        documents: [],
+        items: [
+          {
+            requirementId: null,
+            kind: "REQUIRED",
+            result: "NEEDS_CHECK",
+            postingQuote: null,
+            evidence: { docType: null, quote: null },
+            suggestion: { docType: null, text: "확인해 주세요." },
+          },
+          {
+            requirementId: null,
+            kind: "REQUIRED",
+            result: "CONFIRMED",
+            postingQuote: "Java 경험",
+            evidence: { docType: "COVER_LETTER", quote: "Java 로 만들었습니다." },
+            suggestion: null,
+          },
+        ],
+      }),
+    );
+    renderPage(<AnalysisResultLoader id="31" />);
+
+    expect(await screen.findByRole("heading", { name: "보완이 필요해요" })).toBeTruthy();
+    expect(screen.getAllByText("공고 요건")).toHaveLength(2);
+    // 읽은 문서에 없는 종류는 종류 이름으로 적는다.
+    expect(screen.getByText("자기소개서에서 찾았어요.")).toBeTruthy();
+    expect(screen.queryByText(/고치면 좋은 문서/)).toBeNull();
+    expect(screen.getByText("AI 분석은 참고용이에요.")).toBeTruthy();
+  });
+
+  it.each(["999", "abc"])("없는 분석(%s)은 알리고 지난 분석으로 보낸다", async (id) => {
+    const calls = server(result(), {
+      "/analyses/999": () => fail(404, "NOT_FOUND", "찾는 대상이 없어요."),
+    });
+    renderPage(<AnalysisResultLoader id={id} />);
+
+    expect(await screen.findByText("찾는 분석이 없어요")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "지난 분석 보기" }).getAttribute("href")).toBe(
+      "/analyses",
+    );
+    expect(calls.filter((call) => call === "/analyses/999").length).toBe(id === "999" ? 1 : 0);
+  });
+
+  it("서버 오류는 다시 시도를 둔다", async () => {
+    server(result(), { "/analyses/31": () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.") });
+    renderPage(<AnalysisResultLoader id="31" />);
+
+    expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "분석 결과" })).toBeTruthy();
+  });
 });

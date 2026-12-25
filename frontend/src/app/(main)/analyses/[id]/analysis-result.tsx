@@ -17,6 +17,20 @@ export function AnalysisResultView({ result }: { result: AnalysisResult }) {
   const talent = of("TALENT");
   const suggested = result.items.filter((item) => item.suggestion);
 
+  if (result.status === "UNAVAILABLE") {
+    return (
+      <>
+        <section className="card">
+          <h2 className={styles.listTitle}>분석할 수 없었어요</h2>
+          <p className={styles.text}>
+            {result.unavailableReason ?? "공고나 문서에서 비교할 내용을 찾지 못했어요."}
+          </p>
+        </section>
+        <ReadDocuments result={result} />
+      </>
+    );
+  }
+
   return (
     <>
       <div className="grid grid-2-1">
@@ -47,7 +61,7 @@ export function AnalysisResultView({ result }: { result: AnalysisResult }) {
               {suggested.map((item, index) => (
                 <div key={index} className="list-row">
                   <div className={styles.text}>
-                    <b>{item.postingQuote}</b>
+                    <b>{item.postingQuote ?? "공고 요건"}</b>
                     <div className="text-sub">{item.suggestion?.text}</div>
                     {item.suggestion?.docType && (
                       <div className="text-sub">
