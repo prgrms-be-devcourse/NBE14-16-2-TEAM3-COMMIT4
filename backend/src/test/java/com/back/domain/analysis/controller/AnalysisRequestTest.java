@@ -3,6 +3,7 @@ package com.back.domain.analysis.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.reset;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,6 +15,8 @@ import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.client.AiPrompt;
 import com.back.domain.ai.client.AiReply;
+import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.ai.service.AiUsageService;
 import com.back.domain.analysis.repository.AnalysisLockRepository;
 import com.back.domain.analysis.service.AnalysisRequestService;
 import com.back.domain.document.support.DocumentFixture;
@@ -28,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -81,6 +85,9 @@ class AnalysisRequestTest {
 
     @MockitoBean
     private AiClient aiClient;
+
+    @MockitoSpyBean
+    private AiUsageService aiUsageService;
 
     @MockitoSpyBean
     private AnalysisLockRepository lockRepository;
@@ -598,6 +605,50 @@ class AnalysisRequestTest {
         perform(get("/api/v1/analyses/" + current.path("analysisId").asLong()))
                 .andExpect(jsonPath("$.data.documents[0].label").value("이력서 v1"))
                 .andExpect(jsonPath("$.data.documents[0].fileAvailable").value(false));
+    }
+
+    @Test
+    @DisplayName("접수한 뒤에 검토가 마지막 자리를 쓰면, 이전 결과가 있든 없든 FAILED 이고 횟수에 넣지 않는다")
+    void rejectedAfterAcceptedIsFailed() throws Exception {
+        aiAnswersNothingFound();
+        // 접수 전 확인을 통과한 바로 뒤에 검토가 20번째 자리를 쓴다
+        doAnswer(call -> {
+                    call.callRealMethod();
+                    // 확인은 읽기 전용 트랜잭션 안이라 다른 연결에서 넣는다
+                    CompletableFuture.runAsync(() -> insertLogs("BASE_REVIEW", "SUCCESS", false, 20 - logs().size()))
+                            .join();
+                    return null;
+                })
+                .when(aiUsageService)
+                .checkAvailable(AiCallType.ANALYSIS, userId);
+
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        JsonNode first = awaitFinished();
+        assertThat(first.path("status").asString()).isEqualTo("FAILED");
+        assertThat(first.path("postingId").asLong()).isEqualTo(postingId);
+
+        jdbc.update("delete from ai_call_logs where user_id = ?", userId);
+        reset(aiUsageService);
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        assertThat(awaitFinished().path("status").asString()).isEqualTo("DONE");
+        doAnswer(call -> {
+                    call.callRealMethod();
+                    // 확인은 읽기 전용 트랜잭션 안이라 다른 연결에서 넣는다
+                    CompletableFuture.runAsync(() -> insertLogs("BASE_REVIEW", "SUCCESS", false, 20 - logs().size()))
+                            .join();
+                    return null;
+                })
+                .when(aiUsageService)
+                .checkAvailable(AiCallType.ANALYSIS, userId);
+        start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+        assertThat(awaitFinished().path("status").asString()).isEqualTo("FAILED");
+
+        assertThat(prompts).hasSize(1);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from ai_call_logs where user_id = ? and call_type = 'ANALYSIS' and counted",
+                        Integer.class,
+                        userId))
+                .isEqualTo(1);
     }
 
     private int analysisCount() {

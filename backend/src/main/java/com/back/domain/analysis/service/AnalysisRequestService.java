@@ -1,6 +1,9 @@
 package com.back.domain.analysis.service;
 
+import com.back.domain.ai.entity.AiCall;
+import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.ai.repository.AiCallLogRepository;
 import com.back.domain.ai.service.AiCallRequest;
 import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
@@ -87,6 +90,7 @@ public class AnalysisRequestService {
     private final TailoredAnalysisDocumentRepository documentRepository;
     private final AnalysisLockRepository lockRepository;
     private final AiCallService aiCallService;
+    private final AiCallLogRepository callLogRepository;
     private final AiUsageService aiUsageService;
     private final AnalysisMetrics metrics;
     private final TransactionOperations transaction;
@@ -278,6 +282,7 @@ public class AnalysisRequestService {
             // 접수한 뒤에 검토가 남은 상한을 먼저 썼다. AI 를 부르지 않았고 기록도 없다
             metrics.blocked(e.getErrorCode());
             log.info("분석을 접수한 뒤 멈춤: {}", e.getErrorCode());
+            recordRejected(userId, input, e.getErrorCode());
         } catch (RuntimeException e) {
             log.warn("분석하지 못함: {}", e.getClass().getName());
         } finally {
@@ -313,6 +318,13 @@ public class AnalysisRequestService {
         if (storedFileRepository.lockUser(userId).isEmpty()) {
             throw new IllegalStateException("탈퇴한 사용자");
         }
+    }
+
+    /** 접수했는데 부르지 못했다. 남기지 않으면 상태 조회가 이전 결과를 보여 준다. 횟수에 넣지 않는 실패로 적는다. */
+    private void recordRejected(Long userId, Input input, ErrorCode code) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        AiCall call = new AiCall(userId, AiCallType.ANALYSIS, null, input.postingId(), null, now, now);
+        callLogRepository.save(AiCallLog.failed(call, code.name(), null, null));
     }
 
     /** 결과를 저장한다. 호출 기록과 한 트랜잭션에서 실행된다. */
