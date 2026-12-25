@@ -30,6 +30,7 @@ import com.back.domain.document.repository.StoredFileRepository;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.entity.RequirementKind;
+import com.back.domain.posting.entity.RequirementStatus;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.global.exception.BusinessException;
@@ -104,6 +105,12 @@ public class AnalysisRequestService {
             if (done.isPresent()) {
                 return new Started(null, done.get().getId());
             }
+            Optional<UnavailableReason> unavailable = input.unavailableReason();
+            if (unavailable.isPresent()) {
+                // AI 를 부르지 않으므로 횟수와 상한을 보지 않고 바로 저장한다
+                transaction.executeWithoutResult(status -> saveUnavailable(userId, input, unavailable.get()));
+                return new Started(accepted(input, lock), null);
+            }
             executor.execute(() -> run(userId, input, lock));
             started = true;
         } finally {
@@ -111,11 +118,12 @@ public class AnalysisRequestService {
                 lockRepository.release(userId, lock);
             }
         }
-        return new Started(
-                AnalysisStartResponse.pending(
-                        input.postingId(),
-                        lock.startedAt().atZone(clock.getZone()).toOffsetDateTime()),
-                null);
+        return new Started(accepted(input, lock), null);
+    }
+
+    private AnalysisStartResponse accepted(Input input, AnalysisLock lock) {
+        return AnalysisStartResponse.pending(
+                input.postingId(), lock.startedAt().atZone(clock.getZone()).toOffsetDateTime());
     }
 
     /** 분석에 쓸 것을 한 번에 읽는다. 뒤의 일은 이 값만 본다. */
@@ -132,6 +140,7 @@ public class AnalysisRequestService {
         return new Input(
                 posting.getId(),
                 posting.getContentHash(),
+                posting.getRequirementStatus(),
                 requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
                         .map(r -> new Requirement(r.getId(), r.getKind(), r.getContent()))
                         .toList(),
@@ -225,12 +234,29 @@ public class AnalysisRequestService {
         }
     }
 
-    /** 결과를 저장한다. 호출 기록과 한 트랜잭션에서 실행된다. */
-    private Long save(Long userId, Input input, AnalysisAnswer answer) {
-        // 잠금이 트랜잭션의 첫 조회여야 한다. 공고 담기와 한 줄로 서야 application_id 가 빠지지 않는다
+    private void saveUnavailable(Long userId, Input input, UnavailableReason reason) {
+        lockUser(userId);
+        JobPosting posting = jobPostingRepository.findById(input.postingId()).orElseThrow();
+        saveDocuments(
+                analysisRepository.save(TailoredAnalysis.unavailable(
+                        userId,
+                        posting,
+                        applicationId(userId, posting.getId()),
+                        input.bundleKey(),
+                        reason.getMessage())),
+                input);
+    }
+
+    /** 잠금이 트랜잭션의 첫 조회여야 한다. 공고 담기와 한 줄로 서야 application_id 가 빠지지 않는다. */
+    private void lockUser(Long userId) {
         if (storedFileRepository.lockUser(userId).isEmpty()) {
             throw new IllegalStateException("탈퇴한 사용자");
         }
+    }
+
+    /** 결과를 저장한다. 호출 기록과 한 트랜잭션에서 실행된다. */
+    private Long save(Long userId, Input input, AnalysisAnswer answer) {
+        lockUser(userId);
         JobPosting posting = jobPostingRepository.findById(input.postingId()).orElseThrow();
         Map<Long, PostingRequirement> requirements =
                 requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
@@ -322,7 +348,25 @@ public class AnalysisRequestService {
     /** 고른 문서 하나. text 가 null 이면 글자를 못 읽은 파일이다. */
     private record Picked(DocType docType, String version, Long storedFileId, String label, String text) {}
 
-    private record Input(Long postingId, String contentHash, List<Requirement> requirements, List<Picked> documents) {
+    private record Input(
+            Long postingId,
+            String contentHash,
+            RequirementStatus requirementStatus,
+            List<Requirement> requirements,
+            List<Picked> documents) {
+
+        Optional<UnavailableReason> unavailableReason() {
+            if (documents.stream().anyMatch(document -> document.text() == null)) {
+                return Optional.of(UnavailableReason.TEXT_NOT_EXTRACTED);
+            }
+            if (requirementStatus == RequirementStatus.FAILED) {
+                return Optional.of(UnavailableReason.REQUIREMENT_FAILED);
+            }
+            if (requirements.stream().noneMatch(r -> r.kind() == RequirementKind.REQUIRED)) {
+                return Optional.of(UnavailableReason.NO_REQUIRED_REQUIREMENT);
+            }
+            return Optional.empty();
+        }
 
         /** 공고와 내용, 종류별로 고른 버전이 같으면 같은 값이다. */
         String bundleKey() {

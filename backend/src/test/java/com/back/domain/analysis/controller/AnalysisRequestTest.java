@@ -178,6 +178,41 @@ class AnalysisRequestTest {
                 .andExpect(jsonPath("$.data.applicationId").value(applicationId.intValue()));
     }
 
+    @Test
+    @DisplayName("글자를 못 읽은 문서, 요건 정리 실패, 필수 요건 없음은 AI 를 부르지 않고 분석 불가로 저장하며 횟수를 쓰지 않는다")
+    void unavailableDoesNotCallOrCount() throws Exception {
+        Long unreadable = version(userId, "PORTFOLIO", null);
+        assertUnavailable(
+                body(resumeVersionId, false)
+                        .replace(
+                                "\"PORTFOLIO\": null",
+                                "\"PORTFOLIO\": {\"source\": \"DOCUMENT_VERSION\", \"versionId\": " + unreadable + "}"),
+                "글자를 읽지 못한 문서가 있어요.");
+
+        jdbc.update("update job_postings set requirement_status = 'FAILED' where id = ?", postingId);
+        assertUnavailable(body(resumeVersionId, false), "공고의 요건을 정리하지 못했어요.");
+
+        jdbc.update("update job_postings set requirement_status = 'DONE' where id = ?", postingId);
+        jdbc.update("delete from posting_requirements where posting_id = ? and kind = 'REQUIRED'", postingId);
+        assertUnavailable(body(resumeVersionId, false), "공고에 필수 요건이 없어요.");
+
+        assertThat(prompts).isEmpty();
+        assertThat(logs()).isEmpty();
+    }
+
+    /** 다시 요청해도 저장된 분석 불가를 쓰지 않고 새로 본다. */
+    private void assertUnavailable(String body, String reason) throws Exception {
+        start(body).andExpect(status().isAccepted());
+        JsonNode current = awaitFinished();
+        assertThat(current.path("status").asString()).isEqualTo("UNAVAILABLE");
+        perform(get("/api/v1/analyses/" + current.path("analysisId").asLong()))
+                .andExpect(jsonPath("$.data.unavailableReason").value(reason))
+                .andExpect(jsonPath("$.data.documents[0].label").value("이력서 v1"));
+        start(body).andExpect(status().isAccepted());
+        assertThat(awaitFinished().path("analysisId").asLong())
+                .isNotEqualTo(current.path("analysisId").asLong());
+    }
+
     private void aiAnswersNothingFound() {
         aiAnswers(prompt -> answer(
                 item(0, "NOT_FOUND", null, null, null),
