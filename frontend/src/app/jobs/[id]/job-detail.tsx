@@ -4,6 +4,7 @@ import { DdayBadge } from "../_components/dday-badge";
 import { Lock } from "../_components/icons";
 import { MyStatus } from "../_components/my-status";
 import { deadlineDate, metaLine, SOURCE_NAMES } from "../_lib/format";
+import { wasOpenedFromList } from "../_lib/from-list";
 import type { PostingDetail } from "../_lib/types";
 import styles from "./job-detail.module.css";
 import { Requirements } from "./requirements";
@@ -25,7 +26,17 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
           <p className="text-sub">{[title, meta].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="row wrap">
-          <Link href="/jobs" className="btn">
+          {/* 목록에서 들어왔으면 뒤로 가서, 고른 조건과 보던 자리를 그대로 둔다. */}
+          <Link
+            href="/jobs"
+            className="btn"
+            onNavigate={(event) => {
+              if (wasOpenedFromList(posting.id)) {
+                event.preventDefault();
+                window.history.back();
+              }
+            }}
+          >
             목록
           </Link>
           {/* 담기는 로그인 연결(CM4-31) 뒤에 잇는다. */}
