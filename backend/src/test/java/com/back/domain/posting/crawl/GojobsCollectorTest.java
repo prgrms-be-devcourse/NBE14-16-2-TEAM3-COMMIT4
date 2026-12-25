@@ -503,4 +503,27 @@ class GojobsCollectorTest {
         assertThat(collected()).isEmpty();
         assertThat(site.requested).doesNotContain(PREFIX + 1);
     }
+
+    @Test
+    @DisplayName("근무지역 이름표가 칸 안의 다른 태그에 싸여 있어도 읽는다")
+    void readsWrappedRegionLabel() {
+        list(row(1));
+        site.html(PREFIX + 1, "<table><tr><th><label>근무지역</label></th><td>인천광역시 부평구</td></tr></table>");
+
+        crawl();
+
+        assertThat(regionOf(1)).isEqualTo("인천");
+    }
+
+    @Test
+    @DisplayName("마지막 쪽 번호의 바로 앞 쪽이 비어도 마감하지 않는다")
+    void emptyPageJustBeforeLastClosesNothing() {
+        collectTwo();
+        page(1, 3, row(1));
+        page(2, 3);
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
 }

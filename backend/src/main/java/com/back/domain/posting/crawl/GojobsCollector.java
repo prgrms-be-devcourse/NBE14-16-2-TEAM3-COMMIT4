@@ -86,7 +86,7 @@ class GojobsCollector implements PostingCollector {
     public List<PostingTask> list(CrawlSession session) {
         LocalDate today = LocalDate.now(clock);
         String list = LIST + today + "&pageIndex=";
-        Map<String, Element> rows = new LinkedHashMap<>();
+        Map<String, Row> rows = new LinkedHashMap<>();
         boolean repeated = false;
         int lastLink = 0;
         for (int page = 1; page <= MAX_PAGES; page++) {
@@ -108,28 +108,26 @@ class GojobsCollector implements PostingCollector {
                     .toList();
             if (found.isEmpty()) {
                 // 마지막 쪽 링크는 실제 끝보다 한 쪽 클 때가 있다.
-                if (page <= lastLink - 2) {
+                if (page < lastLink) {
                     throw unreadable(uri);
                 }
                 return tasks(session, rows.values(), repeated);
             }
-            for (Element row : found) {
-                Matcher view = view(row);
-                if (!view.hasMatch()
-                        || row.select("> td").size() < 5
-                        || isPast(row.select("> td").get(4).text(), today)) {
+            for (Element element : found) {
+                Row row = Row.of(element);
+                if (row == null || isPast(row.deadline(), today)) {
                     throw unreadable(uri);
                 }
-                repeated |= rows.put(view.group(2), row) != null;
+                repeated |= rows.put(row.number(), row) != null;
             }
         }
         throw unreadable(URI.create(list + MAX_PAGES));
     }
 
-    private List<PostingTask> tasks(CrawlSession session, Collection<Element> rows, boolean repeated) {
+    private List<PostingTask> tasks(CrawlSession session, Collection<Row> rows, boolean repeated) {
         List<PostingTask> tasks = new ArrayList<>(rows.stream()
-                .filter(row -> !NOTICE.matcher(row.select("> td:eq(1)").text()).find())
-                .filter(row -> !OTHER_KINDS.contains(view(row).group(1)))
+                .filter(row -> !NOTICE.matcher(row.title()).find())
+                .filter(row -> !OTHER_KINDS.contains(row.kind()))
                 .<PostingTask>map(row -> () -> posting(session, row))
                 .toList());
         if (repeated) {
@@ -139,13 +137,6 @@ class GojobsCollector implements PostingCollector {
             });
         }
         return tasks;
-    }
-
-    /** 행의 공고 링크. 읽지 못하면 {@code hasMatch()} 가 false 다. */
-    private static Matcher view(Element row) {
-        Matcher view = VIEW.matcher(row.select("a[href*=fn_apmView]").attr("href"));
-        view.find();
-        return view;
     }
 
     private static int lastLink(Document document) {
@@ -166,13 +157,11 @@ class GojobsCollector implements PostingCollector {
         return new CrawlException(Reason.REQUEST, uri);
     }
 
-    private CollectedPosting posting(CrawlSession session, Element row) {
-        List<Element> cells = row.select("> td");
-        String deadline = cells.get(4).text();
-        String url = DETAIL + view(row).group(2);
+    private CollectedPosting posting(CrawlSession session, Row row) {
+        String url = DETAIL + row.number();
         return new CollectedPosting(
-                cells.get(2).text(),
-                cells.get(1).text(),
+                row.company(),
+                row.title(),
                 // 새 공고만 상세를 연다. 이미 있는 공고에 지역을 비워 보내면 저장된 지역이 지워진다.
                 jobPostingRepository
                         .findByOwnerUserIdIsNullAndSourceUrl(url)
@@ -180,7 +169,7 @@ class GojobsCollector implements PostingCollector {
                         .orElseGet(() -> Optional.ofNullable(region(session, URI.create(url))))
                         .orElse(null),
                 null,
-                deadline.equals(OPEN_ENDED) ? null : LocalDate.parse(deadline),
+                row.deadline().equals(OPEN_ENDED) ? null : LocalDate.parse(row.deadline()),
                 url);
     }
 
@@ -192,7 +181,7 @@ class GojobsCollector implements PostingCollector {
 
     /** 근무지마다 첫 낱말(시·도)만 본다. 통째로 보면 "해운대구"가 대구에, "경기도 광주시"가 광주에 걸린다. */
     private String region(CrawlSession session, URI uri) {
-        Element label = session.get(uri).html().selectFirst("th:containsOwn(근무지역)");
+        Element label = session.get(uri).html().selectFirst("th:contains(근무지역)");
         if (label == null || label.nextElementSibling() == null) {
             throw new IllegalStateException("근무지역 칸 없음");
         }
@@ -200,5 +189,24 @@ class GojobsCollector implements PostingCollector {
                 Arrays.stream(label.nextElementSibling().text().split(","))
                         .map(place -> place.strip().split("\\s+", 2)[0])
                         .toList());
+    }
+
+    /** 목록 한 행에서 쓰는 값만. 문서를 붙잡지 않게 글로 옮겨 담는다. */
+    private record Row(String kind, String number, String title, String company, String deadline) {
+
+        /** 공고 링크나 칸을 읽지 못하면 null. */
+        static Row of(Element row) {
+            List<Element> cells = row.select("> td");
+            Matcher view = VIEW.matcher(row.select("a[href*=fn_apmView]").attr("href"));
+            if (!view.find() || cells.size() < 5) {
+                return null;
+            }
+            return new Row(
+                    view.group(1),
+                    view.group(2),
+                    cells.get(1).text(),
+                    cells.get(2).text(),
+                    cells.get(4).text());
+        }
     }
 }
