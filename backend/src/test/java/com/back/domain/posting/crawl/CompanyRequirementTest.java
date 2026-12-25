@@ -204,6 +204,43 @@ class CompanyRequirementTest {
     }
 
     @Test
+    @DisplayName("그린하우스에서 담당자 표지 다음 줄의 이름은 보내지 않는다")
+    void greenhouseNameOnTheNextLineIsNotSent() {
+        Long postingId = greenhouse();
+        greenhouseAnswers("<p>Recruiter:<br>Jane Doe</p><p>Excel required</p>");
+        aiClient.reply(GOOD);
+
+        organizer(true).organize(postingId);
+
+        assertThat(sent()).contains("Excel required").doesNotContain("Jane", "Doe");
+    }
+
+    @Test
+    @DisplayName("레버에서 담당자 제목의 목록에 적힌 이름은 보내지 않는다")
+    void leverNameUnderAContactHeadingIsNotSent() {
+        Long postingId = lever();
+        site.put(
+                LEVER_API + leverId,
+                200,
+                "application/json",
+                null,
+                objectMapper.writeValueAsString(Map.of(
+                        "id",
+                        leverId,
+                        "descriptionPlain",
+                        "Office manager wanted",
+                        "lists",
+                        List.of(
+                                Map.of("text", "Hiring Manager:", "content", "<li>Jane Doe</li>"),
+                                Map.of("text", "Requirements", "content", "<li>Excel required</li>")))));
+        aiClient.reply(GOOD);
+
+        organizer(true).organize(postingId);
+
+        assertThat(sent()).contains("Excel required").doesNotContain("Jane", "Doe");
+    }
+
+    @Test
     @DisplayName("스위치를 켜야 회사 공고를 보낸다")
     void companyPostingsFollowTheSwitch() {
         Long postingId = lever();
