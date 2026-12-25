@@ -14,15 +14,18 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.poi.hslf.usermodel.HSLFSlideShow;
 import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.poifs.crypt.EncryptionInfo;
@@ -64,6 +67,58 @@ public final class TestFiles {
             }
             return bytes(document::save);
         }
+    }
+
+    /** 한 쪽 안에서 그리기 명령이 가득한 그림틀(Form) 하나를 150번 부르는 PDF. 쪽이 넘어가지 않아 중간에 멈추기 어렵다. */
+    public static byte[] formPdf() throws Exception {
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage();
+            page.setResources(new PDResources());
+            document.addPage(page);
+            PDFormXObject form = new PDFormXObject(deflated(document, "q Q\n", 3_000_000));
+            form.setBBox(page.getMediaBox());
+            page.getResources().put(COSName.getPDFName("X"), form);
+            page.setContents(deflated(document, "/X Do\n", 150));
+            return bytes(document::save);
+        }
+    }
+
+    /** 4KB 도 안 되지만 한 쪽에 글자 300만 개를 그리는 PDF. 글자마다 위치를 기억하느라 메모리를 아주 많이 쓴다. */
+    public static byte[] manyGlyphsPdf() throws Exception {
+        try (PDDocument document = Loader.loadPDF(pdf())) {
+            PDPage page = document.getPage(0);
+            String font = page.getResources().getFontNames().iterator().next().getName();
+            PDStream content = new PDStream(document);
+            try (OutputStream output = content.createOutputStream(COSName.FLATE_DECODE)) {
+                output.write(("BT /" + font + " 12 Tf 10 700 Td (").getBytes(StandardCharsets.US_ASCII));
+                output.write("A".repeat(3_000_000).getBytes(StandardCharsets.US_ASCII));
+                output.write(") Tj ET".getBytes(StandardCharsets.US_ASCII));
+            }
+            page.setContents(content);
+            return bytes(document::save);
+        }
+    }
+
+    /** 글꼴의 글자표(ToUnicode)를 끝없이 다시 쓰는 PDF. 글자를 그리기 전, 글꼴을 읽는 동안 멈춰 있다. */
+    public static byte[] fontMapPdf() throws Exception {
+        try (PDDocument document = Loader.loadPDF(pdf())) {
+            PDResources resources = document.getPage(0).getResources();
+            COSDictionary font = resources
+                    .getFont(resources.getFontNames().iterator().next())
+                    .getCOSObject();
+            font.setItem(
+                    COSName.TO_UNICODE,
+                    deflated(document, "1 beginbfrange <0000> <FFFE> <0041> endbfrange\n", 200_000));
+            return bytes(document::save);
+        }
+    }
+
+    private static PDStream deflated(PDDocument document, String command, int count) throws IOException {
+        PDStream stream = new PDStream(document);
+        try (OutputStream output = stream.createOutputStream(COSName.FLATE_DECODE)) {
+            output.write(command.repeat(count).getBytes(StandardCharsets.US_ASCII));
+        }
+        return stream;
     }
 
     public static byte[] brokenPdf() throws Exception {
