@@ -236,6 +236,16 @@ class CompanyRequirementTest {
     }
 
     @Test
+    @DisplayName("쉬는 수집기의 공고는 후보에서 뺀다")
+    void pausedCollectorIsNotTargeted() {
+        Long paused = lever();
+        Long readable = greenhouse();
+        redis.opsForValue().set("requirement:blocked:lever-sample", "1", java.time.Duration.ofHours(1));
+
+        assertThat(organizer(true).targets().ids()).contains(readable).doesNotContain(paused);
+    }
+
+    @Test
     @DisplayName("글이 그림뿐인 공고는 FAILED 로 두고 다시 읽지 않는다")
     void emptyBodyIsFailed() {
         Long postingId = greenhouse();
@@ -304,7 +314,7 @@ class CompanyRequirementTest {
                 Clock.system(ZoneId.of("Asia/Seoul")),
                 new CrawlMetrics(meters));
 
-        assertThat(organizers.organizer(aiClient, true, reader).targets())
+        assertThat(organizers.organizer(aiClient, true, reader).targets().ids())
                 .contains(readable)
                 .doesNotContain(unreadable);
     }

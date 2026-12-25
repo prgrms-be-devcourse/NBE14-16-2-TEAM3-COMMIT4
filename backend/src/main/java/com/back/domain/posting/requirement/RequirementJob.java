@@ -3,8 +3,10 @@ package com.back.domain.posting.requirement;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -81,10 +83,18 @@ public class RequirementJob {
         int attempted = 0;
         // 원문 읽기 한도가 찬 뒤 다시 고른 대상. 여기 없는 공고는 건너뛴다.
         Set<Long> remaining = null;
-        for (Long postingId : organizer.targets()) {
+        RequirementOrganizer.Targets targets = organizer.targets();
+        Queue<Long> imported = new ArrayDeque<>(targets.imported());
+        // 가져온 공고가 먼저다. 수집 공고는 회사와 공공기관을 번갈아 해 보아, 먼저 쌓인 쪽이 하루 상한을 다 쓰지 않게 한다. 건너뛴 공고는 차례를
+        // 쓰지 않는다.
+        Queue<Long> turn = new ArrayDeque<>(targets.company());
+        Queue<Long> next = new ArrayDeque<>(targets.publicJobs());
+        while (!imported.isEmpty() || !turn.isEmpty() || !next.isEmpty()) {
             if (attempted >= BATCH || Thread.currentThread().isInterrupted()) {
                 return;
             }
+            Queue<Long> side = !imported.isEmpty() ? imported : !turn.isEmpty() ? turn : next;
+            Long postingId = side.remove();
             if (remaining != null && !remaining.contains(postingId)) {
                 continue;
             }
@@ -107,9 +117,13 @@ public class RequirementJob {
                 return;
             }
             if (outcome == Outcome.EXHAUSTED) {
-                remaining = new HashSet<>(organizer.targets());
+                remaining = new HashSet<>(organizer.targets().ids());
             } else if (outcome != Outcome.SKIPPED) {
                 attempted++;
+                if (side != imported) {
+                    turn = side == turn ? next : turn;
+                    next = side;
+                }
             }
         }
     }

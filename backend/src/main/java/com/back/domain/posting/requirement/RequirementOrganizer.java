@@ -33,16 +33,15 @@ import jakarta.persistence.LockModeType;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -122,6 +121,16 @@ public class RequirementOrganizer {
     private static final Duration TRANSIENT_KEPT = Duration.ofDays(1);
     private static final Duration FAILURES_KEPT = Duration.ofDays(30);
 
+    /** 해 볼 공고. 가져온 공고, 수집한 회사 공고, 수집한 공공기관 공고. */
+    public record Targets(List<Long> imported, List<Long> company, List<Long> publicJobs) {
+
+        public List<Long> ids() {
+            return Stream.of(imported, company, publicJobs)
+                    .flatMap(List::stream)
+                    .toList();
+        }
+    }
+
     private record Target(
             long id,
             SourceType sourceType,
@@ -146,47 +155,38 @@ public class RequirementOrganizer {
      * 이번 회차에 해 볼 수 있는 공고. AI 연결이 없으면 조회하지 않는다. 가져온 공고는 AI 없이 복사될 수 있어 늘 넣고, 수집 공고는 AI 에 보낼 수 있고 하루
      * 상한이 남았을 때만 넣는다.
      */
-    public List<Long> targets() {
+    public Targets targets() {
         if (!aiClient.isConnected()) {
-            return List.of();
+            return new Targets(List.of(), List.of(), List.of());
         }
         boolean capFull = collectedCapReached();
-        Set<String> exhausted = bodyReader.exhaustedPrefixes();
-        Set<String> unreadable = bodyReader.unreadablePrefixes();
+        // 읽는 법이 없거나 막혀서 쉬는 수집처, 원문 읽기 한도가 찬 수집처(다음 날까지)의 공고는 고르지 않는다.
+        Set<String> skipped = new HashSet<>(bodyReader.unreadablePrefixes());
+        skipped.addAll(bodyReader.pausedPrefixes());
+        skipped.addAll(bodyReader.exhaustedPrefixes());
         List<JobPostingRepository.RequirementTarget> targets = jobPostingRepository.findRequirementTargets().stream()
                 .filter(target -> target.getOwnerUserId() != null
                         || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
-                // 원문 읽기 한도가 찬 수집처의 공고는 다음 날까지 고르지 않는다.
                 .filter(target -> target.getOwnerUserId() != null
-                        || Stream.concat(exhausted.stream(), unreadable.stream())
-                                .noneMatch(target.getSourceUrl()::startsWith))
+                        || skipped.stream().noneMatch(target.getSourceUrl()::startsWith))
                 .toList();
-        return ordered(targets);
+        return new Targets(
+                ids(targets, target -> target.getOwnerUserId() != null),
+                ids(targets, target -> target.getOwnerUserId() == null && !isPublicJobs(target)),
+                ids(targets, target -> target.getOwnerUserId() == null && isPublicJobs(target)));
     }
 
-    // 가져온 공고가 먼저다. 수집 공고는 회사와 공공기관을 번갈아 놓아, 먼저 쌓인 쪽이 하루 상한을 다 쓰지 않게 한다.
-    private static List<Long> ordered(List<JobPostingRepository.RequirementTarget> targets) {
-        List<Long> ids = new ArrayList<>();
-        Deque<Long> company = new ArrayDeque<>();
-        Deque<Long> publicJobs = new ArrayDeque<>();
-        for (JobPostingRepository.RequirementTarget target : targets) {
-            if (target.getOwnerUserId() != null) {
-                ids.add(target.getId());
-            } else if (target.getSourceUrl().startsWith(PostingCollector.PUBLIC_JOBS_PREFIX)) {
-                publicJobs.add(target.getId());
-            } else {
-                company.add(target.getId());
-            }
-        }
-        while (!company.isEmpty() || !publicJobs.isEmpty()) {
-            if (!company.isEmpty()) {
-                ids.add(company.poll());
-            }
-            if (!publicJobs.isEmpty()) {
-                ids.add(publicJobs.poll());
-            }
-        }
-        return ids;
+    private static boolean isPublicJobs(JobPostingRepository.RequirementTarget target) {
+        return target.getSourceUrl().startsWith(PostingCollector.PUBLIC_JOBS_PREFIX);
+    }
+
+    private static List<Long> ids(
+            List<JobPostingRepository.RequirementTarget> targets,
+            Predicate<JobPostingRepository.RequirementTarget> side) {
+        return targets.stream()
+                .filter(side)
+                .map(JobPostingRepository.RequirementTarget::getId)
+                .toList();
     }
 
     public Outcome organize(long postingId) {

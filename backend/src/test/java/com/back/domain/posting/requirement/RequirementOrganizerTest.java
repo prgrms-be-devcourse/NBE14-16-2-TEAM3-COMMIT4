@@ -551,7 +551,7 @@ class RequirementOrganizerTest {
         for (Long blocked : List.of(imported, importedAlio)) {
             assertThat(organizer.organize(blocked)).isEqualTo(Outcome.SKIPPED);
         }
-        assertThat(organizer.targets()).contains(company, publicPosting);
+        assertThat(organizer.targets().ids()).contains(company, publicPosting);
         assertThat(organizer.organize(company)).isEqualTo(Outcome.DONE);
         assertThat(organizer.organize(publicPosting)).isEqualTo(Outcome.DONE);
 

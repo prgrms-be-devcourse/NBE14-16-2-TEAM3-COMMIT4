@@ -66,6 +66,18 @@ public class PostingBodyReader {
                 .collect(Collectors.toSet());
     }
 
+    /** 사이트가 막아 쉬고 있는 수집기의 원문 주소 앞부분. */
+    public Set<String> pausedPrefixes() {
+        return collectors.stream()
+                .filter(collector -> redis.hasKey(pausedKey(collector)))
+                .map(PostingCollector::urlPrefix)
+                .collect(Collectors.toSet());
+    }
+
+    private static String pausedKey(PostingCollector collector) {
+        return "requirement:blocked:" + collector.key();
+    }
+
     private static String failuresKey(long postingId) {
         return "requirement:read-failed:" + postingId;
     }
@@ -107,7 +119,7 @@ public class PostingBodyReader {
         PostingCollector collector = collectorOf(sourceUrl);
         String failures = failuresKey(postingId);
         if (collector == null
-                || redis.hasKey("requirement:blocked:" + collector.key())
+                || redis.hasKey(pausedKey(collector))
                 || !collector.ready()
                 || tooMany(redis.opsForValue().get(failures))
                 || !takeDailyRead(collector)) {
@@ -125,7 +137,7 @@ public class PostingBodyReader {
             }
         } catch (CrawlException e) {
             if (e.reason() == Reason.BLOCKED || e.reason() == Reason.ROBOTS) {
-                redis.opsForValue().set("requirement:blocked:" + collector.key(), "1", PAUSE);
+                redis.opsForValue().set(pausedKey(collector), "1", PAUSE);
             }
             log.warn("원문을 읽지 못함 collector={} {}", collector.key(), e.getMessage());
         } catch (RuntimeException e) {
