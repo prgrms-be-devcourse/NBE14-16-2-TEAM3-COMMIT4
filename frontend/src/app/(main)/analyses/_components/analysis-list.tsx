@@ -94,11 +94,12 @@ function PastAnalyses() {
       </div>
       {list.hasNextPage && (
         <div className="more">
-          {/* 실패하면 받은 목록은 두고 같은 자리에서 다시 부른다. */}
+          {/* 실패하면 받은 목록은 두고 같은 자리에서 다시 부른다. 목록을 다시 읽는 중에 누르면
+              그 읽기가 취소돼 새 분석이 빠지므로 막는다. */}
           <button
             type="button"
             className="btn"
-            disabled={list.isFetchingNextPage}
+            disabled={list.isFetching}
             onClick={() => list.fetchNextPage()}
           >
             {list.isFetchNextPageError ? "다시 시도" : "더 보기"}

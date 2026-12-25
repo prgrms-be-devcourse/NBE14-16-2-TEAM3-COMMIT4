@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fail, fakeServer, ok, renderPage } from "../../jobs/_lib/test-page";
@@ -15,7 +16,7 @@ const page = (items: unknown[], nextCursor: string | null = null) =>
   ok({ items, nextCursor, hasNext: nextCursor !== null });
 
 /** 목록 화면이 부르는 주소마다 다른 답을 준다. */
-function server(answers: Record<string, (url: URL) => Response> = {}) {
+function server(answers: Record<string, (url: URL) => Response | Promise<Response>> = {}) {
   return fakeServer((url) => {
     const path = url.pathname.replace("/api/v1", "");
     if (answers[path]) return answers[path](url);
@@ -23,6 +24,15 @@ function server(answers: Record<string, (url: URL) => Response> = {}) {
     if (path === "/analyses/current") return ok(null);
     return page([summary(31)]);
   });
+}
+
+/** 화면을 닫았다가 다시 열 때처럼, 받아 둔 응답을 남긴 채 다시 그린다. */
+function renderWith(client: QueryClient) {
+  return render(
+    <QueryClientProvider client={client}>
+      <AnalysisList />
+    </QueryClientProvider>,
+  );
 }
 
 describe("지난 분석", () => {
@@ -140,5 +150,29 @@ describe("지난 분석", () => {
 
     expect(await screen.findByText("마지막 분석을 마치지 못했어요.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "공고 보기" })).toBeNull();
+  });
+
+  it("받아 둔 목록을 다시 읽는 동안에는 더 보기를 누를 수 없다", async () => {
+    let answer: ((response: Response) => void) | undefined;
+    let reopened = false;
+    server({
+      "/analyses": () =>
+        reopened ? new Promise((resolve) => (answer = resolve)) : page([summary(31)], "31"),
+    });
+    const client = new QueryClient();
+    const first = renderWith(client);
+    await screen.findByRole("button", { name: "더 보기" });
+    first.unmount();
+
+    reopened = true;
+    renderWith(client);
+    const more = screen.getByRole("button", { name: "더 보기" }) as HTMLButtonElement;
+    expect(more.disabled).toBe(true);
+
+    // 토큰을 확인한 뒤에 보내므로, 요청이 서버에 닿은 다음에 답한다.
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    answer!(page([summary(32), summary(31)], "31"));
+    expect(await screen.findByRole("link", { name: /백엔드 개발자 32/ })).toBeTruthy();
+    await vi.waitFor(() => expect(more.disabled).toBe(false));
   });
 });
