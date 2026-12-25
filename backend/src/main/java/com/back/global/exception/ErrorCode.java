@@ -70,6 +70,15 @@ public enum ErrorCode {
     // 내 계정 (API 명세 1-12)
     WRONG_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "WRONG_CURRENT_PASSWORD", "현재 비밀번호가 맞지 않아요."),
 
+    // 소셜 로그인 (API 명세 1-6, 1-7). SOCIAL_EMAIL_REQUIRED 와 EMAIL_REGISTERED_WITH_SOCIAL 은 명세에 아직 없다 (제안).
+    SOCIAL_AUTH_FAILED(HttpStatus.BAD_REQUEST, "SOCIAL_AUTH_FAILED", "소셜 로그인에 실패했어요. 다시 시도해 주세요."),
+    SOCIAL_EMAIL_REQUIRED(HttpStatus.BAD_REQUEST, "SOCIAL_EMAIL_REQUIRED", "가입하려면 인증된 이메일이 필요해요. 이메일 제공에 동의해 주세요."),
+    EMAIL_REGISTERED_WITH_PASSWORD(
+            HttpStatus.CONFLICT, "EMAIL_REGISTERED_WITH_PASSWORD", "이미 이메일로 가입한 계정이 있어요. 이메일로 로그인해 주세요."),
+    EMAIL_REGISTERED_WITH_SOCIAL(
+            HttpStatus.CONFLICT, "EMAIL_REGISTERED_WITH_SOCIAL", "다른 소셜 계정으로 가입한 이메일이에요. 그 계정으로 로그인해 주세요."),
+    INVALID_SIGNUP_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_SIGNUP_TOKEN", "가입 시간이 지났어요. 소셜 로그인부터 다시 해 주세요."),
+
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
             HttpStatus.BAD_REQUEST,
