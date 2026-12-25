@@ -25,6 +25,9 @@ export class ApiError extends Error {
 /** 화면이 기다릴 수 있는 시간. 파일 올리기나 AI 분석처럼 오래 걸리는 요청에는 쓰지 않는다. */
 export const QUICK_TIMEOUT_MS = 10_000;
 
+/** 메일을 보내거나 다른 회사의 서버를 다녀오는 요청이 기다릴 수 있는 시간 */
+export const SLOW_TIMEOUT_MS = 30_000;
+
 export type RequestOptions = RequestInit & {
   /** 이 시간 안에 응답을 다 받지 못하면 그만두고 `TIMEOUT` 에러를 던진다. 없으면 끝까지 기다린다. */
   timeoutMs?: number;

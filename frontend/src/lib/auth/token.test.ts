@@ -177,6 +177,73 @@ describe("서버가 오래 멈췄을 때", () => {
     },
   );
 
+  it("앞사람의 회원 정보가 늦게 와도 그사이 로그인한 사람을 바꾸지 않는다", async () => {
+    const other = { ...USER, id: 2 };
+    reply = async (path) => {
+      if (path === "/auth/login") return ok({ accessToken: jwt(2), user: other });
+      await new Promise((resolve) => setTimeout(resolve, path === "/users/me" ? 6_000 : 25_000));
+      return ok(path === "/users/me" ? USER : { accessToken: OLD });
+    };
+    const shown: unknown[] = [];
+    void token.restoreSession().then((user) => shown.push(user));
+    await vi.advanceTimersByTimeAsync(26_000);
+    const { login } = await import("@/app/(auth)/_lib/api");
+    void login({ email: "b@b.c", password: "x" }).then(token.startSession);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(changes).toEqual([other]);
+    expect(() => token.requireSameUser(2)).not.toThrow();
+  });
+
+  it("처음 되살리는 중에 로그인했으면 늦게 끝난 되살리기가 로그인을 지우지 않는다", async () => {
+    reply = async (path) => {
+      if (path === "/auth/token/refresh") return ok({ accessToken: OLD });
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
+      return ok(USER);
+    };
+    const other = { ...USER, id: 2 };
+    const restored = token.restoreSession();
+    await vi.advanceTimersByTimeAsync(1_000);
+    token.startSession({ accessToken: jwt(2), user: other });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(await restored).toEqual(other);
+  });
+
+  it("회원 정보를 기다리는 사이에 로그아웃했으면 되살아나지 않는다", async () => {
+    // 다른 탭에서 다른 계정으로 로그인해, 새로 받은 토큰이 그 계정의 것이다.
+    reply = async (path) => {
+      if (path === "/auth/token/refresh") return ok({ accessToken: jwt(2) });
+      if (path === "/auth/logout") return { status: 204 };
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
+      return ok({ ...USER, id: 2 });
+    };
+    token.startSession({ accessToken: OLD, user: USER });
+    void token.renewAccessToken(OLD).catch(() => {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    void token.signOut();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(changes).toEqual([USER, null]);
+  });
+
+  it("토큰 요청이 시간을 넘긴 것을 하려던 일이 시간을 넘긴 것으로 알리지 않는다", async () => {
+    reply = () => new Promise<never>(() => {});
+    token.startSession({ accessToken: OLD, user: USER });
+    void token.renewAccessToken(OLD).catch(() => {});
+    await vi.advanceTimersByTimeAsync(25_000);
+    const late = expect(token.renewAccessToken(OLD)).rejects.toMatchObject({ code: "NOT_SENT" });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await late;
+    expect(refreshCount()).toBe(1);
+  });
+
+  it("바뀐 계정을 알아보다 시간을 넘긴 것도 하려던 일이 시간을 넘긴 것으로 알리지 않는다", async () => {
+    reply = (path) =>
+      path === "/users/me" ? new Promise<never>(() => {}) : ok({ accessToken: jwt(2) });
+    token.startSession({ accessToken: OLD, user: USER });
+    const late = expect(token.renewAccessToken(OLD)).rejects.toMatchObject({ code: "NOT_SENT" });
+    await vi.advanceTimersByTimeAsync(11_000);
+    await late;
+  });
+
   it("끝까지 답이 없는 요청은 버리고 새로 보내 되살린다", async () => {
     reply = (path) => {
       if (path !== "/auth/token/refresh") return ok(USER);

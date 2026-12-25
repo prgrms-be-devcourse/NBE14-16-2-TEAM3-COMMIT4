@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactNode, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +35,8 @@ const fail = (status: number, code: string, details?: object): Reply => ({
 
 let calls: { path: string; body: Record<string, unknown> }[];
 let replies: Record<string, Reply>;
+/** 답하지 않는 경로 */
+let silent: Set<string>;
 const sent = (path: string) => calls.filter((call) => call.path === path);
 
 beforeEach(() => {
@@ -46,9 +48,15 @@ beforeEach(() => {
   };
   calls = [];
   replies = {};
+  silent = new Set();
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname.replace("/api/v1", "");
     calls.push({ path, body: init.body ? JSON.parse(String(init.body)) : {} });
+    if (silent.has(path)) {
+      await new Promise((_, reject) =>
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      );
+    }
     const { status, data, error } = replies[path] ?? fail(401, "INVALID_REFRESH_TOKEN");
     return new Response(
       status === 204 ? null : JSON.stringify(error ? { error } : { success: true, data }),
@@ -186,6 +194,26 @@ describe("회원가입", () => {
     });
   });
 
+  it("답이 오지 않으면 가입이 끝났을 수 있다고 알린다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      replies["/auth/email-codes"] = ok();
+      show("/signup", <SignupForm />);
+      fill();
+      await screen.findByLabelText(/인증 코드/);
+      type(/인증 코드/, "123456");
+      silent.add("/auth/signup");
+      press("인증하고 가입하기");
+      await waitFor(() => expect(sent("/auth/signup")).toHaveLength(1));
+      await act(() => vi.advanceTimersByTimeAsync(30_500));
+      await waitFor(() =>
+        expect(screen.getAllByText(/가입이 끝났을 수 있으니/)).not.toHaveLength(0),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("비밀번호 조건이 모자라면 메일을 보내지 않는다", async () => {
     show("/signup", <SignupForm />);
     fill("abcd");
@@ -209,6 +237,25 @@ describe("회원가입", () => {
 });
 
 describe("비밀번호 재설정", () => {
+  it("답이 오지 않으면 비밀번호가 바뀌었을 수 있다고 알린다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      silent.add("/auth/password-reset/confirm");
+      show("/password-reset?token=t", <PasswordReset />);
+      for (const name of ["password", "passwordConfirm"]) {
+        fireEvent.change(document.querySelector(`input[name=${name}]`)!, {
+          target: { value: "Abcd123!" },
+        });
+      }
+      fireEvent.submit(document.querySelector("form")!);
+      await waitFor(() => expect(sent("/auth/password-reset/confirm")).toHaveLength(1));
+      await act(() => vi.advanceTimersByTimeAsync(30_500));
+      await notified(/비밀번호가 바뀌었을 수 있어요/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("메일을 보내지 못하면 알려 준다", async () => {
     replies["/auth/password-reset"] = fail(500, "INTERNAL_SERVER_ERROR");
     show("/password-reset", <PasswordReset />);

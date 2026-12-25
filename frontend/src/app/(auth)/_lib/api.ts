@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api/client";
+import { SLOW_TIMEOUT_MS } from "@/lib/api/request";
 import type { SessionUser } from "@/lib/auth/session";
 import { requestLogin } from "@/lib/auth/token";
 
@@ -22,7 +23,11 @@ export type SocialSignupRequired = {
 };
 
 const post = <T>(path: string, body: unknown) =>
-  apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
+  apiFetch<T>(path, {
+    method: "POST",
+    body: JSON.stringify(body),
+    timeoutMs: SLOW_TIMEOUT_MS,
+  });
 
 /** 성공하면 로그인되는 요청 */
 const postLogin = <T>(path: string, body: unknown) =>

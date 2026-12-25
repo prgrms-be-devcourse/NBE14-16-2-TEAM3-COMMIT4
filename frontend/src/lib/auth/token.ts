@@ -1,9 +1,11 @@
 import {
   ApiError,
   isNotSent,
+  isTimeout,
   notSentError,
   QUICK_TIMEOUT_MS,
   sendRequest,
+  SLOW_TIMEOUT_MS,
 } from "@/lib/api/request";
 
 import type { SessionUser } from "./session";
@@ -26,7 +28,9 @@ let renewing: Promise<string> | null = null;
 /** Refresh 쿠키를 바꾸거나 지우는 요청. 끝날 때까지 토큰을 새로 받지 않는다. */
 let changingCookie: Promise<unknown> | null = null;
 /** 지금 로그인한 회원 */
-let currentUserId: number | null = null;
+let currentUser: SessionUser | null = null;
+/** 로그인하거나 로그아웃할 때마다 올린다. 기다리는 사이에 바뀌었는지 볼 때 쓴다. */
+let sessionNo = 0;
 let notify: (user: SessionUser | null) => void = () => {};
 
 /** 로그인한 회원이 바뀌면 알려 준다. `SessionKeeper`만 쓴다. */
@@ -40,15 +44,17 @@ export function onSessionChange(listener: (user: SessionUser | null) => void) {
 /** 로그인이나 가입 응답으로 로그인한 상태를 만든다. */
 export function startSession(login: { accessToken: string; user: SessionUser }) {
   setToken(login.accessToken);
-  currentUserId = login.user.id;
+  currentUser = toSessionUser(login.user);
+  sessionNo += 1;
   finishRestoring();
-  notify(toSessionUser(login.user));
+  notify(currentUser);
 }
 
 /** 이 화면에서 로그인을 끝낸다. 서버의 Refresh 토큰은 지우지 않는다. */
 export function endSession() {
   accessToken = null;
-  currentUserId = null;
+  currentUser = null;
+  sessionNo += 1;
   notify(null);
 }
 
@@ -94,20 +100,16 @@ export async function requestLogin<T>(path: string, init: RequestInit): Promise<
   while (refreshing) {
     cancelRefresh();
     await refreshing.catch(() => {});
-    await restoring;
   }
-  return changeCookie(() => sendRequest<T>(path, { ...init, timeoutMs: LOGIN_LIMIT_MS }));
+  return changeCookie(() => sendRequest<T>(path, { ...init, timeoutMs: SLOW_TIMEOUT_MS }));
 }
-
-/** 소셜 로그인은 서버가 그 회사의 서버까지 다녀온다. */
-const LOGIN_LIMIT_MS = 30_000;
 
 /** 새로 받지 않고 지금 있는 그대로의 토큰. `changeCookie` 안에서만 쓴다. 그 밖에는 `getAccessToken`. */
 export const currentAccessToken = () => accessToken;
 
 /** 줄 서 있던 일을 시작하기 전에 부른다. 그사이 로그아웃했거나 다른 사람이 로그인했으면 에러를 던진다. */
 export function requireSameUser(userId: number) {
-  if (currentUserId !== userId) throw sessionChanged();
+  if (currentUser?.id !== userId) throw sessionChanged();
 }
 
 export function isSessionChanged(error: unknown) {
@@ -147,18 +149,22 @@ export function retryRestore() {
   void getAccessToken().catch(() => {});
 }
 
+/** 기다리는 사이에 로그인하거나 로그아웃했으면 받은 것을 버리고 지금의 회원을 돌려준다. */
 async function restore(): Promise<SessionUser | null> {
+  const startedIn = sessionNo;
   try {
     const token = await requestAccessToken();
     const user = await requestUser(token);
+    if (sessionNo !== startedIn) return currentUser;
     setToken(token);
-    currentUserId = user.id;
+    currentUser = user;
     finishRestoring();
     return user;
   } catch (error) {
+    if (sessionNo !== startedIn) return currentUser;
     if (isSignedOut(error)) {
       finishRestoring();
-    } else if (!accessToken) {
+    } else {
       restoreInterrupted = true;
       scheduleRestore();
     }
@@ -168,8 +174,9 @@ async function restore(): Promise<SessionUser | null> {
 
 /** 서버에 닿지 못해 멈춘 되살리기를 다시 한다. */
 async function resumeRestore() {
+  const startedIn = sessionNo;
   const user = await restore();
-  if (user) notify(user);
+  if (user && sessionNo === startedIn) notify(user);
   return user;
 }
 
@@ -225,7 +232,8 @@ async function renew(rejected: string): Promise<string> {
   if (accessToken !== rejected) throw sessionChanged();
   if (userIdOf(token) !== userIdOf(rejected)) {
     // 다른 탭에서 다른 계정으로 로그인했다. 앞사람이 하려던 일을 새 계정으로 하지 않는다.
-    startSession({ accessToken: token, user: await requestUser(token) });
+    const user = await requestUser(token);
+    if (accessToken === rejected) startSession({ accessToken: token, user });
     throw sessionChanged();
   }
   setToken(token);
@@ -259,7 +267,6 @@ let refreshing: Promise<string> | null = null;
 let cancelRefresh = () => {};
 /** 기다리기를 이미 한 번 그만두었다. */
 let refreshLate = false;
-const REFRESH_LIMIT_MS = 30_000;
 
 // 다른 모든 요청이 이 둘을 기다린다. 답이 없으면 로그인 없이 보는 화면까지 멈추므로 시간을 정해 둔다.
 //
@@ -281,24 +288,34 @@ async function requestAccessToken(): Promise<string> {
     return await within(refreshing);
   } catch (error) {
     if (isNotSent(error)) refreshLate = true;
-    throw error;
+    throw asNotSent(error);
   }
 }
 
 async function refresh(signal: AbortSignal) {
   const data = await sendRequest<{ accessToken: string }>("/auth/token/refresh", {
     method: "POST",
-    timeoutMs: REFRESH_LIMIT_MS,
+    timeoutMs: SLOW_TIMEOUT_MS,
     signal,
   });
   return data.accessToken;
 }
 
 async function requestUser(token: string) {
-  return toSessionUser(
-    await sendRequest<SessionUser>("/users/me", { timeoutMs: QUICK_TIMEOUT_MS }, token),
-  );
+  try {
+    const user = await sendRequest<SessionUser>(
+      "/users/me",
+      { timeoutMs: QUICK_TIMEOUT_MS },
+      token,
+    );
+    return toSessionUser(user);
+  } catch (error) {
+    throw asNotSent(error);
+  }
 }
+
+/** 토큰을 준비하다 시간을 넘긴 것이다. 하려던 일은 보내지도 않았다. */
+const asNotSent = (error: unknown) => (isTimeout(error) ? notSentError() : error);
 
 /** 내 계정 응답(명세 1-10)에는 휴대폰 번호 같은 값도 있어서 필요한 것만 고른다. */
 function toSessionUser(user: SessionUser): SessionUser {

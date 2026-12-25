@@ -14,7 +14,7 @@ import { NicknameField } from "../../_components/nickname-field";
 import { SubmitButton } from "../../_components/submit-button";
 import { agreedToRequired, NO_AGREEMENTS, TermsFields } from "../../_components/terms-fields";
 import { socialSignup, type SocialSignupRequired } from "../../_lib/api";
-import { errorMessage } from "../../_lib/error-message";
+import { signupErrorMessage } from "../../_lib/error-message";
 import { nicknameProblem } from "../../_lib/rules";
 import { type Provider, PROVIDERS } from "../../_lib/social";
 import { useSubmit } from "../../_lib/use-submit";
@@ -44,7 +44,7 @@ export function SocialSignupForm({
       toast("가입했어요");
     },
     onError: (error) => {
-      toast(errorMessage(error));
+      toast(signupErrorMessage(error));
       if (!canRetryCode(error)) code.close();
     },
     move: {
