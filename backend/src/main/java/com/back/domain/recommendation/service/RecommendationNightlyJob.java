@@ -8,10 +8,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** 매일 새벽 전체를 다시 계산한다. 회원이 일으킨 계산이 밀리지 않고 다른 예약 작업도 막지 않게 따로 스레드를 쓴다. */
+/** 매일 새벽 수집과 마감 처리가 끝나면(CrawlScheduler) 전체를 다시 계산한다. 회원이 일으킨 계산이 밀리지 않고 다른 예약 작업도 막지 않게 따로 스레드를 쓴다. */
 @Slf4j
 @Component
 public class RecommendationNightlyJob {
@@ -28,8 +27,7 @@ public class RecommendationNightlyJob {
         this.clock = clock;
     }
 
-    @Scheduled(cron = "0 0 4 * * *", zone = "Asia/Seoul")
-    void start() {
+    public void start() {
         executor.execute(() -> {
             try {
                 run();
