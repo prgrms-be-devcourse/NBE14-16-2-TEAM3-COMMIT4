@@ -25,6 +25,8 @@ public interface TailoredAnalysisRepository extends JpaRepository<TailoredAnalys
 
     Optional<TailoredAnalysis> findByIdAndUserId(Long id, Long userId);
 
+    Optional<TailoredAnalysis> findFirstByUserIdOrderByIdDesc(Long userId);
+
     List<TailoredAnalysis> findByApplicationIdOrderByIdDesc(Long applicationId);
 
     @Modifying

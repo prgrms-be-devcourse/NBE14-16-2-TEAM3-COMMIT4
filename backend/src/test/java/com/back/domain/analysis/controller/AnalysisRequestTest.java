@@ -1,0 +1,206 @@
+package com.back.domain.analysis.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.back.domain.ai.client.AiClient;
+import com.back.domain.ai.client.AiPrompt;
+import com.back.domain.ai.client.AiReply;
+import com.back.domain.document.support.DocumentFixture;
+import com.back.global.security.LoginUser;
+import com.back.support.IntegrationTest;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/** 맞춤 서류 분석 요청과 진행 상태 (API 명세 4-5, 4-8). AI 는 가짜다. 분석은 다른 스레드에서 돌아서 @Transactional 을 붙이지 않는다. */
+@IntegrationTest
+@AutoConfigureMockMvc
+class AnalysisRequestTest {
+
+    private static final String RESUME_TEXT = "Java 로 결제 서버를 3년 운영했습니다.";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private AiClient aiClient;
+
+    private final List<AiPrompt> prompts = new CopyOnWriteArrayList<>();
+
+    private DocumentFixture fixture;
+    private Long userId;
+    private Long postingId;
+    private Long resumeVersionId;
+    private final List<Long> requirementIds = new ArrayList<>();
+
+    @BeforeEach
+    void setUp(@Value("${app.storage.path}") String folder) throws Exception {
+        fixture = new DocumentFixture(jdbc, folder);
+        userId = user();
+        postingId = fixture.addPosting(null, "토스", "Server Developer");
+        jdbc.update("update job_postings set content_hash = ? where id = ?", "a".repeat(64), postingId);
+        requirementIds.add(requirement("REQUIRED", "Java 3년 이상", 0));
+        requirementIds.add(requirement("REQUIRED", "AWS 운영 경험", 1));
+        requirementIds.add(requirement("PREFERRED", "Kafka 경험", 2));
+        resumeVersionId = version(userId, "RESUME", RESUME_TEXT);
+    }
+
+    @AfterEach
+    void tearDown() throws Exception {
+        // 끝나지 않은 분석이 지워진 행을 저장하지 않게 기다린다.
+        awaitFinished();
+        jdbc.update("delete from ai_call_logs where user_id = ?", userId);
+        fixture.clean();
+    }
+
+    @Test
+    @DisplayName("접수하면 202, 끝나면 결과와 일치율, 한 줄 평가, 읽은 문서를 저장하고 상태가 DONE 이다")
+    void savesResultWithMatchRateAndVerdict() throws Exception {
+        aiAnswers(prompt -> answer(
+                item(0, "CONFIRMED", "결제 서버를 3년 운영", "RESUME", null),
+                item(1, "NOT_FOUND", null, null, "AWS 를 써 봤다면 적어 보세요."),
+                item(2, "NOT_FOUND", null, null, null)));
+
+        start(body(resumeVersionId, false))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.postingId").value(postingId.intValue()))
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.startedAt").exists())
+                .andExpect(jsonPath("$.data.reused").value(false));
+
+        JsonNode current = awaitFinished();
+        assertThat(current.path("status").asString()).isEqualTo("DONE");
+        assertThat(current.path("postingId").asLong()).isEqualTo(postingId);
+        assertThat(current.path("finishedAt").asString()).isNotBlank();
+
+        perform(get("/api/v1/analyses/" + current.path("analysisId").asLong()))
+                .andExpect(jsonPath("$.data.requiredMatchRate").value(50.0))
+                .andExpect(jsonPath("$.data.verdict").value("ALMOST"))
+                .andExpect(jsonPath("$.data.items.length()").value(3))
+                .andExpect(jsonPath("$.data.items[0].postingQuote").value("Java 3년 이상"))
+                .andExpect(jsonPath("$.data.items[0].evidence.quote").value("결제 서버를 3년 운영"))
+                .andExpect(jsonPath("$.data.items[1].suggestion.text").value("AWS 를 써 봤다면 적어 보세요."))
+                .andExpect(jsonPath("$.data.documents[0].label").value("이력서 v1"))
+                .andExpect(jsonPath("$.data.documents[0].fileAvailable").value(true));
+        assertThat(prompts.getFirst().content()).contains(RESUME_TEXT, "Java 3년 이상");
+        assertThat(logs()).containsExactly("SUCCESS:1");
+    }
+
+    private Long user() {
+        Long id = fixture.createUser();
+        jdbc.update("update users set ai_consent_at = now() where id = ?", id);
+        return id;
+    }
+
+    private Long requirement(String kind, String content, int order) {
+        return fixture.insert(
+                "insert into posting_requirements (posting_id, kind, content, sort_order) values (?, ?, ?, ?)",
+                postingId,
+                kind,
+                content,
+                order);
+    }
+
+    private Long version(Long owner, String docType, String text) {
+        return fixture.addVersion(fixture.addDocument(owner, docType, "문서-" + UUID.randomUUID()), 1, null, text);
+    }
+
+    private void aiAnswers(Function<AiPrompt, String> answer) {
+        when(aiClient.ask(any())).thenAnswer(call -> {
+            AiPrompt prompt = call.getArgument(0);
+            prompts.add(prompt);
+            return new AiReply(answer.apply(prompt), "test-model", 100, 20);
+        });
+    }
+
+    private String item(int requirement, String result, String quote, String docType, String suggestion) {
+        return objectMapper.writeValueAsString(Map.of(
+                "requirementId", requirementIds.get(requirement),
+                "result", result,
+                "documentQuote", quote == null ? "" : quote,
+                "evidenceDocType", docType == null ? "" : docType,
+                "suggestion", suggestion == null ? "" : suggestion,
+                "suggestDocType", suggestion == null ? "" : "RESUME"));
+    }
+
+    private static String answer(String... items) {
+        return "{\"items\":[" + String.join(",", items) + "]}";
+    }
+
+    private String body(Long versionId, boolean forceNew) {
+        return """
+                {"postingId": %d, "forceNew": %s,
+                 "documents": {"RESUME": {"source": "DOCUMENT_VERSION", "versionId": %d}, "PORTFOLIO": null}}
+                """.formatted(postingId, forceNew, versionId);
+    }
+
+    private ResultActions start(String body) throws Exception {
+        return perform(
+                post("/api/v1/analyses").contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private JsonNode current() throws Exception {
+        return objectMapper
+                .readTree(perform(get("/api/v1/analyses/current"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(StandardCharsets.UTF_8))
+                .path("data");
+    }
+
+    private JsonNode awaitFinished() throws Exception {
+        for (int tries = 0; tries < 200; tries++) {
+            JsonNode current = current();
+            if (!"PENDING".equals(current.path("status").asString(""))) {
+                return current;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("분석이 끝나지 않았습니다.");
+    }
+
+    private List<String> logs() {
+        return jdbc.queryForList(
+                "select concat(result, ':', counted) from ai_call_logs where user_id = ? order by id",
+                String.class,
+                userId);
+    }
+
+    private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
+        return mockMvc.perform(request.with(
+                authentication(new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()))));
+    }
+}
