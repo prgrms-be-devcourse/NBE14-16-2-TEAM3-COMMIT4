@@ -107,15 +107,27 @@ public class PostingQueryRepository {
                 .fetchJoin()
                 .join(recommendationScore)
                 .on(recommendationScore.posting.eq(jobPosting), recommendationScore.userId.eq(userId))
-                .where(
-                        recommendationScore.recommended.isTrue(),
-                        visibleTo(userId),
-                        stillOpen(today),
-                        notTakenDown(),
-                        jobPosting.sourceRemovedAt.isNull())
+                .where(recommendationScore.recommended.isTrue(), visibleTo(userId), recommendable(today))
                 .orderBy(recommendationScore.totalScore.desc(), jobPosting.id.asc())
                 .limit(limit)
                 .fetch();
+    }
+
+    /** 추천으로 보일 수 있는 공고. 지원할 수 있고 원문이 남아 있다. */
+    private static BooleanExpression recommendable(LocalDate today) {
+        return stillOpen(today).and(notTakenDown()).and(jobPosting.sourceRemovedAt.isNull());
+    }
+
+    private static BooleanExpression recommendedTo(Long userId, LocalDate today) {
+        return JPAExpressions.selectOne()
+                .from(recommendationScore)
+                .where(
+                        recommendationScore.posting.eq(jobPosting),
+                        recommendationScore.userId.eq(userId),
+                        recommendationScore.recommended.isTrue(),
+                        recommendationScore.totalScore.isNotNull())
+                .exists()
+                .and(recommendable(today));
     }
 
     public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to, Set<PostingView> views) {
@@ -174,6 +186,7 @@ public class PostingQueryRepository {
                 .and(visibleTo(userId))
                 .and(search.view() == PostingView.SAVED ? savedBy(userId) : notTakenDown())
                 .and(search.hideClosed() ? stillOpen(today) : null)
+                .and(search.view() == PostingView.RECOMMENDED ? recommendedTo(userId, today) : null)
                 .and(matches(search.query()))
                 .and(overlaps(search.careerRanges()))
                 .and(search.regionIds().isEmpty() ? null : jobPosting.region.id.in(search.regionIds()))

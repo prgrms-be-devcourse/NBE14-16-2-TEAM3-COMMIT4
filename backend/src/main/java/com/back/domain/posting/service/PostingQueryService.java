@@ -50,8 +50,8 @@ public class PostingQueryService {
             throw new BusinessException(ErrorCode.LOGIN_REQUIRED);
         }
         PostingCursor cursor = request.cursor() == null ? null : PostingCursor.parse(request.cursor());
-        if (request.view() == PostingView.RECOMMENDED) {
-            return recommended(userId);
+        if (request.view() == PostingView.RECOMMENDED && !careerProfileRepository.isFilled(userId)) {
+            throw new BusinessException(ErrorCode.CAREER_PROFILE_REQUIRED);
         }
         int size = request.size();
         LocalDate today = LocalDate.now(ZoneId.systemDefault());
@@ -106,14 +106,6 @@ public class PostingQueryService {
                                 Collectors.toList())));
     }
 
-    /** 추천 점수를 아직 계산하지 않아 커리어 정보를 다 채웠으면 빈 목록이다. */
-    private PostingListResponse recommended(Long userId) {
-        if (!careerProfileRepository.isFilled(userId)) {
-            throw new BusinessException(ErrorCode.CAREER_PROFILE_REQUIRED);
-        }
-        return new PostingListResponse(List.of(), null, false, 0);
-    }
-
     private Map<Long, MyApplication> applicationsOf(Long userId, List<JobPosting> postings) {
         if (userId == null) {
             return Map.of();
@@ -132,7 +124,9 @@ public class PostingQueryService {
                 .collect(Collectors.toMap(
                         score -> score.getPosting().getId(),
                         score -> Recommendation.from(
-                                score, score.getPosting().getStatus(), recommendationProperties.recommendScore())));
+                                score,
+                                score.getPosting().isRecommendable(LocalDate.now(ZoneId.systemDefault())),
+                                recommendationProperties.recommendScore())));
     }
 
     private Map<Long, List<ReferenceResponse>> skillsOf(List<JobPosting> postings) {
