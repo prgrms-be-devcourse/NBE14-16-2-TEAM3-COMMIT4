@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -72,6 +73,8 @@ class GojobsCollectorTest {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    private static final String EMPTY_ROW = "<tr><td class=\"emptyRow\" colspan=\"6\">자료가 없습니다.</td></tr>";
+
     private final FakeSite site = new FakeSite();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
@@ -97,9 +100,10 @@ class GojobsCollectorTest {
 
     /** 검색 표와 목록 표, 쪽 번호. 실제 화면처럼 표 제목 안에 줄바꿈이 있고, 공고가 없는 쪽에는 안내 행 한 칸이 있다. */
     private void page(int page, int lastLink, String... rows) {
-        String body = rows.length == 0
-                ? "<tr><td class=\"emptyRow\" colspan=\"6\">자료가 없습니다.</td></tr>"
-                : String.join("", rows);
+        tableBody(page, lastLink, rows.length == 0 ? EMPTY_ROW : String.join("", rows));
+    }
+
+    private void tableBody(int page, int lastLink, String body) {
         site.html(listUrl(page), """
                 <table><caption>일반채용 모집공고
                     검색</caption><tr><th>기관명</th><td><input/></td></tr></table>
@@ -220,11 +224,19 @@ class GojobsCollectorTest {
                 "부산광역시 해운대구|부산",
                 "경기도 광주시|경기",
                 "전라남도 여수시|전남광주",
-                "서울특별시 중구, 서울특별시 종로구|서울",
+                "서울특별시 종로구 세종대로 209|서울",
+                "제주특별자치도 제주시|제주",
+                // 주소 하나로 분명하지 않으면 비운다
+                "서울특별시 중구, 서울특별시 종로구|",
+                "서울특별시 중구 / 경기도 수원시|",
+                "서울특별시 중구<br>경기도 수원시|",
+                "서울특별시 중구<br/>수원시|",
+                "서울특별시 중구 경기도 수원시|",
+                "서울특별시 중구 외|",
                 "서울특별시 중구, 경기도 수원시|",
                 "전국|"
             })
-    @DisplayName("지역은 근무지의 시·도가 한 곳일 때만 채운다")
+    @DisplayName("지역은 근무지가 주소 하나로 분명할 때만 채운다")
     void region(String workArea, String expected) {
         list(row(1));
         detail(1, workArea);
@@ -525,6 +537,49 @@ class GojobsCollectorTest {
         collectTwo();
         page(1, 3, row(1));
         page(2, 3);
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
+
+    @Test
+    @DisplayName("근무지 두 곳이 줄로 나뉘어 있으면 지역을 비운다")
+    void leavesRegionEmptyForTwoLines() {
+        list(row(1));
+        detail(1, "서울특별시 중구\n수원시");
+
+        crawl();
+
+        assertThat(regionOf(1)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "<tr><td colspan=\"6\">일시 오류</td></tr>",
+                "<tr><td class=\"emptyRow\" colspan=\"6\">일시 오류가 났습니다.</td></tr>",
+                "<tr><td colspan=\"6\">자료가 없습니다.</td></tr>",
+                "<tr><td class=\"emptyRow\">자료가 없습니다.</td></tr>",
+                EMPTY_ROW + EMPTY_ROW
+            })
+    @DisplayName("실제 빈 쪽 안내가 아닌 쪽은 끝으로 보지 않는다")
+    void brokenLastPageClosesNothing(String body) {
+        collectTwo();
+        page(1, 2, row(1));
+        tableBody(2, 2, body);
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
+
+    @Test
+    @DisplayName("공고 행 사이에 깨진 행이 섞이면 마감하지 않는다")
+    void brokenRowAmongPostingsClosesNothing() {
+        collectTwo();
+        list(row(1), "<tr><td colspan=\"6\">일시 오류</td></tr>");
 
         crawl();
 

@@ -9,7 +9,6 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,6 +46,16 @@ class GojobsCollector implements PostingCollector {
 
     private static final Pattern PAGE_LINK = Pattern.compile("fn_egov_link_page\\((\\d+)\\)");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
+    private static final Pattern ADDRESS = Pattern.compile("[가-힣0-9]+( +[가-힣0-9]+)*");
+    private static final Set<String> MORE = Set.of("및", "또는", "외");
+    // 시·도를 적는 낱말. "광주시"(경기)와 "제주시"(제주)는 시·군 이름이라 넣지 않는다.
+    private static final Set<String> PROVINCES = Set.of(("서울 서울시 서울특별시 부산 부산시 부산광역시 대구 대구시 대구광역시 인천 인천시 인천광역시 광주 광주광역시 "
+                    + "전남광주통합특별시 대전 대전시 대전광역시 울산 울산시 울산광역시 세종 세종시 세종특별자치시 "
+                    + "경기 경기도 강원 강원도 강원특별자치도 충북 충청북도 충남 충청남도 "
+                    + "전북 전라북도 전북특별자치도 전남 전라남도 경북 경상북도 경남 경상남도 "
+                    + "제주 제주도 제주특별자치도")
+            .split(" "));
 
     private final JobPostingRepository jobPostingRepository;
     private final RegionRepository regionRepository;
@@ -102,16 +111,17 @@ class GojobsCollector implements PostingCollector {
                     throw unreadable(uri);
                 }
             }
-            // 칸이 하나뿐인 행은 공고가 없다는 안내다.
-            List<Element> found = table.select("tr:has(td)").stream()
-                    .filter(row -> row.select("> td").size() > 1)
-                    .toList();
-            if (found.isEmpty()) {
+            List<Element> found = table.select("tr:has(td)");
+            if (found.size() == 1 && isEmptyNotice(found.getFirst())) {
                 // 마지막 쪽 링크는 실제 끝보다 한 쪽 클 때가 있다.
                 if (page < lastLink) {
                     throw unreadable(uri);
                 }
                 return tasks(session, rows.values(), repeated);
+            }
+            // 행이 없거나 다른 안내, 깨진 행이 섞인 쪽은 끝으로 보지 않는다.
+            if (found.isEmpty()) {
+                throw unreadable(uri);
             }
             for (Element element : found) {
                 Row row = Row.of(element);
@@ -137,6 +147,18 @@ class GojobsCollector implements PostingCollector {
             });
         }
         return tasks;
+    }
+
+    /** 실제 화면에서 확인한 빈 쪽 안내 행. 구조와 문구가 모두 같아야 한다. */
+    private static boolean isEmptyNotice(Element row) {
+        List<Element> cells = row.select("> td");
+        if (cells.size() != 1) {
+            return false;
+        }
+        Element cell = cells.getFirst();
+        return cell.hasClass("emptyRow")
+                && cell.attr("colspan").equals("6")
+                && cell.text().equals("자료가 없습니다.");
     }
 
     private static int lastLink(Document document) {
@@ -179,16 +201,27 @@ class GojobsCollector implements PostingCollector {
                 .map(Region::getName);
     }
 
-    /** 근무지마다 첫 낱말(시·도)만 본다. 통째로 보면 "해운대구"가 대구에, "경기도 광주시"가 광주에 걸린다. */
+    /** 새 공고의 지역. 근무지 칸이 주소 하나로 분명하지 않으면 null. */
     private String region(CrawlSession session, URI uri) {
         Element label = session.get(uri).html().selectFirst("th:contains(근무지역)");
         if (label == null || label.nextElementSibling() == null) {
             throw new IllegalStateException("근무지역 칸 없음");
         }
-        return KoreanLocations.region(
-                Arrays.stream(label.nextElementSibling().text().split(","))
-                        .map(place -> place.strip().split("\\s+", 2)[0])
-                        .toList());
+        Element cell = label.nextElementSibling();
+        String address = cell.wholeText().replace('\u00a0', ' ').strip();
+        // 여러 곳을 나누는 방식은 확인하지 못해서, 줄이 나뉘거나 모르는 기호가 있으면 비운다.
+        if (!cell.select("br").isEmpty()
+                || cell.select("p, div, li").size() > 1
+                || !ADDRESS.matcher(address).matches()) {
+            return null;
+        }
+        // 시·도는 첫 낱말로만 본다. 통째로 보면 "해운대구"가 대구에, "경기도 광주시"가 광주에 걸린다.
+        List<String> words = List.of(address.split(" +"));
+        boolean another = words.stream().skip(1).anyMatch(word -> PROVINCES.contains(word) || MORE.contains(word));
+        if (!PROVINCES.contains(words.getFirst()) || another) {
+            return null;
+        }
+        return KoreanLocations.region(List.of(words.getFirst()));
     }
 
     /** 목록 한 행에서 쓰는 값만. 문서를 붙잡지 않게 글로 옮겨 담는다. */
