@@ -1,10 +1,12 @@
 package com.back.domain.recommendation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
@@ -13,6 +15,7 @@ import com.back.domain.posting.crawl.PostingBodyReader;
 import com.back.domain.posting.crawl.PostingSaver;
 import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.recommendation.repository.RecommendationWriter;
+import com.back.domain.recommendation.repository.RecommendationWriter.ScoreRow;
 import com.back.support.IntegrationTest;
 import com.back.support.RecommendationFixture;
 import com.back.support.RequirementOrganizers;
@@ -20,8 +23,13 @@ import com.back.support.ScriptedAiClient;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -269,5 +277,119 @@ class RecommendationTriggerTest {
         jdbc.update("delete from recommendation_scores where user_id = ?", userId);
         nightlyJob.run();
         assertThat(fixture.scores(userId, postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("가운데 묶음이 실패해도 다음 묶음은 계산하고, 전체는 실패로 남긴다")
+    void middleChunkFailureDoesNotStopLaterChunks() {
+        List<Long> ids = new ArrayList<>(List.of(postingId));
+        for (int i = 0; i < 400; i++) {
+            ids.add(fixture.posting());
+        }
+        long middle = ids.get(250);
+        long last = ids.get(400);
+        for (long id : List.of(middle, last)) {
+            fixture.requirement(id, "REQUIRED", "Java");
+            fixture.requirement(id, "REQUIRED", "Java");
+        }
+        doAnswer(invocation -> {
+                    List<ScoreRow> rows = invocation.getArgument(1);
+                    if (rows.stream().anyMatch(row -> row.postingId() == middle)) {
+                        throw new IllegalStateException("boom");
+                    }
+                    return invocation.callRealMethod();
+                })
+                .when(writer)
+                .upsertScores(eq(userId), any(), any());
+        double failedRuns = runs("failed");
+
+        assertThatThrownBy(() -> service.calculateForUser(userId)).hasMessageContaining("boom");
+
+        assertThat(fixture.scores(userId, postingId)).containsExactly("100.00|1|-");
+        assertThat(fixture.scores(userId, middle)).isEmpty();
+        assertThat(fixture.scores(userId, last)).containsExactly("100.00|1|-");
+        assertThat(runs("failed") - failedRuns).isEqualTo(1);
+    }
+
+    private double runs(String result) {
+        return meters.counter("recommendation.users", "result", result).count();
+    }
+
+    @Test
+    @DisplayName("공고 계산이 밀려 있어도 회원 변경은 기다리지 않는다")
+    void userChangeDoesNotWaitForPostings() {
+        long other = fixture.user();
+        fixture.profile(other, 3, "Java");
+        fixture.base(other, "RESUME");
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch blocked = block(other, release);
+        try {
+            publish(new RecommendationStale.Posting(postingId));
+            awaitLatch(blocked);
+
+            // 공고 계산이 이미 지나간 회원이 바꾼다
+            jdbc.update("delete from career_profile_skills where user_id = ?", userId);
+            publish(new RecommendationStale.User(userId));
+
+            awaitScore(userId, postingId, "0.00|0|-");
+            assertThat(fixture.scores(other, postingId)).isEmpty();
+        } finally {
+            release.countDown();
+        }
+        awaitScore(other, postingId, "100.00|1|-");
+    }
+
+    @Test
+    @DisplayName("같은 회원을 두 쪽에서 계산해도 옛 값이 남지 않는다")
+    void sameUserFromBothSidesKeepsNewestValue() {
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch blocked = block(userId, release);
+        jdbc.update(
+                "update posting_requirement_skills set skill_id = (select id from skills where name = 'AWS')"
+                        + " where requirement_id = (select max(id) from posting_requirements where posting_id = ?)",
+                postingId);
+        try {
+            // 공고 쪽이 AWS 가 없는 옛 값을 읽고 쓰기 직전에 멈춘다
+            publish(new RecommendationStale.Posting(postingId));
+            awaitLatch(blocked);
+
+            jdbc.update(
+                    "insert into career_profile_skills (user_id, skill_id) select ?, id from skills where name = 'AWS'",
+                    userId);
+            publish(new RecommendationStale.User(userId));
+            // 잠금이 없다면 회원 쪽이 이 사이에 새 값을 쓰고, 풀려난 공고 쪽이 옛 값으로 덮는다
+            await().pollDelay(Duration.ofSeconds(1)).until(() -> true);
+        } finally {
+            release.countDown();
+        }
+
+        awaitScore(userId, postingId, "100.00|1|-");
+        await().during(Duration.ofSeconds(1))
+                .untilAsserted(
+                        () -> assertThat(fixture.scores(userId, postingId)).containsExactly("100.00|1|-"));
+    }
+
+    /** 이 회원의 첫 쓰기를 release 까지 붙잡는다. 돌려주는 래치는 붙잡혔을 때 열린다. */
+    private CountDownLatch block(long user, CountDownLatch release) {
+        CountDownLatch blocked = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+                    if (first.getAndSet(false)) {
+                        blocked.countDown();
+                        awaitLatch(release);
+                    }
+                    return invocation.callRealMethod();
+                })
+                .when(writer)
+                .upsertScores(eq(user), any(), any());
+        return blocked;
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(20, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

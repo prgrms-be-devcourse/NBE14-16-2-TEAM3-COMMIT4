@@ -28,6 +28,12 @@ public class RecommendationMetrics {
                 registry.counter("recommendation.scores", "result", "failed").increment(postings));
     }
 
+    /** 회원 한 명의 전체 계산. 묶음이 하나라도 실패하면 failed 다. */
+    void user(boolean success) {
+        record(() -> registry.counter("recommendation.users", "result", success ? "success" : "failed")
+                .increment());
+    }
+
     /** scope 는 user(회원 한 명의 전체 공고) 또는 posting(공고 하나의 전체 회원). */
     void duration(String scope, long startedNanos) {
         record(() -> registry.timer("recommendation.duration", "scope", scope)

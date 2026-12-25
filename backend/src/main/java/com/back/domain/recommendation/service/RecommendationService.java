@@ -101,16 +101,28 @@ public class RecommendationService {
         return status;
     }
 
-    /** 회원 한 명의 전체 공고. 새로 낼 수 있는 공고와, 마감 공고처럼 이미 줄이 있는 공고를 함께 고친다. */
+    /**
+     * 회원 한 명의 전체 공고. 새로 낼 수 있는 공고와, 마감 공고처럼 이미 줄이 있는 공고를 함께 고친다. 실패한 묶음이 있어도 남은 묶음을 계산한 뒤 첫 실패를
+     * 던진다.
+     */
     public void calculateForUser(long userId) {
         long started = System.nanoTime();
         Set<Long> ids = new LinkedHashSet<>(jobPostingRepository.findRecommendableIds(userId));
         ids.addAll(scoreRepository.findPostingIds(userId));
         List<Long> all = ids.stream().sorted().toList();
+        RuntimeException failure = null;
         for (int from = 0; from < all.size(); from += CHUNK) {
-            run(userId, all.subList(from, Math.min(from + CHUNK, all.size())));
+            try {
+                run(userId, all.subList(from, Math.min(from + CHUNK, all.size())));
+            } catch (RuntimeException e) {
+                failure = failure == null ? e : failure;
+            }
         }
         metrics.duration("user", started);
+        metrics.user(failure == null);
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     /** 공고 하나의 대상 회원 전체. 여러 회원을 함께 잠그지 않게 회원마다 따로 쓴다. */
