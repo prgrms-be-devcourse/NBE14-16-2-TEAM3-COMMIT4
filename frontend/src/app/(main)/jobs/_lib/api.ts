@@ -1,6 +1,14 @@
 import { ApiError, apiFetch } from "@/lib/api/client";
+import { SLOW_TIMEOUT_MS } from "@/lib/api/request";
 
-import type { PostingDetail, PostingList, Reference } from "./types";
+import type {
+  PostingDetail,
+  PostingImport,
+  PostingImportPreview,
+  PostingImportRequest,
+  PostingList,
+  Reference,
+} from "./types";
 
 export function fetchPostings(query: URLSearchParams, cursor: string, signal: AbortSignal) {
   const params = new URLSearchParams(query);
@@ -29,4 +37,22 @@ export function fetchRegions(signal: AbortSignal) {
 export function fetchSkills(keyword: string, signal: AbortSignal) {
   const search = keyword ? `?${new URLSearchParams({ query: keyword })}` : "";
   return apiFetch<Reference[]>(`/skills${search}`, { signal });
+}
+
+// 서버는 다른 사이트를 20초까지 읽는다.
+export function previewPosting(url: string, signal: AbortSignal) {
+  return apiFetch<PostingImportPreview>("/postings/import/preview", {
+    method: "POST",
+    body: JSON.stringify({ url }),
+    signal,
+    timeoutMs: SLOW_TIMEOUT_MS,
+  });
+}
+
+export function addPosting(request: PostingImportRequest) {
+  return apiFetch<PostingImport>("/postings/import", {
+    method: "POST",
+    body: JSON.stringify(request),
+    timeoutMs: SLOW_TIMEOUT_MS,
+  });
 }

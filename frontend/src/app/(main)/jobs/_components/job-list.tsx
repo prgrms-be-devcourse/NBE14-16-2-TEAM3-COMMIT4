@@ -12,6 +12,7 @@ import { toListQuery } from "../_lib/search-params";
 import type { PostingList } from "../_lib/types";
 import { useAddress } from "../_lib/use-address";
 import { Lock } from "./icons";
+import { ImportPosting } from "./import-posting";
 import { JobFilters } from "./job-filters";
 import { JobRow } from "./job-row";
 import { LoadFailed, Loading } from "./load-state";
@@ -45,6 +46,7 @@ export function JobList() {
             로그인하지 않아도 공고를 찾아볼 수 있어요. 담기와 분석은 로그인한 뒤에 할 수 있어요.
           </p>
         </div>
+        <ImportPosting />
       </div>
 
       <SearchBox value={new URLSearchParams(address).get("q") ?? ""} onSearch={search} />
