@@ -3,6 +3,7 @@ package com.back.domain.posting.crawl;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -13,6 +14,10 @@ class ContactRemoverTest {
     @ValueSource(
             strings = {
                 "Recruiter:\nJane Doe\nExcel required",
+                "Recruiter:\nDoe, Jane\nExcel required",
+                "Recruiter:\nJane Doe <jane@sample.example>\nExcel required",
+                "Your Recruiter:\n\n-\nJane Doe\nExcel required",
+                "Hiring Manager:\nContact:\nJane Doe\nExcel required",
                 "Hiring Manager:\n- Jane Doe\n- Excel required",
                 "Hiring Manager\nJane Doe (jane@sample.example)\nExcel required",
                 "Contact：\n\nJane A. Doe, Talent Team\nExcel required",
@@ -25,10 +30,17 @@ class ContactRemoverTest {
         assertThat(ContactRemover.remove(text)).contains("Excel required").doesNotContain("Jane", "Doe", "홍길동");
     }
 
+    @Test
+    @DisplayName("영어 표지만 있는 줄 다음의 한 줄은 요건이어도 지우고, 그 다음 줄부터는 남긴다")
+    void onlyOneLineAfterAnEnglishLabelIsRemoved() {
+        assertThat(ContactRemover.remove("Contact:\n- SQL / Python\n- Excel required"))
+                .doesNotContain("SQL", "Python")
+                .contains("- Excel required");
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "Contact:\nExcel required",
                 "회계 담당자\n전산회계",
                 "○ 시설 담당자\n- 전기기사",
                 "총무 담당자\n정규직",
@@ -36,8 +48,7 @@ class ContactRemoverTest {
                 "문의:\n지원 자격: 엑셀 사용",
                 "문의:\n신입 가능",
                 "담당자:\n신입",
-                "담당자\n전공 무관",
-                "Recruiter:\nRequirements\nExcel required"
+                "담당자\n전공 무관"
             })
     @DisplayName("표지 다음 줄이 이름이 아니면 남긴다")
     void requirementAfterALabelStays(String text) {
