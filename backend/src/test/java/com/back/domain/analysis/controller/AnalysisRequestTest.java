@@ -651,6 +651,34 @@ class AnalysisRequestTest {
                 .isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("기다리는 사이에 잠금이 만료되고 다른 분석이 잡았으면 저장하지 않고 횟수에 넣지 않는다")
+    void doesNotSaveAfterLockIsLost() throws Exception {
+        String key = "lock:analysis:" + userId;
+        aiAnswers(prompt -> {
+            redis.opsForValue().set(key, "other|" + postingId + "|" + LocalDateTime.now(ZoneId.of("Asia/Seoul")));
+            return answer(
+                    item(0, "NOT_FOUND", null, null, null),
+                    item(1, "NOT_FOUND", null, null, null),
+                    item(2, "NOT_FOUND", null, null, null));
+        });
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        awaitLogs("FAILED:0");
+        assertThat(analysisCount()).isZero();
+        assertThat(redis.opsForValue().get(key)).startsWith("other|");
+        redis.delete(key);
+    }
+
+    private void awaitLogs(String expected) throws InterruptedException {
+        for (int tries = 0;
+                tries < 200 && !logs().equals(List.of(expected)) && !logs().contains("SUCCESS:1");
+                tries++) {
+            Thread.sleep(50);
+        }
+        assertThat(logs()).containsExactly(expected);
+    }
+
     private int analysisCount() {
         return jdbc.queryForObject("select count(*) from tailored_analyses where user_id = ?", Integer.class, userId);
     }

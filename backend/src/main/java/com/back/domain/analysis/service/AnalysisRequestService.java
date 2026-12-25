@@ -134,7 +134,7 @@ public class AnalysisRequestService {
             Optional<UnavailableReason> unavailable = input.unavailableReason();
             if (unavailable.isPresent()) {
                 // AI 를 부르지 않으므로 횟수와 상한을 보지 않고 바로 저장한다
-                transaction.executeWithoutResult(status -> saveUnavailable(userId, input, unavailable.get()));
+                transaction.executeWithoutResult(status -> saveUnavailable(userId, input, lock, unavailable.get()));
                 metrics.unavailable(unavailable.get());
                 return new Started(accepted(input, lock), null);
             }
@@ -277,7 +277,7 @@ public class AnalysisRequestService {
                             input.content(),
                             AnalysisAnswer.class,
                             input::isAnsweredBy),
-                    answer -> AiSaved.counted(save(userId, input, answer)));
+                    answer -> AiSaved.counted(save(userId, input, lock, answer)));
         } catch (BusinessException e) {
             // 접수한 뒤에 검토가 남은 상한을 먼저 썼다. AI 를 부르지 않았고 기록도 없다
             metrics.blocked(e.getErrorCode());
@@ -300,8 +300,8 @@ public class AnalysisRequestService {
         }
     }
 
-    private void saveUnavailable(Long userId, Input input, UnavailableReason reason) {
-        lockUser(userId);
+    private void saveUnavailable(Long userId, Input input, AnalysisLock lock, UnavailableReason reason) {
+        lockUser(userId, lock);
         JobPosting posting = jobPostingRepository.findById(input.postingId()).orElseThrow();
         saveDocuments(
                 analysisRepository.save(TailoredAnalysis.unavailable(
@@ -314,9 +314,16 @@ public class AnalysisRequestService {
     }
 
     /** 잠금이 트랜잭션의 첫 조회여야 한다. 공고 담기와 한 줄로 서야 application_id 가 빠지지 않는다. */
-    private void lockUser(Long userId) {
+    private void lockUser(Long userId, AnalysisLock lock) {
         if (storedFileRepository.lockUser(userId).isEmpty()) {
             throw new IllegalStateException("탈퇴한 사용자");
+        }
+        // 유효 시간이 지나 잠금이 사라졌거나 다른 분석이 잡았으면, 늦은 결과가 새 결과를 덮지 않게 버린다
+        if (!lockRepository
+                .find(userId)
+                .map(current -> current.token().equals(lock.token()))
+                .orElse(false)) {
+            throw new IllegalStateException("분석 잠금을 잃음");
         }
     }
 
@@ -328,8 +335,8 @@ public class AnalysisRequestService {
     }
 
     /** 결과를 저장한다. 호출 기록과 한 트랜잭션에서 실행된다. */
-    private Long save(Long userId, Input input, AnalysisAnswer answer) {
-        lockUser(userId);
+    private Long save(Long userId, Input input, AnalysisLock lock, AnalysisAnswer answer) {
+        lockUser(userId, lock);
         JobPosting posting = jobPostingRepository.findById(input.postingId()).orElseThrow();
         // 기다리는 사이에 내용이 바뀌면 요건도 바뀌어 항목을 이을 수 없다. 저장 실패로 끝나 횟수를 쓰지 않는다
         if (!Objects.equals(posting.getContentHash(), input.contentHash())) {
