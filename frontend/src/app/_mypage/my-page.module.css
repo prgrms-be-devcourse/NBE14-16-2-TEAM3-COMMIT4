@@ -20,6 +20,11 @@
   align-self: flex-start;
 }
 
+/* 버튼과 한 줄에 들어가지 않으면 글이 눌리지 않고 버튼이 다음 줄로 간다. */
+.daysLabel {
+  flex: 1 0 150px;
+}
+
 /* 좁은 화면에서는 공용 창의 높이 제한에 내용이 잘리므로 아래 칸만 스크롤한다. */
 @media (max-width: 860px) {
   .layout {

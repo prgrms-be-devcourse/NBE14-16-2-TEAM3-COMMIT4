@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Activity, type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,13 +28,19 @@ const USER: SessionUser = {
   careerProfileFilled: true,
 };
 
-function renderShell(children: ReactNode, user: SessionUser | null = null) {
+function renderShell(
+  children: ReactNode,
+  user: SessionUser | null = null,
+  { restoring = false } = {},
+) {
   return render(
-    <SessionProvider initialUser={user}>
-      <ToastProvider>
-        <LoginPromptProvider>{children}</LoginPromptProvider>
-      </ToastProvider>
-    </SessionProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider initialUser={user} restoring={restoring}>
+        <ToastProvider>
+          <LoginPromptProvider>{children}</LoginPromptProvider>
+        </ToastProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -318,16 +325,16 @@ describe("로그인했는지 아직 모를 때", () => {
         </>
       );
     }
-    render(
-      <SessionProvider restoring>
-        <LoginPromptProvider>
-          <SiteHeader />
-          <LoginGate title="내 문서" description="설명" ability="할 수 있는 일" sections={[]}>
-            내 이력서
-          </LoginGate>
-          <Page />
-        </LoginPromptProvider>
-      </SessionProvider>,
+    renderShell(
+      <>
+        <SiteHeader />
+        <LoginGate title="내 문서" description="설명" ability="할 수 있는 일" sections={[]}>
+          내 이력서
+        </LoginGate>
+        <Page />
+      </>,
+      null,
+      { restoring: true },
     );
 
     fireEvent.click(screen.getByText("담기"));

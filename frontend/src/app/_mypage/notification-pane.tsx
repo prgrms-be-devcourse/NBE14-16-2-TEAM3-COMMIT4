@@ -4,6 +4,7 @@ import { useId, useRef } from "react";
 import { useToast } from "@/components/toast";
 import { apiFetch } from "@/lib/api/client";
 
+import styles from "./my-page.module.css";
 import { PaneState } from "./pane-state";
 import { SwitchRow } from "./switch-row";
 
@@ -126,7 +127,7 @@ function DaysRow({
     );
   return (
     <div className="list-row wrap">
-      <div className="grow">
+      <div className={styles.daysLabel}>
         <b id={id}>{label}</b>
         <div className="text-sub">여러 개 고를 수 있어요</div>
       </div>

@@ -1,0 +1,302 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LoginPromptProvider } from "@/components/login-prompt";
+import { SiteHeader } from "@/components/site-header";
+import { ThemeKeeper } from "@/components/theme-keeper";
+import { ToastProvider } from "@/components/toast";
+import { SessionProvider } from "@/lib/auth/session";
+import { SessionKeeper } from "@/lib/auth/session-keeper";
+import { endSession, startSession } from "@/lib/auth/token";
+import { applyTheme, toggleTheme } from "@/lib/theme";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/" }));
+
+const USER = { id: 1, email: "a@b.c", nickname: "지원", careerProfileFilled: false };
+const SETTINGS = "/users/me/notification-settings";
+
+type Reply = { status: number; code?: string };
+let account: Record<string, unknown>;
+let settings: Record<string, unknown>;
+let calls: { method: string; path: string; body: Record<string, unknown> }[];
+/** 이 요청은 실패시킨다. */
+let failures: Record<string, Reply>;
+/** 이 요청은 부를 때까지 응답을 미룬다. */
+let holds: Record<string, Promise<void>>;
+const sent = (method: string, path: string) =>
+  calls.filter((call) => call.method === method && call.path === path);
+
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  calls = [];
+  failures = {};
+  holds = {};
+  account = {
+    ...USER,
+    emailVerified: true,
+    phoneNumber: null,
+    phoneVerified: false,
+    socialProvider: null,
+    hasPassword: true,
+    theme: "LIGHT",
+    aiConsented: false,
+  };
+  settings = {
+    webEnabled: true,
+    recommendEnabled: false,
+    scheduleAlertDays: [1, 7],
+    deadlineAlertDays: [3],
+  };
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname.replace("/api/v1", "");
+    const method = init.method ?? "GET";
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    calls.push({ method, path, body });
+    const key = `${method} ${path}`;
+    await holds[key];
+    const failure = failures[key];
+    if (failure) {
+      const { status, code } = failure;
+      return new Response(JSON.stringify({ error: { code, message: code } }), { status });
+    }
+    const json = (data: unknown) => new Response(JSON.stringify({ success: true, data }));
+    if (key === "PATCH /users/me") return json((account = { ...account, ...body }));
+    if (key === "GET /users/me") return json(account);
+    if (key === `PUT ${SETTINGS}`) return json((settings = body));
+    if (key === `GET ${SETTINGS}`) return json(settings);
+    if (path === "/auth/token/refresh") {
+      return new Response(JSON.stringify({ error: { code: "INVALID_REFRESH_TOKEN" } }), {
+        status: 401,
+      });
+    }
+    return new Response(null, { status: 204 });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  act(() => endSession());
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
+});
+
+function renderApp() {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <SessionProvider restoring>
+        <SessionKeeper />
+        <ToastProvider>
+          <ThemeKeeper />
+          <LoginPromptProvider>
+            <SiteHeader />
+          </LoginPromptProvider>
+        </ToastProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+}
+async function signIn(user = USER) {
+  await screen.findByRole("link", { name: "로그인" });
+  act(() => startSession({ accessToken: "token", user }));
+}
+async function openMyPage(tab?: string) {
+  renderApp();
+  await signIn();
+  press("마이페이지 열기");
+  if (tab) press(tab);
+}
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const type = (label: RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** 짧은 알림 글이 뜰 때까지 기다린다. 창이 열려 있으면 읽어 주는 자리가 창 안에도 있다. */
+const notified = (message: RegExp) =>
+  waitFor(() =>
+    expect(screen.getAllByRole("status").map((status) => status.textContent)).toContainEqual(
+      expect.stringMatching(message),
+    ),
+  );
+const isOn = (name: string) =>
+  screen.getByRole("switch", { name }).getAttribute("aria-checked") === "true";
+const flip = (name: string) => fireEvent.click(screen.getByRole("switch", { name }));
+
+describe("내 계정", () => {
+  it("닉네임을 저장하면 위쪽 메뉴와 창에 함께 보인다", async () => {
+    await openMyPage();
+    await screen.findByText("이메일 인증됨");
+    type(/닉네임/, "새이름");
+    press("저장");
+    await notified(/저장했어요/);
+    expect(sent("PATCH", "/users/me").map(({ body }) => body)).toEqual([{ nickname: "새이름" }]);
+    expect(screen.getByRole("button", { name: "마이페이지 열기" }).textContent).toBe("새새이름");
+    expect(screen.getByRole("heading", { name: "새이름" })).toBeTruthy();
+  });
+
+  it("비밀번호를 바꾸면 칸을 비우고, 틀리면 그대로 둔다", async () => {
+    await openMyPage();
+    await screen.findByLabelText("현재 비밀번호");
+    const fill = () => {
+      type(/현재 비밀번호/, "Old1234!");
+      type(/^새 비밀번호(?! 확인)/, "New1234!");
+      type(/새 비밀번호 확인/, "New1234!");
+      press("변경");
+    };
+    failures["PATCH /users/me/password"] = { status: 400, code: "WRONG_CURRENT_PASSWORD" };
+    fill();
+    await notified(/WRONG_CURRENT_PASSWORD/);
+    const current = () => screen.getByLabelText<HTMLInputElement>("현재 비밀번호");
+    expect(current().value).toBe("Old1234!");
+
+    failures = {};
+    fill();
+    await notified(/비밀번호를 바꿨어요/);
+    expect(current().value).toBe("");
+    expect(sent("PATCH", "/users/me/password").at(-1)?.body).toEqual({
+      currentPassword: "Old1234!",
+      newPassword: "New1234!",
+      newPasswordConfirm: "New1234!",
+    });
+  });
+
+  it("소셜로 가입했으면 비밀번호 변경을 숨긴다", async () => {
+    Object.assign(account, { socialProvider: "KAKAO", hasPassword: false });
+    await openMyPage();
+    expect(await screen.findByText("카카오 계정으로 로그인")).toBeTruthy();
+    expect(screen.queryByLabelText("현재 비밀번호")).toBeNull();
+  });
+
+  it("한 번 더 확인한 뒤에만 탈퇴하고 공고로 간다", async () => {
+    await openMyPage();
+    fireEvent.click(await screen.findByRole("button", { name: "탈퇴" }));
+    const confirm = screen.getByRole("dialog", { name: "정말 탈퇴할까요?" });
+    expect(sent("DELETE", "/users/me")).toHaveLength(0);
+    fireEvent.click(within(confirm).getByRole("button", { name: "탈퇴" }));
+    await notified(/탈퇴했어요/);
+    expect(sent("DELETE", "/users/me")).toHaveLength(1);
+    expect(router.push).toHaveBeenCalledWith("/jobs");
+    expect(screen.getByRole("link", { name: "로그인" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("알림 설정", () => {
+  it("누른 순서대로 전체를 저장하고 다시 열어도 그대로다", async () => {
+    await openMyPage("알림 설정");
+    await screen.findByRole("switch", { name: "웹 알림" });
+    flip("웹 알림");
+    const schedule = screen.getByRole("group", { name: "일정 알림 시점" });
+    fireEvent.click(within(schedule).getByRole("button", { name: "3일 전" }));
+    await waitFor(() => expect(sent("PUT", SETTINGS)).toHaveLength(2));
+    expect(settings).toEqual({
+      webEnabled: false,
+      recommendEnabled: false,
+      scheduleAlertDays: [1, 3, 7],
+      deadlineAlertDays: [3],
+    });
+
+    press("닫기");
+    press("마이페이지 열기");
+    await waitFor(() => expect(isOn("웹 알림")).toBe(false));
+  });
+
+  it("일정·마감 알림을 껐다 켜면 고른 시점이 돌아온다", async () => {
+    await openMyPage("알림 설정");
+    await screen.findByRole("switch", { name: "일정·마감 알림" });
+    flip("일정·마감 알림");
+    await waitFor(() => expect(settings.scheduleAlertDays).toEqual([]));
+    expect(isOn("일정·마감 알림")).toBe(false);
+    flip("일정·마감 알림");
+    await waitFor(() => expect(settings.scheduleAlertDays).toEqual([1, 7]));
+    expect(settings.deadlineAlertDays).toEqual([3]);
+  });
+
+  it("저장하지 못하면 알리고 서버의 값으로 되돌린다", async () => {
+    failures[`PUT ${SETTINGS}`] = { status: 500, code: "INTERNAL_ERROR" };
+    await openMyPage("알림 설정");
+    await screen.findByRole("switch", { name: "웹 알림" });
+    let respond = () => {};
+    holds[`PUT ${SETTINGS}`] = new Promise((resolve) => (respond = resolve));
+    flip("웹 알림");
+    await waitFor(() => expect(isOn("웹 알림")).toBe(false));
+    respond();
+    await notified(/저장하지 못했어요/);
+    await waitFor(() => expect(isOn("웹 알림")).toBe(true));
+  });
+});
+
+describe("화면 설정", () => {
+  const theme = () => document.documentElement.dataset.theme;
+
+  it("위쪽 메뉴의 버튼과 같은 값을 바꾸고 계정에 저장한다", async () => {
+    await openMyPage("화면 설정");
+    expect(isOn("밝은 화면")).toBe(true);
+    flip("밝은 화면");
+    expect(theme()).toBe("dark");
+    act(() => toggleTheme());
+    expect(isOn("밝은 화면")).toBe(true);
+    await waitFor(() =>
+      expect(sent("PATCH", "/users/me").map(({ body }) => body)).toEqual([
+        { theme: "DARK" },
+        { theme: "LIGHT" },
+      ]),
+    );
+  });
+
+  it("로그인하면 계정에 저장된 화면을 보여 준다", async () => {
+    account.theme = "DARK";
+    renderApp();
+    await signIn();
+    await waitFor(() => expect(theme()).toBe("dark"));
+    expect(sent("PATCH", "/users/me")).toHaveLength(0);
+  });
+
+  it("로그인하기 전에 직접 골랐으면 그것을 계정에 저장한다", async () => {
+    account.theme = "LIGHT";
+    renderApp();
+    await screen.findByRole("link", { name: "로그인" });
+    act(() => toggleTheme());
+    await signIn();
+    await waitFor(() => expect(account.theme).toBe("DARK"));
+    expect(theme()).toBe("dark");
+  });
+
+  it("예전에 이 브라우저에서 고른 화면은 계정의 값을 바꾸지 않는다", async () => {
+    applyTheme("DARK");
+    renderApp();
+    await signIn();
+    await waitFor(() => expect(theme()).toBe("light"));
+    expect(sent("PATCH", "/users/me")).toHaveLength(0);
+  });
+});
+
+describe("로그아웃", () => {
+  it("서버에서도 끝내고 공고로 가며, 다시 로그인해도 창이 저절로 열리지 않는다", async () => {
+    await openMyPage();
+    press("로그아웃");
+    press("로그아웃");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/jobs"));
+    expect(sent("POST", "/auth/logout")).toHaveLength(1);
+    await signIn();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("서버에 닿지 못하면 로그인한 채로 두고 알린다", async () => {
+    failures["POST /auth/logout"] = { status: 503, code: "SERVICE_UNAVAILABLE" };
+    await openMyPage();
+    press("로그아웃");
+    await notified(/로그아웃하지 못했어요/);
+    expect(screen.getByRole("dialog", { name: "마이페이지" })).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+});
