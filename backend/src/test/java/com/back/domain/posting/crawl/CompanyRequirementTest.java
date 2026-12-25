@@ -161,8 +161,14 @@ class CompanyRequirementTest {
         assertThat(jdbcTemplate.queryForObject(
                         "select description from job_postings where id = ?", String.class, postingId))
                 .isNull();
+        // 정리기와 읽기가 남기는 키는 모두 글자 값이다. 키 이름과 값을 함께 본다.
         assertThat(redis.keys("requirement:*"))
-                .allSatisfy(key -> assertThat(key).doesNotContain(MARK));
+                .isNotEmpty()
+                .allSatisfy(key ->
+                        assertThat(key + "=" + redis.opsForValue().get(key)).doesNotContain(MARK));
+        assertThat(meters.getMeters())
+                .isNotEmpty()
+                .allSatisfy(meter -> assertThat(meter.getId().toString()).doesNotContain(MARK));
         assertThat(reads("lever-sample", "success")).isEqualTo(1);
     }
 
