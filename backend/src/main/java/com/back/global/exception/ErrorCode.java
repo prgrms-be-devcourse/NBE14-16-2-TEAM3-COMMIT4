@@ -41,6 +41,7 @@ public enum ErrorCode {
     // AI (API 명세 0-4, 4-5)
     AI_CONSENT_REQUIRED(HttpStatus.CONFLICT, "AI_CONSENT_REQUIRED", "외부 AI 처리에 먼저 동의해 주세요."),
     DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요."),
+    REQUIREMENTS_NOT_READY(HttpStatus.CONFLICT, "REQUIREMENTS_NOT_READY", "이 공고는 아직 요건이 정리되지 않아 분석할 수 없어요."),
     DAILY_AI_CALL_LIMIT_EXCEEDED(
             HttpStatus.TOO_MANY_REQUESTS, "DAILY_AI_CALL_LIMIT_EXCEEDED", "오늘 AI를 부를 수 있는 횟수를 다 썼어요."),
 
@@ -69,6 +70,15 @@ public enum ErrorCode {
 
     // 내 계정 (API 명세 1-12)
     WRONG_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "WRONG_CURRENT_PASSWORD", "현재 비밀번호가 맞지 않아요."),
+
+    // 소셜 로그인 (API 명세 1-6, 1-7). SOCIAL_EMAIL_REQUIRED 와 EMAIL_REGISTERED_WITH_SOCIAL 은 명세에 아직 없다 (제안).
+    SOCIAL_AUTH_FAILED(HttpStatus.BAD_REQUEST, "SOCIAL_AUTH_FAILED", "소셜 로그인에 실패했어요. 다시 시도해 주세요."),
+    SOCIAL_EMAIL_REQUIRED(HttpStatus.BAD_REQUEST, "SOCIAL_EMAIL_REQUIRED", "가입하려면 인증된 이메일이 필요해요. 이메일 제공에 동의해 주세요."),
+    EMAIL_REGISTERED_WITH_PASSWORD(
+            HttpStatus.CONFLICT, "EMAIL_REGISTERED_WITH_PASSWORD", "이미 이메일로 가입한 계정이 있어요. 이메일로 로그인해 주세요."),
+    EMAIL_REGISTERED_WITH_SOCIAL(
+            HttpStatus.CONFLICT, "EMAIL_REGISTERED_WITH_SOCIAL", "다른 소셜 계정으로 가입한 이메일이에요. 그 계정으로 로그인해 주세요."),
+    INVALID_SIGNUP_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_SIGNUP_TOKEN", "가입 시간이 지났어요. 소셜 로그인부터 다시 해 주세요."),
 
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(

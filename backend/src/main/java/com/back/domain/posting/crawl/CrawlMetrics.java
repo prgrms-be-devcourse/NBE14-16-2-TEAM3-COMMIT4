@@ -51,6 +51,25 @@ public class CrawlMetrics {
     private final MeterRegistry registry;
     private final Map<String, AtomicLong> lastSuccess = new ConcurrentHashMap<>();
 
+    /**
+     * 켜진 수집기의 숫자를 0 으로 만들어 둔다. 그래야 아직 돌지 않은 수집기가 상황판에 보이고, 첫 회차가 Grafana 의 "늘어난 수"에서 빠지지
+     * 않는다. 마지막 성공 시각은 성공하기 전에는 만들지 않는다.
+     */
+    public void prepare(String collector) {
+        record(() -> {
+            for (PostingResult result : PostingResult.values()) {
+                registry.counter("crawl.postings", "collector", collector, "result", tag(result));
+            }
+            for (RunOutcome outcome : RunOutcome.values()) {
+                registry.counter("crawl.runs", "collector", collector, "outcome", tag(outcome));
+            }
+            for (SkipReason reason : SkipReason.values()) {
+                registry.counter("crawl.removal.skipped", "collector", collector, "reason", tag(reason));
+            }
+            registry.timer("crawl.run.duration", "collector", collector);
+        });
+    }
+
     public void posting(String collector, PostingResult result) {
         record(() -> registry.counter("crawl.postings", "collector", collector, "result", tag(result))
                 .increment());

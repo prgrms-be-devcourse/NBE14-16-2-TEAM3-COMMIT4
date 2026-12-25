@@ -4,6 +4,7 @@ import { DdayBadge } from "../_components/dday-badge";
 import { Lock } from "../_components/icons";
 import { MyStatus } from "../_components/my-status";
 import { deadlineDate, metaLine, SOURCE_NAMES } from "../_lib/format";
+import { useListHref } from "../_lib/last-list";
 import type { PostingDetail } from "../_lib/types";
 import styles from "./job-detail.module.css";
 import { Requirements } from "./requirements";
@@ -13,6 +14,7 @@ import { sourceLink } from "./source-link";
 export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date }) {
   const { company, title, deadline, skills, myApplication, sourceRemoved } = posting;
   const link = sourceLink(posting);
+  const listHref = useListHref();
   // 넣은 사람은 아래 꼬리표로 보여 주므로 설명줄에서 뺀다.
   const meta = metaLine({ ...posting, sourceType: null });
   const source = posting.sourceType && SOURCE_NAMES[posting.sourceType];
@@ -25,7 +27,8 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
           <p className="text-sub">{[title, meta].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="row wrap">
-          <Link href="/jobs" className="btn">
+          {/* 마지막으로 본 목록의 조건으로 간다. */}
+          <Link href={listHref} className="btn">
             목록
           </Link>
           {/* 담기는 로그인 연결(CM4-31) 뒤에 잇는다. */}
