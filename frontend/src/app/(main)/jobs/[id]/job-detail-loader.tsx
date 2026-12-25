@@ -3,7 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
-import { ApiError } from "../../../lib/api/client";
+import { ApiError } from "@/lib/api/client";
+
 import { LoadFailed, Loading } from "../_components/load-state";
 import { fetchPosting, retryServerError } from "../_lib/api";
 import { isId } from "../_lib/ids";

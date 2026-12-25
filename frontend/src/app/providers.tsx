@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { LoginPromptProvider } from "@/components/login-prompt";
 import { ToastProvider } from "@/components/toast";
 import { SessionProvider } from "@/lib/auth/session";
+import { SessionKeeper } from "@/lib/auth/session-keeper";
 
 /** 화면 전체에서 함께 쓰는 설정(TanStack Query, 로그인한 회원, 알림 글, 로그인 안내 창)을 감싼다. */
 export function Providers({ children }: { children: ReactNode }) {
@@ -25,7 +26,8 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SessionProvider>
+      <SessionProvider restoring>
+        <SessionKeeper />
         <ToastProvider>
           <LoginPromptProvider>{children}</LoginPromptProvider>
         </ToastProvider>

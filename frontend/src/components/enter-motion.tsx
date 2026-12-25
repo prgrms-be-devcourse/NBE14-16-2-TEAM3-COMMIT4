@@ -19,7 +19,10 @@ export function EnterMotion() {
   useLayoutEffect(() => {
     if (last.current === pathname) return;
     last.current = pathname;
-    const main = document.querySelector("main");
+    // 떠난 화면은 지워지지 않고 숨겨져 있으므로 보이는 것을 고른다.
+    const main = Array.from(document.querySelectorAll("main")).find(
+      (element) => element.checkVisibility?.() ?? true,
+    );
     if (!main) return;
     main.classList.add("is-entering");
     const timer = setTimeout(() => main.classList.remove("is-entering"), MOTION_MS);
