@@ -30,11 +30,7 @@ export function SearchBox({
     if (text.trim() === applied) {
       return;
     }
-    const timer = setTimeout(() => {
-      // 보낸 값을 기억해 두어, 이 값이 주소에 돌아와도 그 사이에 더 친 글자를 덮지 않는다.
-      setApplied(text.trim());
-      apply(text.trim());
-    }, WAIT_MS);
+    const timer = setTimeout(() => apply(text.trim()), WAIT_MS);
     return () => clearTimeout(timer);
   }, [text, applied]);
 

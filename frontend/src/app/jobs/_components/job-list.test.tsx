@@ -322,38 +322,6 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
     await vi.waitFor(() => expect(lastList(calls).get("query")).toBe("개발자"));
   });
 
-  it("검색어를 보낸 직후, 화면이 다시 그려지기 전에 친 글자를 지우지 않는다", async () => {
-    server();
-    renderPage(<JobList />);
-    await screen.findByText("공고 1");
-    address.delayed = true;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-    type("개발");
-    // act 로 감싸지 않아, 검색어는 보냈지만 화면은 아직 다시 그려지지 않았다.
-    vi.advanceTimersByTime(300);
-    expect(address.waiting).toHaveLength(1);
-    type("개발자");
-
-    expect(box().value).toBe("개발자");
-  });
-
-  it("검색어를 보낸 직후, 다시 그려지기 전에 조건을 골라도 검색어가 남는다", async () => {
-    server();
-    renderPage(<JobList />);
-    await screen.findByText("공고 1");
-    press(/^경력/);
-    address.delayed = true;
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-    type("개발");
-    vi.advanceTimersByTime(300);
-    pick("신입");
-
-    expect(box().value).toBe("개발");
-    expect(new URLSearchParams(address.waiting.at(-1)!.split("?")[1]).get("q")).toBe("개발");
-  });
-
   it("조건을 이어서 바꾸면 앞의 선택이 남는다", async () => {
     address.delayed = true;
     const calls = server();
@@ -413,6 +381,97 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
     });
 
     expect(checked("신입")).toBe(true);
+  });
+});
+
+describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () => {
+  const box = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "공고 검색" });
+  const lastSent = () => new URLSearchParams(address.waiting.at(-1)!.split("?")[1]);
+
+  /** 치기를 멈춘 때를 만든다. act 로 감싸지 않아 다음 동작이 곧바로 이어진다. */
+  function send(value: string) {
+    type(value);
+    vi.advanceTimersByTime(300);
+  }
+
+  /** 경력 메뉴를 열어 둔 채 "개발"을 보낸다. */
+  async function sent() {
+    server();
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+    press(/^경력/);
+    address.delayed = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    send("개발");
+    expect(address.waiting).toHaveLength(1);
+  }
+
+  /** 방문 기록을 옮긴다. 라우터는 보낸 주소를 버리고 옮긴 곳을 보여 준다. */
+  function travel(href: string) {
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      address.waiting = [];
+      address.apply(href);
+    });
+  }
+
+  it("더 친 글자를 지우지 않는다", async () => {
+    await sent();
+
+    type("개발자");
+
+    expect(box().value).toBe("개발자");
+  });
+
+  it("지우면 빈 칸으로 남고 검색어를 뺀 주소를 보낸다", async () => {
+    await sent();
+
+    send("");
+
+    expect(box().value).toBe("");
+    expect(lastSent().get("q")).toBeNull();
+  });
+
+  it("조건을 골라도 검색어가 남는다", async () => {
+    await sent();
+
+    pick("신입");
+
+    expect(box().value).toBe("개발");
+    expect(lastSent().get("q")).toBe("개발");
+  });
+
+  it("검색어를 연달아 바꾸면 마지막 것이 남는다", async () => {
+    await sent();
+
+    send("개발자");
+    pick("신입");
+    act(() => address.arrive());
+
+    expect(box().value).toBe("개발자");
+    expect(lastSent().get("q")).toBe("개발자");
+  });
+
+  it("조건이 같은 방문 기록으로 옮기면, 버려진 검색어가 다음 조건에 붙지 않는다", async () => {
+    await sent();
+
+    travel("/jobs");
+    pick("신입");
+
+    expect(box().value).toBe("");
+    expect(lastSent().toString()).toBe("career=NEW");
+  });
+
+  it("조건이 다른 방문 기록으로 뒤로, 앞으로 가면 그 주소를 따른다", async () => {
+    await sent();
+
+    travel("/jobs?q=서버");
+    expect(box().value).toBe("서버");
+    travel("/jobs?q=디자인");
+    pick("신입");
+
+    expect(box().value).toBe("디자인");
+    expect(lastSent().get("q")).toBe("디자인");
   });
 });
 

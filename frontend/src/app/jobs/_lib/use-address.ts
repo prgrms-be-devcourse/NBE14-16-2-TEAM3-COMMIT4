@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 /**
  * 목록의 조건을 둔 주소를 읽고 바꾼다.
@@ -29,22 +30,16 @@ export function useAddress() {
 
   const current = state.sent.at(-1) ?? address;
 
-  // 보낸 뒤 화면이 다시 그려지기 전에 또 바꿀 수 있어, 마지막으로 보낸 값은 바로 읽히는 곳에도 둔다.
-  const latest = useRef(current);
-  useLayoutEffect(() => {
-    latest.current = current;
-  }, [current]);
-
   /** 바꿀 때마다 방문 기록을 늘리지 않는다. */
   function change(edit: (params: URLSearchParams) => void) {
-    const params = new URLSearchParams(latest.current);
+    const params = new URLSearchParams(current);
     edit(params);
     const next = params.toString();
-    if (next === new URLSearchParams(latest.current).toString()) {
+    if (next === new URLSearchParams(current).toString()) {
       return;
     }
-    latest.current = next;
-    setState(({ seen, sent }) => ({ seen, sent: [...sent, next] }));
+    // 곧바로 다시 그린다. 그려지기 전에 더 치거나 누르면, 화면이 보내기 전의 값으로 움직인다.
+    flushSync(() => setState(({ seen, sent }) => ({ seen, sent: [...sent, next] })));
     router.replace(next ? `/jobs?${next}` : "/jobs", { scroll: false });
   }
 
