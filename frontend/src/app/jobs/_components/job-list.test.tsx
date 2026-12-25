@@ -338,6 +338,22 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
     expect(box().value).toBe("개발자");
   });
 
+  it("검색어를 보낸 직후, 다시 그려지기 전에 조건을 골라도 검색어가 남는다", async () => {
+    server();
+    renderPage(<JobList />);
+    await screen.findByText("공고 1");
+    press(/^경력/);
+    address.delayed = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    type("개발");
+    vi.advanceTimersByTime(300);
+    pick("신입");
+
+    expect(box().value).toBe("개발");
+    expect(new URLSearchParams(address.waiting.at(-1)!.split("?")[1]).get("q")).toBe("개발");
+  });
+
   it("조건을 이어서 바꾸면 앞의 선택이 남는다", async () => {
     address.delayed = true;
     const calls = server();
