@@ -390,4 +390,25 @@ describe("공고 가져오기: 오류", () => {
       vi.useRealTimers();
     }
   });
+
+  it("읽기의 답이 오지 않으면 담겼다고 말하지 않는다", async () => {
+    const calls: Call[] = server(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          calls[0].signal!.addEventListener("abort", () => reject(new DOMException("aborted")));
+        }),
+    );
+    show();
+    openWindow();
+    type(/공고 주소/, URL_TEXT);
+    vi.useFakeTimers();
+    try {
+      submit();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.getAllByText(/서버가 답하지 않아요. 잠시 뒤에/).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/담겼을 수/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

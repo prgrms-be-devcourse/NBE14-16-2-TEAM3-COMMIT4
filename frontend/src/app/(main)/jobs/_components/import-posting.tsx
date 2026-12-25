@@ -13,7 +13,7 @@ import { ApiError } from "@/lib/api/client";
 import { isTimeout } from "@/lib/api/request";
 
 import { addPosting, previewPosting } from "../_lib/api";
-import type { PostingImportPreview,PostingImportRequest } from "../_lib/types";
+import type { PostingImportPreview, PostingImportRequest } from "../_lib/types";
 
 /** '공고 가져오기' 버튼과 창. */
 export function ImportPosting() {
@@ -105,8 +105,10 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
       if (isTimeout(error)) {
         // 답만 늦었으면 담겼을 수 있다.
         void queryClient.invalidateQueries({ queryKey: ["postings"] });
+        toast("서버가 답하지 않아요. 담겼을 수 있으니 목록을 확인해 주세요.");
+      } else {
+        toast(errorText(error));
       }
-      toast(errorText(error));
       locked.current = false;
       setBusy(null);
     }
@@ -253,7 +255,6 @@ function Fields({ preview, readOnly }: { preview: PostingImportPreview; readOnly
 
 function errorText(error: unknown) {
   if (!(error instanceof ApiError)) return "잠시 뒤에 다시 시도해 주세요";
-  if (isTimeout(error)) return "서버가 답하지 않아요. 담겼을 수 있으니 목록을 확인해 주세요.";
   if (error.code === "DAILY_IMPORT_LIMIT_EXCEEDED") {
     return `${error.message} 자정이 지나면 다시 가져올 수 있어요.`;
   }
