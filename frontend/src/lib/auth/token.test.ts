@@ -28,9 +28,14 @@ beforeEach(async () => {
     const path = new URL(url).pathname.replace("/api/v1", "");
     const sent = new Headers(init.headers).get("Authorization")?.replace("Bearer ", "") ?? null;
     calls.push({ path, token: sent });
-    const { status, data, code } = await reply(path, sent);
+    const { status, data, code } = await Promise.race([
+      reply(path, sent),
+      new Promise<never>((_, reject) =>
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      ),
+    ]);
     const body = code ? { error: { code, message: code } } : { success: true, data };
-    return new Response(JSON.stringify(body), { status });
+    return new Response(status === 204 ? null : JSON.stringify(body), { status });
   });
   // 토큰은 모듈의 변수에 있으므로 테스트마다 새로 불러온다.
   vi.resetModules();
@@ -126,12 +131,230 @@ describe("서버가 오래 멈췄을 때", () => {
     expect(refreshCount()).toBe(9);
   });
 
+  it("답하지 않으면 기다리기를 그만두고 다른 요청을 보낸다", async () => {
+    reply = (path) => (path === "/auth/token/refresh" ? new Promise<never>(() => {}) : ok("목록"));
+    void token.restoreSession();
+    let list: unknown;
+    void apiFetch("/postings").then((data) => (list = data));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(list).toBe("목록");
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(refreshCount()).toBeLessThanOrEqual(6);
+  });
+
+  it("처음 되살리기를 함께 기다린 요청은 다시 기다리지 않고 보낸다", async () => {
+    reply = (path) => (path === "/postings" ? ok("목록") : new Promise<never>(() => {}));
+    const start = Date.now();
+    let sentAt = 0;
+    void token.restoreSession();
+    void apiFetch("/postings").then(() => (sentAt = Date.now() - start));
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(sentAt).toBeLessThan(11_000);
+  });
+
+  it("늦은 요청을 끊지 않고 하나만 두어, 새 쿠키를 잃고 로그아웃되지 않게 한다", async () => {
+    reply = async (path) => {
+      if (path !== "/auth/token/refresh") return ok(USER);
+      await new Promise((resolve) => setTimeout(resolve, 25_000));
+      return ok({ accessToken: OLD });
+    };
+    expect(
+      await Promise.all([token.restoreSession(), vi.advanceTimersByTimeAsync(11_000)]),
+    ).toEqual([null, expect.anything()]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(refreshCount()).toBe(1);
+    expect(changes).toEqual([USER]);
+  });
+
+  it.each([12_000, 21_000])(
+    "앞사람의 늦은 응답이 그사이(%dms) 로그인한 사람을 바꾸지 않는다",
+    async (loginAt) => {
+      const other = { ...USER, id: 2 };
+      reply = async (path) => {
+        if (path === "/users/me") return ok(USER);
+        if (path === "/auth/login") return ok({ accessToken: jwt(2), user: other });
+        await new Promise((resolve) => setTimeout(resolve, 25_000));
+        return ok({ accessToken: OLD });
+      };
+      void token.restoreSession();
+      await vi.advanceTimersByTimeAsync(loginAt);
+      const { login } = await import("@/app/(auth)/_lib/api");
+      void login({ email: "b@b.c", password: "x" }).then(token.startSession);
+      await vi.advanceTimersByTimeAsync(HOUR);
+      expect(changes).toEqual([other]);
+      expect(() => token.requireSameUser(2)).not.toThrow();
+      expect(refreshCount()).toBe(1);
+    },
+  );
+
+  it("앞사람의 회원 정보가 늦게 와도 그사이 로그인한 사람을 바꾸지 않는다", async () => {
+    const other = { ...USER, id: 2 };
+    reply = async (path) => {
+      if (path === "/auth/login") return ok({ accessToken: jwt(2), user: other });
+      await new Promise((resolve) => setTimeout(resolve, path === "/users/me" ? 6_000 : 25_000));
+      return ok(path === "/users/me" ? USER : { accessToken: OLD });
+    };
+    const shown: unknown[] = [];
+    void token.restoreSession().then((user) => shown.push(user));
+    await vi.advanceTimersByTimeAsync(26_000);
+    const { login } = await import("@/app/(auth)/_lib/api");
+    void login({ email: "b@b.c", password: "x" }).then(token.startSession);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(changes).toEqual([other]);
+    expect(() => token.requireSameUser(2)).not.toThrow();
+  });
+
+  it("처음 되살리는 중에 로그인했으면 늦게 끝난 되살리기가 로그인을 지우지 않는다", async () => {
+    reply = async (path) => {
+      if (path === "/auth/token/refresh") return ok({ accessToken: OLD });
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
+      return ok(USER);
+    };
+    const other = { ...USER, id: 2 };
+    const restored = token.restoreSession();
+    await vi.advanceTimersByTimeAsync(1_000);
+    token.startSession({ accessToken: jwt(2), user: other });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(await restored).toEqual(other);
+  });
+
+  it("회원 정보를 기다리는 사이에 로그아웃했으면 되살아나지 않는다", async () => {
+    // 다른 탭에서 다른 계정으로 로그인해, 새로 받은 토큰이 그 계정의 것이다.
+    reply = async (path) => {
+      if (path === "/auth/token/refresh") return ok({ accessToken: jwt(2) });
+      if (path === "/auth/logout") return { status: 204 };
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
+      return ok({ ...USER, id: 2 });
+    };
+    token.startSession({ accessToken: OLD, user: USER });
+    void token.renewAccessToken(OLD).catch(() => {});
+    await vi.advanceTimersByTimeAsync(1_000);
+    void token.signOut();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(changes).toEqual([USER, null]);
+  });
+
+  it("토큰 요청이 시간을 넘긴 것을 하려던 일이 시간을 넘긴 것으로 알리지 않는다", async () => {
+    reply = () => new Promise<never>(() => {});
+    token.startSession({ accessToken: OLD, user: USER });
+    void token.renewAccessToken(OLD).catch(() => {});
+    await vi.advanceTimersByTimeAsync(25_000);
+    const late = expect(token.renewAccessToken(OLD)).rejects.toMatchObject({ code: "NOT_SENT" });
+    await vi.advanceTimersByTimeAsync(6_000);
+    await late;
+    expect(refreshCount()).toBe(1);
+  });
+
+  it("바뀐 계정을 알아보다 시간을 넘긴 것도 하려던 일이 시간을 넘긴 것으로 알리지 않는다", async () => {
+    reply = (path) =>
+      path === "/users/me" ? new Promise<never>(() => {}) : ok({ accessToken: jwt(2) });
+    token.startSession({ accessToken: OLD, user: USER });
+    const late = expect(token.renewAccessToken(OLD)).rejects.toMatchObject({ code: "NOT_SENT" });
+    await vi.advanceTimersByTimeAsync(11_000);
+    await late;
+  });
+
+  it("끝까지 답이 없는 요청은 버리고 새로 보내 되살린다", async () => {
+    reply = (path) => {
+      if (path !== "/auth/token/refresh") return ok(USER);
+      return refreshCount() === 1 ? new Promise<never>(() => {}) : ok({ accessToken: OLD });
+    };
+    void token.restoreSession();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(changes).toEqual([USER]);
+  });
+
+  it("토큰을 기다리다 그만둔 로그아웃은 보내지 않고 실패로 알린다", async () => {
+    reply = () => new Promise<never>(() => {});
+    token.startSession({ accessToken: OLD, user: USER });
+    void token.renewAccessToken(OLD).catch(() => {});
+    const out = expect(token.signOut()).rejects.toMatchObject({ code: "NOT_SENT" });
+    await vi.advanceTimersByTimeAsync(11_000);
+    await out;
+    expect(calls.map(({ path }) => path)).toEqual(["/auth/token/refresh"]);
+  });
+
   it("그사이 로그인하면 더 하지 않는다", async () => {
     reply = () => fail(503, "SERVICE_UNAVAILABLE");
     await token.restoreSession();
     token.startSession({ accessToken: OLD, user: USER });
     await vi.advanceTimersByTimeAsync(HOUR);
     expect(refreshCount()).toBe(1);
+  });
+});
+
+describe("Refresh 쿠키를 바꾸는 요청", () => {
+  it("앞 요청이 끝난 뒤에 하나씩 보낸다", async () => {
+    let finish = () => {};
+    const order: string[] = [];
+    const first = token.changeCookie(() => {
+      order.push("비밀번호");
+      return new Promise<void>((resolve) => (finish = resolve));
+    });
+    const second = token.changeCookie(async () => void order.push("로그아웃"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(order).toEqual(["비밀번호"]);
+    finish();
+    await Promise.all([first, second]);
+    expect(order).toEqual(["비밀번호", "로그아웃"]);
+  });
+
+  it("토큰을 새로 받는 중이면 끝난 뒤에 보낸다", async () => {
+    let finish: (reply: Reply) => void = () => {};
+    reply = (path) =>
+      path === "/auth/token/refresh"
+        ? new Promise<Reply>((resolve) => (finish = resolve))
+        : { status: 204 };
+    token.startSession({ accessToken: OLD, user: USER });
+    const renewed = token.renewAccessToken(OLD);
+    await vi.waitFor(() => expect(refreshCount()).toBe(1));
+    const out = token.signOut();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls.some(({ path }) => path === "/auth/logout")).toBe(false);
+    finish(ok({ accessToken: NEW }));
+    await Promise.all([renewed, out]);
+    expect(calls.at(-1)?.path).toBe("/auth/logout");
+  });
+
+  it("로그아웃에 답이 없으면 그만두고 로그인한 채로 둔다", async () => {
+    vi.useFakeTimers();
+    try {
+      reply = () => new Promise<never>(() => {});
+      token.startSession({ accessToken: OLD, user: USER });
+      const out = expect(token.signOut()).rejects.toMatchObject({ code: "TIMEOUT" });
+      await vi.advanceTimersByTimeAsync(11_000);
+      await out;
+      expect(changes).toEqual([USER]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("끝날 때까지 토큰을 새로 받지 않는다", async () => {
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    reply = (path, sent) => {
+      if (path === "/auth/token/refresh") return ok({ accessToken: NEW });
+      return sent === OLD ? fail(401, "TOKEN_EXPIRED") : ok("목록");
+    };
+    token.startSession({ accessToken: OLD, user: USER });
+    const change = token.changeCookie(() => held);
+    const list = apiFetch("/postings");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(refreshCount()).toBe(0);
+    finish();
+    await change;
+    expect(await list).toBe("목록");
+    expect(refreshCount()).toBe(1);
+  });
+
+  it("다른 사람이 로그인했으면 줄 서 있던 일을 막는다", () => {
+    token.startSession({ accessToken: OLD, user: USER });
+    expect(() => token.requireSameUser(1)).not.toThrow();
+    token.startSession({ accessToken: jwt(2), user: { ...USER, id: 2 } });
+    expect(() => token.requireSameUser(1)).toThrow();
+    token.endSession();
+    expect(() => token.requireSameUser(2)).toThrow();
   });
 });
 

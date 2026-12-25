@@ -6,6 +6,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import { ApiError } from "@/lib/api/client";
 import { startSession } from "@/lib/auth/token";
+import { keepThemeForNewAccount } from "@/lib/theme";
 
 import { canRetryCode, EmailCodeDialog, useEmailCode } from "../../_components/email-code-dialog";
 import { LeaveWhenSignedIn } from "../../_components/leave-when-signed-in";
@@ -13,7 +14,7 @@ import { NicknameField } from "../../_components/nickname-field";
 import { SubmitButton } from "../../_components/submit-button";
 import { agreedToRequired, NO_AGREEMENTS, TermsFields } from "../../_components/terms-fields";
 import { socialSignup, type SocialSignupRequired } from "../../_lib/api";
-import { errorMessage } from "../../_lib/error-message";
+import { signupErrorMessage } from "../../_lib/error-message";
 import { nicknameProblem } from "../../_lib/rules";
 import { type Provider, PROVIDERS } from "../../_lib/social";
 import { useSubmit } from "../../_lib/use-submit";
@@ -38,11 +39,12 @@ export function SocialSignupForm({
     send: socialSignup,
     once: true,
     onSuccess: (response) => {
+      keepThemeForNewAccount();
       startSession(response);
       toast("가입했어요");
     },
     onError: (error) => {
-      toast(errorMessage(error));
+      toast(signupErrorMessage(error));
       if (!canRetryCode(error)) code.close();
     },
     move: {

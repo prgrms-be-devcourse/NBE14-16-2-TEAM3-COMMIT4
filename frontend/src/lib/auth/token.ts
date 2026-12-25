@@ -1,4 +1,12 @@
-import { ApiError, sendRequest } from "@/lib/api/request";
+import {
+  ApiError,
+  isNotSent,
+  isTimeout,
+  notSentError,
+  QUICK_TIMEOUT_MS,
+  sendRequest,
+  SLOW_TIMEOUT_MS,
+} from "@/lib/api/request";
 
 import type { SessionUser } from "./session";
 
@@ -17,6 +25,12 @@ let restoreRetries = 0;
 let restoreTimer: ReturnType<typeof setTimeout> | undefined;
 let restoring: Promise<SessionUser | null> | null = null;
 let renewing: Promise<string> | null = null;
+/** Refresh 쿠키를 바꾸거나 지우는 요청. 끝날 때까지 토큰을 새로 받지 않는다. */
+let changingCookie: Promise<unknown> | null = null;
+/** 지금 로그인한 회원 */
+let currentUser: SessionUser | null = null;
+/** 로그인하거나 로그아웃할 때마다 올린다. 기다리는 사이에 바뀌었는지 볼 때 쓴다. */
+let sessionNo = 0;
 let notify: (user: SessionUser | null) => void = () => {};
 
 /** 로그인한 회원이 바뀌면 알려 준다. `SessionKeeper`만 쓴다. */
@@ -30,14 +44,78 @@ export function onSessionChange(listener: (user: SessionUser | null) => void) {
 /** 로그인이나 가입 응답으로 로그인한 상태를 만든다. */
 export function startSession(login: { accessToken: string; user: SessionUser }) {
   setToken(login.accessToken);
+  currentUser = toSessionUser(login.user);
+  sessionNo += 1;
   finishRestoring();
-  notify(toSessionUser(login.user));
+  notify(currentUser);
 }
 
 /** 이 화면에서 로그인을 끝낸다. 서버의 Refresh 토큰은 지우지 않는다. */
 export function endSession() {
   accessToken = null;
+  currentUser = null;
+  sessionNo += 1;
   notify(null);
+}
+
+/** 서버에서도 로그아웃한다(명세 1-5). 실패하면 로그인한 채로 두고 에러를 던진다. */
+export async function signOut() {
+  await changeCookie(() =>
+    sendRequest<void>("/auth/logout", {
+      method: "POST",
+      timeoutMs: QUICK_TIMEOUT_MS,
+    }),
+  );
+  endSession();
+}
+
+/**
+ * Refresh 쿠키를 바꾸거나 지우는 요청을 토큰 새로 받기와 겹치지 않게 보낸다.
+ * 겹치면 늦게 온 쪽의 쿠키가 남아, 로그아웃한 사람이 되살아나거나 비밀번호를 바꾼 사람이 로그아웃된다.
+ *
+ * `send`에서 `apiFetch`를 쓰면 서로 기다려 멈추므로 `sendRequest`를 쓴다.
+ */
+export async function changeCookie<T>(send: () => Promise<T>): Promise<T> {
+  const before = changingCookie;
+  const change = (async () => {
+    await before?.catch(() => {});
+    // 답이 없는데 그냥 보내면 늦게 온 쿠키가 덮을 수 있으므로, 오래 걸리면 실패로 알린다.
+    if (refreshing) await within(refreshing.catch(() => {}));
+    return send();
+  })();
+  changingCookie = change;
+  try {
+    return await change;
+  } finally {
+    if (changingCookie === change) changingCookie = null;
+  }
+}
+
+/**
+ * 로그인이나 가입 요청을 보낸다. 새 Refresh 쿠키를 받으므로 앞선 로그인을 되살리는 일을 먼저 끝낸다.
+ * 두면 늦게 온 앞사람의 응답이 방금 로그인한 사람을 앞사람으로 바꾼다.
+ *
+ * 끊은 뒤 로그인에 실패하면 앞사람은 새 쿠키를 잃어 로그아웃될 수 있다. 계정이 바뀌는 것보다 나아서 그대로 둔다.
+ */
+export async function requestLogin<T>(path: string, init: RequestInit): Promise<T> {
+  if (!refreshLate) await restoring;
+  while (refreshing) {
+    cancelRefresh();
+    await refreshing.catch(() => {});
+  }
+  return changeCookie(() => sendRequest<T>(path, { ...init, timeoutMs: SLOW_TIMEOUT_MS }));
+}
+
+/** 새로 받지 않고 지금 있는 그대로의 토큰. `changeCookie` 안에서만 쓴다. 그 밖에는 `getAccessToken`. */
+export const currentAccessToken = () => accessToken;
+
+/** 줄 서 있던 일을 시작하기 전에 부른다. 그사이 로그아웃했거나 다른 사람이 로그인했으면 에러를 던진다. */
+export function requireSameUser(userId: number) {
+  if (currentUser?.id !== userId) throw sessionChanged();
+}
+
+export function isSessionChanged(error: unknown) {
+  return error instanceof ApiError && error.code === SESSION_CHANGED;
 }
 
 /** 새로고침 뒤에 로그인을 되살린다. 되살리지 못하면 null. 여러 번 불러도 한 번만 한다. */
@@ -73,17 +151,22 @@ export function retryRestore() {
   void getAccessToken().catch(() => {});
 }
 
+/** 기다리는 사이에 로그인하거나 로그아웃했으면 받은 것을 버리고 지금의 회원을 돌려준다. */
 async function restore(): Promise<SessionUser | null> {
+  const startedIn = sessionNo;
   try {
     const token = await requestAccessToken();
     const user = await requestUser(token);
+    if (sessionNo !== startedIn) return currentUser;
     setToken(token);
+    currentUser = user;
     finishRestoring();
     return user;
   } catch (error) {
+    if (sessionNo !== startedIn) return currentUser;
     if (isSignedOut(error)) {
       finishRestoring();
-    } else if (!accessToken) {
+    } else {
       restoreInterrupted = true;
       scheduleRestore();
     }
@@ -93,8 +176,9 @@ async function restore(): Promise<SessionUser | null> {
 
 /** 서버에 닿지 못해 멈춘 되살리기를 다시 한다. */
 async function resumeRestore() {
+  const startedIn = sessionNo;
   const user = await restore();
-  if (user) notify(user);
+  if (user && sessionNo === startedIn) notify(user);
   return user;
 }
 
@@ -105,7 +189,6 @@ async function resumeRestore() {
  * 로그인 전의 내용을 주므로, 거절당한 뒤에 받으면 늦다.
  */
 export async function getAccessToken(): Promise<string | null> {
-  await restoring;
   if (restoreInterrupted) {
     restoreInterrupted = false;
     restoring = resumeRestore();
@@ -127,6 +210,7 @@ export async function getAccessToken(): Promise<string | null> {
  * 더 이어 갈 수 없으면 로그아웃한 상태로 바꾸고 에러를 던진다.
  */
 export async function renewAccessToken(rejected: string): Promise<string> {
+  while (changingCookie) await changingCookie.catch(() => {});
   if (accessToken !== rejected) {
     // 기다리는 사이에 다른 요청이 새로 받았거나, 로그아웃했거나, 다른 계정으로 로그인했다.
     if (accessToken && userIdOf(accessToken) === userIdOf(rejected)) return accessToken;
@@ -149,7 +233,8 @@ async function renew(rejected: string): Promise<string> {
   if (accessToken !== rejected) throw sessionChanged();
   if (userIdOf(token) !== userIdOf(rejected)) {
     // 다른 탭에서 다른 계정으로 로그인했다. 앞사람이 하려던 일을 새 계정으로 하지 않는다.
-    startSession({ accessToken: token, user: await requestUser(token) });
+    const user = await requestUser(token);
+    if (accessToken === rejected) startSession({ accessToken: token, user });
     throw sessionChanged();
   }
   setToken(token);
@@ -169,24 +254,80 @@ function isSignedOut(error: unknown) {
   return error instanceof ApiError && error.status === 401;
 }
 
-async function requestAccessToken() {
+/** `QUICK_TIMEOUT_MS`까지만 기다린다. 요청 자체는 끊지 않는다. */
+function within<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(notSentError()), QUICK_TIMEOUT_MS);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+/** 보내 둔 토큰 새로 받기 */
+let refreshing: Promise<string> | null = null;
+let cancelRefresh = () => {};
+/** 기다리기를 이미 한 번 그만두었다. */
+let refreshLate = false;
+
+// 다른 모든 요청이 이 둘을 기다린다. 답이 없으면 로그인 없이 보는 화면까지 멈추므로 시간을 정해 둔다.
+//
+// 토큰 새로 받기는 기다리기만 그만두고 끊지는 않는다. 서버는 이미 토큰을 바꿨을 수 있어서, 끊으면 새 쿠키를
+// 잃고 옛 쿠키는 10초 뒤 못 쓰게 되어 로그아웃된다. 다시 부르면 보내 둔 요청을 이어서 기다린다.
+async function requestAccessToken(): Promise<string> {
+  while (changingCookie) await changingCookie.catch(() => {});
+  if (!refreshing) {
+    const controller = new AbortController();
+    const request = refresh(controller.signal).finally(() => {
+      if (refreshing === request) refreshing = null;
+    });
+    request.catch(() => {}); // 기다리는 곳이 없을 때 실패해도 된다.
+    refreshing = request;
+    refreshLate = false;
+    cancelRefresh = () => controller.abort();
+  }
+  try {
+    return await within(refreshing);
+  } catch (error) {
+    if (isNotSent(error)) refreshLate = true;
+    throw asNotSent(error);
+  }
+}
+
+async function refresh(signal: AbortSignal) {
   const data = await sendRequest<{ accessToken: string }>("/auth/token/refresh", {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
+    signal,
   });
   return data.accessToken;
 }
 
 async function requestUser(token: string) {
-  return toSessionUser(await sendRequest<SessionUser>("/users/me", {}, token));
+  try {
+    const user = await sendRequest<SessionUser>(
+      "/users/me",
+      { timeoutMs: QUICK_TIMEOUT_MS },
+      token,
+    );
+    return toSessionUser(user);
+  } catch (error) {
+    throw asNotSent(error);
+  }
 }
+
+/** 토큰을 준비하다 시간을 넘긴 것이다. 하려던 일은 보내지도 않았다. */
+const asNotSent = (error: unknown) => (isTimeout(error) ? notSentError() : error);
 
 /** 내 계정 응답(명세 1-10)에는 휴대폰 번호 같은 값도 있어서 필요한 것만 고른다. */
-function toSessionUser({ id, email, nickname, careerProfileFilled }: SessionUser): SessionUser {
-  return { id, email, nickname, careerProfileFilled };
+function toSessionUser(user: SessionUser): SessionUser {
+  const { id, email, nickname, careerProfileFilled, theme } = user;
+  return { id, email, nickname, careerProfileFilled, theme };
 }
 
+const SESSION_CHANGED = "SESSION_CHANGED";
+
 function sessionChanged() {
-  return new ApiError(401, "SESSION_CHANGED", "로그인한 계정이 바뀌었어요. 다시 시도해 주세요.");
+  return new ApiError(401, SESSION_CHANGED, "로그인한 계정이 바뀌었어요. 다시 시도해 주세요.");
 }
 
 const userIdOf = (token: string) => readPayload(token).sub ?? null;

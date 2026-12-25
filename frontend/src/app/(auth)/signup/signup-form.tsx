@@ -4,6 +4,7 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { useToast } from "@/components/toast";
 import { startSession } from "@/lib/auth/token";
+import { keepThemeForNewAccount } from "@/lib/theme";
 
 import { AuthLink } from "../_components/auth-link";
 import { canRetryCode, EmailCodeDialog, useEmailCode } from "../_components/email-code-dialog";
@@ -13,7 +14,7 @@ import { NicknameField } from "../_components/nickname-field";
 import { SubmitButton } from "../_components/submit-button";
 import { agreedToRequired, NO_AGREEMENTS, TermsFields } from "../_components/terms-fields";
 import { signup } from "../_lib/api";
-import { errorMessage } from "../_lib/error-message";
+import { signupErrorMessage } from "../_lib/error-message";
 import { newPasswordProblem, nicknameProblem } from "../_lib/rules";
 import { useSubmit } from "../_lib/use-submit";
 import styles from "../auth.module.css";
@@ -27,11 +28,12 @@ export function SignupForm() {
     send: signup,
     once: true,
     onSuccess: (response) => {
+      keepThemeForNewAccount();
       startSession(response);
       toast("가입했어요");
     },
     onError: (error) => {
-      toast(errorMessage(error));
+      toast(signupErrorMessage(error));
       if (!canRetryCode(error)) code.close();
     },
   });

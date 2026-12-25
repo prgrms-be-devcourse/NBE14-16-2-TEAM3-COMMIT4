@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ThemeKeeper } from "@/components/theme-keeper";
 import { ToastProvider } from "@/components/toast";
 import { SessionProvider } from "@/lib/auth/session";
 import { SessionKeeper } from "@/lib/auth/session-keeper";
@@ -29,6 +30,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <SessionProvider restoring>
         <SessionKeeper />
         <ToastProvider>
+          <ThemeKeeper />
           <LoginPromptProvider>{children}</LoginPromptProvider>
         </ToastProvider>
       </SessionProvider>

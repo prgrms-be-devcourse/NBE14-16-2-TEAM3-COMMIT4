@@ -1,5 +1,7 @@
 import { apiFetch } from "@/lib/api/client";
+import { SLOW_TIMEOUT_MS } from "@/lib/api/request";
 import type { SessionUser } from "@/lib/auth/session";
+import { requestLogin } from "@/lib/auth/token";
 
 import type { Provider } from "./social";
 
@@ -21,7 +23,15 @@ export type SocialSignupRequired = {
 };
 
 const post = <T>(path: string, body: unknown) =>
-  apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
+  apiFetch<T>(path, {
+    method: "POST",
+    body: JSON.stringify(body),
+    timeoutMs: SLOW_TIMEOUT_MS,
+  });
+
+/** 성공하면 로그인되는 요청 */
+const postLogin = <T>(path: string, body: unknown) =>
+  requestLogin<T>(path, { method: "POST", body: JSON.stringify(body) });
 
 /** 1-1 */
 export const sendEmailCode = (email: string) => post<void>("/auth/email-codes", { email });
@@ -34,18 +44,18 @@ export const signup = (body: {
   password: string;
   passwordConfirm: string;
   agreements: Agreements;
-}) => post<LoginResponse>("/auth/signup", body);
+}) => postLogin<LoginResponse>("/auth/signup", body);
 
 /** 1-3 */
 export const login = (body: { email: string; password: string }) =>
-  post<LoginResponse>("/auth/login", body);
+  postLogin<LoginResponse>("/auth/login", body);
 
 /** 1-6 */
 export const socialLogin = (
   provider: Provider,
   body: { authorizationCode: string; redirectUri: string; state: string },
 ) =>
-  post<({ signupRequired: false } & LoginResponse) | SocialSignupRequired>(
+  postLogin<({ signupRequired: false } & LoginResponse) | SocialSignupRequired>(
     `/auth/social/${provider}`,
     body,
   );
@@ -56,7 +66,7 @@ export const socialSignup = (body: {
   emailCode?: string;
   nickname: string;
   agreements: Agreements;
-}) => post<LoginResponse>("/auth/social/signup", body);
+}) => postLogin<LoginResponse>("/auth/social/signup", body);
 
 /** 1-8 */
 export const requestPasswordReset = (email: string) =>

@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 
 import { useToast } from "@/components/toast";
 import { ApiError } from "@/lib/api/client";
+import { isTimeout } from "@/lib/api/request";
 import { endSession } from "@/lib/auth/token";
 
 import { AuthLink } from "../_components/auth-link";
@@ -75,7 +76,12 @@ function NewPasswordForm({ token }: { token: string }) {
       endSession();
       toast("비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.");
     },
-    onError: (error) => toast(errorMessage(error)),
+    onError: (error) =>
+      toast(
+        isTimeout(error)
+          ? "서버가 답하지 않아요. 비밀번호가 바뀌었을 수 있어요. 새 비밀번호로 로그인해 확인해 주세요."
+          : errorMessage(error),
+      ),
     move: {
       onSuccess: () => router.replace("/login"),
       onError: (error) => {

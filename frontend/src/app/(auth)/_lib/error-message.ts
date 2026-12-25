@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api/client";
+import { isTimeout } from "@/lib/api/request";
 
 import { isProvider, PROVIDERS } from "./social";
 
@@ -11,6 +12,13 @@ export function errorMessage(error: unknown): string {
     return `${name} 계정으로 가입한 이메일이에요. ${name}로 로그인해 주세요.`;
   }
   return error.fieldErrors[0]?.reason ?? error.message;
+}
+
+/** 가입하다 난 에러. 답만 늦은 것이면 계정은 만들어졌을 수 있다. */
+export function signupErrorMessage(error: unknown): string {
+  return isTimeout(error)
+    ? "서버가 답하지 않아요. 가입이 끝났을 수 있으니 로그인해 확인해 주세요."
+    : errorMessage(error);
 }
 
 /** 메일을 보내다 난 에러. 서버 쪽 문제면 무엇이 안 됐는지 알 수 있게 바꿔 말한다. */
