@@ -15,6 +15,7 @@ import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingQueryRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.repository.PostingRequirementSkillRepository;
+import com.back.domain.recommendation.RecommendationProperties;
 import com.back.domain.recommendation.repository.RecommendationScoreRepository;
 import com.back.domain.reference.dto.ReferenceResponse;
 import com.back.global.exception.BusinessException;
@@ -37,6 +38,7 @@ public class PostingQueryService {
     private final PostingQueryRepository postingQueryRepository;
     private final CareerProfileRepository careerProfileRepository;
     private final RecommendationScoreRepository recommendationScoreRepository;
+    private final RecommendationProperties recommendationProperties;
     private final JobPostingRepository jobPostingRepository;
     private final PostingRequirementRepository postingRequirementRepository;
     private final PostingRequirementSkillRepository postingRequirementSkillRepository;
@@ -127,7 +129,10 @@ public class PostingQueryService {
             return Map.of();
         }
         return recommendationScoreRepository.findByUserIdAndPostingInAndTotalScoreIsNotNull(userId, postings).stream()
-                .collect(Collectors.toMap(score -> score.getPosting().getId(), Recommendation::from));
+                .collect(Collectors.toMap(
+                        score -> score.getPosting().getId(),
+                        score -> Recommendation.from(
+                                score, score.getPosting().getStatus(), recommendationProperties.recommendScore())));
     }
 
     private Map<Long, List<ReferenceResponse>> skillsOf(List<JobPosting> postings) {

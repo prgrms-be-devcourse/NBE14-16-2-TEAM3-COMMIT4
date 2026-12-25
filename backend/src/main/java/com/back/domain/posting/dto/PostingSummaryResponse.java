@@ -89,8 +89,11 @@ public record PostingSummaryResponse(
     /** 추천 점수. 숫자는 주지 않고 '맞는 정도' 세 단계만 준다. */
     public record Recommendation(boolean isRecommended, FitLevel fitLevel) {
 
-        public static Recommendation from(RecommendationScore score) {
-            return new Recommendation(score.isRecommended(), FitLevel.of(score.getTotalScore()));
+        /** 저장한 추천 여부는 마감해도 남아 있어 공고 상태를 함께 본다. */
+        public static Recommendation from(RecommendationScore score, PostingStatus status, int recommendScore) {
+            return new Recommendation(
+                    score.isRecommended() && status == PostingStatus.OPEN,
+                    FitLevel.of(score.getTotalScore(), recommendScore));
         }
     }
 
@@ -100,13 +103,13 @@ public record PostingSummaryResponse(
         LOW;
 
         private static final BigDecimal HIGH_FROM = BigDecimal.valueOf(80);
-        private static final BigDecimal MEDIUM_FROM = BigDecimal.valueOf(60);
 
-        static FitLevel of(BigDecimal totalScore) {
-            if (totalScore.compareTo(HIGH_FROM) >= 0) {
-                return HIGH;
+        /** 추천 기준 점수 아래는 LOW 다. 설정을 바꿔도 추천 여부와 어긋나지 않는다. */
+        static FitLevel of(BigDecimal totalScore, int recommendScore) {
+            if (totalScore.compareTo(BigDecimal.valueOf(recommendScore)) < 0) {
+                return LOW;
             }
-            return totalScore.compareTo(MEDIUM_FROM) >= 0 ? MEDIUM : LOW;
+            return totalScore.compareTo(HIGH_FROM) >= 0 ? HIGH : MEDIUM;
         }
     }
 

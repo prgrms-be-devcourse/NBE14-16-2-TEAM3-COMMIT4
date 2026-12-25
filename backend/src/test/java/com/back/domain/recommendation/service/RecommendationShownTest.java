@@ -190,4 +190,14 @@ class RecommendationShownTest {
         return call("/api/v1/calendar?from=2031-05-01&to=2031-05-31&layers=" + layer)
                 .read("$.data.events[*].postingId");
     }
+
+    @Test
+    @DisplayName("마감한 공고는 저장한 값이 남아 있어도 추천으로 보여 주지 않는다")
+    void closedPostingIsNotShownAsRecommended() throws Exception {
+        long posting = posting(5);
+        service.calculateForUser(userId);
+        jdbc.update("update job_postings set status = 'CLOSED' where id = ?", posting);
+
+        assertThat(shown(posting)).isEqualTo(Map.of("isRecommended", false, "fitLevel", "HIGH"));
+    }
 }
