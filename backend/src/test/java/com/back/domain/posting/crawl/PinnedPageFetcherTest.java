@@ -139,14 +139,36 @@ class PinnedPageFetcherTest {
 
     @Test
     @DisplayName("본문이 끝나지 않으면 제한 시간에 끊고, 끊긴 연결은 자리를 남기지 않는다")
-    void tooSlow() {
+    void tooSlow() throws Exception {
         PinnedPageFetcher fetcher = fetcher(loopback, ANY);
-        for (int i = 0; i < 3; i++) {
+        // 호스트 하나의 연결 자리(10개)보다 많이 반복한다.
+        for (int i = 0; i < 11; i++) {
             long started = System.nanoTime();
             assertThatThrownBy(() -> fetcher.fetch(uri("pinned.test", "/slow"), "test"))
                     .isInstanceOf(IOException.class);
             assertThat(System.nanoTime() - started).isLessThan(TimeUnit.SECONDS.toNanos(3));
         }
+        // 자리를 얻지 못해 실패한 것이 아니라 모두 서버까지 갔다.
+        assertThat(hits).hasValue(11);
+        assertPageReadable(fetcher);
+    }
+
+    @Test
+    @DisplayName("정상으로 읽거나 본문을 다 읽지 않고 그만둔 연결도 자리를 남기지 않는다")
+    void returnsSlots() throws Exception {
+        PinnedPageFetcher fetcher = fetcher(loopback, ANY);
+        for (int i = 0; i < 11; i++) {
+            assertPageReadable(fetcher);
+        }
+        for (int i = 0; i < 11; i++) {
+            assertThatThrownBy(() -> fetcher.fetch(uri("pinned.test", "/big"), "test"))
+                    .isInstanceOf(PageTooLargeException.class);
+        }
+        assertPageReadable(fetcher);
+    }
+
+    private void assertPageReadable(PinnedPageFetcher fetcher) throws IOException {
+        assertThat(fetcher.fetch(uri("pinned.test", "/page"), "test").status()).isEqualTo(200);
     }
 
     @Test

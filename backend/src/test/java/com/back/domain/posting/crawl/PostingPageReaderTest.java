@@ -105,7 +105,7 @@ class PostingPageReaderTest {
     }
 
     @Test
-    @DisplayName("전체 시간이 넘으면 끊고 POSTING_NOT_FOUND")
+    @DisplayName("전체 시간이 넘으면 끊고, POSTING_NOT_FOUND 에 다시 해 달라는 문구")
     void tooSlow() {
         PageFetcher slow = (uri, userAgent) -> {
             new CountDownLatch(1).await();
@@ -114,6 +114,7 @@ class PostingPageReaderTest {
 
         assertThatThrownBy(() -> reader(slow, "team@jobs.example", Duration.ofMillis(100))
                         .read(URI.create(URL)))
+                .hasMessage("지금은 읽는 데 오래 걸려요. 잠시 뒤에 다시 해 주세요.")
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.POSTING_NOT_FOUND));

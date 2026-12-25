@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
  * 사용자가 넣은 주소의 페이지를 읽는다. 수집과 같은 robots.txt, 요청 간격, 크기 규칙을 지키고, 요청마다 바깥 주소인지 본다. 읽은 글은
  * 돌려줄 뿐이고 주소와 글은 로그에 남기지 않는다.
  *
- * <p>실패는 {@link BusinessException} 의 POSTING_NOT_FOUND(열리지 않거나 공고가 아님)와 POSTING_UNREADABLE(열리지만 읽지 못함)로
+ * <p>실패는 {@link BusinessException} 의 POSTING_NOT_FOUND(열리지 않거나 공고가 아님, 전체 시간을 넘김)와 POSTING_UNREADABLE(열리지만 읽지 못함)로
  * 알린다.
  */
 @Slf4j
@@ -26,6 +26,7 @@ import org.springframework.stereotype.Component;
 public class PostingPageReader {
 
     private static final String BLOCKED_MESSAGE = "이 주소는 읽지 못했어요. 회사 채용 페이지 링크를 넣어 주세요.";
+    private static final String TIMEOUT_MESSAGE = "지금은 읽는 데 오래 걸려요. 잠시 뒤에 다시 해 주세요.";
 
     private final PageFetcher fetcher;
     private final RequestThrottle throttle;
@@ -73,7 +74,7 @@ public class PostingPageReader {
             return task.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             task.cancel(true);
-            throw new BusinessException(ErrorCode.POSTING_NOT_FOUND);
+            throw new BusinessException(ErrorCode.POSTING_NOT_FOUND, TIMEOUT_MESSAGE);
         } catch (InterruptedException e) {
             task.cancel(true);
             Thread.currentThread().interrupt();
