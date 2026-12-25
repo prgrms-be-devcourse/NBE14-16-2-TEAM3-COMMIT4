@@ -296,9 +296,10 @@ describe("공고 목록: 조건", () => {
 
     // 대기 중인 transition 이 없어 React 의 act 를 쓴다. 남은 갱신을 모두 처리한 뒤에 봐야 0번이 뜻이 있다.
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    reactAct(() => void vi.advanceTimersByTime(299));
+    await reactAct(async () => void vi.advanceTimersByTime(299));
     expect(searched()).toEqual([]);
-    reactAct(() => void vi.advanceTimersByTime(1));
+    // apiFetch 는 로그인 토큰을 확인한 뒤에 보내므로 한 박자 늦다.
+    await reactAct(async () => void vi.advanceTimersByTime(1));
     expect(searched()).toEqual(["/skills?query=Kot"]);
   });
 

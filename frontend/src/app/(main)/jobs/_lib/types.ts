@@ -1,5 +1,5 @@
 // 공고 목록·상세 API(`GET /postings`, `GET /postings/{id}`)의 응답 타입.
-import type { CursorPageResponse } from "../../../lib/api/types";
+import type { CursorPageResponse } from "@/lib/api/types";
 
 export type JobCategory =
   | "BACKEND"

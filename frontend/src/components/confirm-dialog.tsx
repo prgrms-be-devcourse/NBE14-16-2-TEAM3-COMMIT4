@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 
 import { Dialog } from "./dialog";
 import styles from "./dialog.module.css";
@@ -33,12 +33,21 @@ export function ConfirmDialog({
   /** 서버의 답을 기다리는 동안 두 버튼과 창 닫기를 막는다. */
   pending?: boolean;
 }) {
+  const descriptionId = useId();
   // `disabled`로 막으면 누른 버튼이 키보드 위치를 잃는다.
   const waiting = pending ? styles.waiting : "";
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} dismissible={!pending}>
-      <p className={`text-sub ${styles.description}`}>{description}</p>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={title}
+      dismissible={!pending}
+      describedBy={descriptionId}
+    >
+      <p id={descriptionId} className={`text-sub ${styles.description}`}>
+        {description}
+      </p>
       <div className={`row ${styles.actions}`}>
         <button
           type="button"

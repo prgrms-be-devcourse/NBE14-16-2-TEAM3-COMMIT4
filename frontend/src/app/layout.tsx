@@ -8,7 +8,6 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { EnterMotion } from "@/components/enter-motion";
-import { SiteHeader } from "@/components/site-header";
 import { THEME_SCRIPT } from "@/lib/theme";
 
 import { Providers } from "./providers";
@@ -27,10 +26,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body>
         <Providers>
-          <div className="app-shell">
-            <SiteHeader />
-            <main>{children}</main>
-          </div>
+          {children}
           <Suspense>
             <EnterMotion />
           </Suspense>
