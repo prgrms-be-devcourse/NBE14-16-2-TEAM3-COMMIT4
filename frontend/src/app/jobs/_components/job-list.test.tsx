@@ -238,7 +238,7 @@ describe("공고 목록: 조건", () => {
     show(<JobList />);
     await screen.findByText("공고 1");
 
-    await press(/^경력/);
+    await press(/^경력.*▾$/);
     await pick("신입");
     await press(/^지역/);
     fireEvent.click(await screen.findByRole("checkbox", { name: "서울" }));
@@ -333,11 +333,11 @@ describe("공고 목록: 조건", () => {
   it("펼친 메뉴는 Esc 와 바깥 누르기로 닫힌다", async () => {
     server();
     show(<JobList />);
-    await press(/^경력/);
+    await press(/^경력.*▾$/);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("checkbox", { name: "신입" })).toBeNull();
 
-    await press(/^경력/);
+    await press(/^경력.*▾$/);
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("checkbox", { name: "신입" })).toBeNull();
   });
@@ -405,7 +405,7 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
     const calls = server();
     show(<JobList />);
 
-    await press(/^경력/);
+    await press(/^경력.*▾$/);
     await pick("신입");
     expect(checked("신입")).toBe(true);
     await pick("1~3년");
@@ -425,7 +425,7 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
 
     await type("개발");
     await vi.waitFor(() => expect(address.waiting).toHaveLength(1));
-    await press(/^경력/);
+    await press(/^경력.*▾$/);
     await pick("신입");
 
     expect(new URLSearchParams(address.waiting.at(-1)!.split("?")[1]).get("q")).toBe("개발");
@@ -447,7 +447,7 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
     address.delayed = true;
     server();
     show(<JobList />);
-    await press(/^경력/);
+    await press(/^경력.*▾$/);
     await pick("신입");
     await pick("신입");
     // 라우터가 중간 주소를 건너뛰고 마지막 것(처음과 같은 주소)만 반영한다.
@@ -479,7 +479,7 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     server();
     show(page);
     await screen.findByText("공고 1");
-    await press(/^경력/);
+    await press(/^경력.*▾$/);
     address.delayed = true;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await send("개발");
@@ -571,6 +571,25 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     expect(box().value).toBe("");
     await pick("신입");
     expect(lastSent().toString()).toBe("career=NEW");
+  });
+
+  it("주소가 바뀌기 전에 상세를 열면, '목록'은 취소된 검색 없이 앞의 조건으로 간다", async () => {
+    address.query = "career=NEW";
+    await sent(
+      <Hideable>
+        <JobList />
+      </Hideable>,
+    );
+
+    // 공고를 열면 라우터는 보낸 주소를 버리고, 목록은 숨는다.
+    await clickLink();
+    await hide();
+    await act(async () => address.apply("/jobs/7"));
+    renderPage(<JobDetail posting={posting()} now={new Date()} />);
+
+    expect(screen.getByRole("link", { name: "목록" }).getAttribute("href")).toBe(
+      "/jobs?career=NEW",
+    );
   });
 
   it("보내기 전에 다른 검색어의 방문 기록으로 가면, 그 검색어를 보여 주고 지우지 않는다", async () => {

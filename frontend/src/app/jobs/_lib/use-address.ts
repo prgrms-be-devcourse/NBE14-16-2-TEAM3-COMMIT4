@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, useOptimistic } from "react";
+import { startTransition, useEffect, useOptimistic } from "react";
+
+import { rememberList } from "./last-list";
 
 /**
  * 목록의 조건을 둔 주소를 읽고 바꾼다.
@@ -11,7 +13,11 @@ import { startTransition, useOptimistic } from "react";
  */
 export function useAddress() {
   const router = useRouter();
-  const [address, setSent] = useOptimistic(useSearchParams().toString());
+  const arrived = useSearchParams().toString();
+  const [address, setSent] = useOptimistic(arrived);
+
+  // 상세의 '목록'이 갈 곳은 실제로 바뀐 주소만 기억한다. 보낸 값은 취소될 수 있다.
+  useEffect(() => rememberList(arrived), [arrived]);
 
   /** 바꿀 때마다 방문 기록을 늘리지 않는다. */
   function change(edit: (params: URLSearchParams) => void) {

@@ -6,10 +6,8 @@ import {
   useInfiniteQuery,
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
-import { useEffect } from "react";
 
 import { fetchPostings, retryServerError } from "../_lib/api";
-import { rememberList } from "../_lib/last-list";
 import { toListQuery } from "../_lib/search-params";
 import type { PostingList } from "../_lib/types";
 import { useAddress } from "../_lib/use-address";
@@ -24,8 +22,6 @@ export function JobList() {
   const [address, change] = useAddress();
   const query = toListQuery(new URLSearchParams(address));
   const keyword = query.get("query");
-
-  useEffect(() => rememberList(address), [address]);
 
   function search(value: string) {
     change((params) => (value ? params.set("q", value) : params.delete("q")));
