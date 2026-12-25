@@ -3,6 +3,7 @@ package com.back.domain.recommendation.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.back.global.security.LoginUser;
@@ -22,6 +23,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** 저장한 점수가 공고와 홈 응답에 보이는지 확인한다. */
 @IntegrationTest
@@ -64,9 +66,12 @@ class RecommendationShownTest {
         return posting;
     }
 
+    private RequestPostProcessor login() {
+        return authentication(new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()));
+    }
+
     private DocumentContext call(String url) throws Exception {
-        return JsonPath.parse(mockMvc.perform(get(url).with(authentication(
-                        new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()))))
+        return JsonPath.parse(mockMvc.perform(get(url).with(login()))
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse()
@@ -133,5 +138,41 @@ class RecommendationShownTest {
                 .containsOnlyNulls();
         assertThat(list.<List<String>>read("$.data.items[?(@.id == " + scored + ")].recommendation.fitLevel"))
                 .containsExactly("HIGH");
+    }
+
+    @Test
+    @DisplayName("직무, 연차, 기술 가운데 하나를 비우면 남아 있는 예전 점수를 보여 주지 않는다")
+    void hiddenWhenProfileNotFilled() throws Exception {
+        long posting = posting(5);
+        service.calculateForUser(userId);
+        assertShown(posting);
+
+        jdbc.update("delete from career_profile_job_categories where user_id = ?", userId);
+        assertHidden(posting);
+        jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", userId);
+        assertShown(posting);
+
+        jdbc.update("update career_profiles set career_years = null where user_id = ?", userId);
+        assertHidden(posting);
+        jdbc.update("update career_profiles set career_years = 0 where user_id = ?", userId);
+        assertShown(posting);
+
+        jdbc.update("delete from career_profile_skills where user_id = ?", userId);
+        assertHidden(posting);
+        // 점수 줄은 남아 있다. 보여 줄 때 거른다
+        assertThat(fixture.scores(userId, posting)).containsExactly("100.00|1|-");
+    }
+
+    private void assertShown(long postingId) throws Exception {
+        assertThat(shown(postingId)).isNotNull();
+        call("/api/v1/postings?view=RECOMMENDED");
+    }
+
+    /** 상세의 추천과 추천 목록. */
+    private void assertHidden(long postingId) throws Exception {
+        assertThat(shown(postingId)).isNull();
+        mockMvc.perform(get("/api/v1/postings?view=RECOMMENDED").with(login()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
     }
 }

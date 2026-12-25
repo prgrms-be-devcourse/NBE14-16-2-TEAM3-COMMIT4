@@ -104,9 +104,9 @@ public class PostingQueryService {
                                 Collectors.toList())));
     }
 
-    /** 추천 점수를 아직 계산하지 않아 커리어 정보가 있으면 빈 목록이다. */
+    /** 추천 점수를 아직 계산하지 않아 커리어 정보를 다 채웠으면 빈 목록이다. */
     private PostingListResponse recommended(Long userId) {
-        if (!careerProfileRepository.existsById(userId)) {
+        if (!careerProfileRepository.isFilled(userId)) {
             throw new BusinessException(ErrorCode.CAREER_PROFILE_REQUIRED);
         }
         return new PostingListResponse(List.of(), null, false, 0);
@@ -122,7 +122,8 @@ public class PostingQueryService {
     }
 
     private Map<Long, Recommendation> recommendationsOf(Long userId, List<JobPosting> postings) {
-        if (userId == null) {
+        // 직무, 연차, 기술을 다 채운 회원에게만 보여 준다. 비우기 전에 계산한 점수가 남아 있을 수 있다
+        if (userId == null || !careerProfileRepository.isFilled(userId)) {
             return Map.of();
         }
         return recommendationScoreRepository.findByUserIdAndPostingInAndTotalScoreIsNotNull(userId, postings).stream()
