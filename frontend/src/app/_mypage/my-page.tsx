@@ -16,8 +16,10 @@ import { AccountPane } from "./account-pane";
 import { CareerPane } from "./career-pane";
 import { DisplayPane } from "./display-pane";
 import styles from "./my-page.module.css";
-import { FIRST_ALERT_DAYS, NotificationPane } from "./notification-pane";
+import { NotificationPane } from "./notification-pane";
 import { WithdrawDialog } from "./withdraw-dialog";
+
+type Tab = (typeof TABS)[number]["key"];
 
 const TABS = [
   { key: "account", label: "내 계정", Icon: PersonIcon },
@@ -30,15 +32,16 @@ const TABS = [
 export function MyPage({
   user,
   open,
+  initialTab = "account",
   onClose,
 }: {
   user: SessionUser;
   open: boolean;
+  initialTab?: Tab;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("account");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [daysBeforeOff, setDaysBeforeOff] = useState(FIRST_ALERT_DAYS);
   const router = useRouter();
   const toast = useToast();
   const { submit: logout, busy } = useSubmit({
@@ -92,13 +95,7 @@ export function MyPage({
               <AccountPane userId={user.id} onWithdraw={() => setWithdrawing(true)} />
             )}
             {tab === "career" && <CareerPane />}
-            {tab === "notifications" && (
-              <NotificationPane
-                userId={user.id}
-                daysBeforeOff={daysBeforeOff}
-                onAlertsOff={setDaysBeforeOff}
-              />
-            )}
+            {tab === "notifications" && <NotificationPane userId={user.id} />}
             {tab === "display" && <DisplayPane />}
           </section>
           <button type="button" className="icon-btn close-btn" aria-label="닫기" onClick={close}>

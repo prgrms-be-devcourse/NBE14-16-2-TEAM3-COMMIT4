@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ComponentProps, useId } from "react";
+import { useId } from "react";
 
 import { useToast } from "@/components/toast";
 import { apiFetch } from "@/lib/api/client";
@@ -18,7 +18,7 @@ type Settings = {
   scheduleAlertDays: number[];
   deadlineAlertDays: number[];
 };
-export type AlertDays = Pick<Settings, "scheduleAlertDays" | "deadlineAlertDays">;
+type AlertDays = Pick<Settings, "scheduleAlertDays" | "deadlineAlertDays">;
 
 const PATH = "/users/me/notification-settings";
 const timeoutMs = QUICK_TIMEOUT_MS;
@@ -41,18 +41,15 @@ const DAYS = [
   { value: 7, label: "7일 전" },
 ];
 /** 가입할 때의 값. 껐던 일정·마감 알림을 다시 켤 때 쓴다. */
-export const FIRST_ALERT_DAYS: AlertDays = { scheduleAlertDays: [3], deadlineAlertDays: [3] };
+const FIRST_ALERT_DAYS: AlertDays = { scheduleAlertDays: [3], deadlineAlertDays: [3] };
+/**
+ * 회원마다 일정·마감 알림을 끄기 전의 시점. 서버에는 켜고 끄는 칸이 없어 끄면 시점이 지워진다.
+ * 실수로 껐다 켠 사람을 위해 기억한다. 이 창은 위쪽 메뉴와 알림 화면에서 따로 열려서 창 밖에 둔다.
+ */
+const daysBeforeOff = new Map<number, AlertDays>();
 
 /** 알림 설정. 저장 버튼 없이 누르면 바로 저장한다. */
-export function NotificationPane({
-  userId,
-  ...lastDays
-}: {
-  userId: number;
-  /** 일정·마감 알림을 끄기 전의 시점. 다른 탭에 다녀와도 남도록 창이 기억한다. */
-  daysBeforeOff: AlertDays;
-  onAlertsOff: (days: AlertDays) => void;
-}) {
+export function NotificationPane({ userId }: { userId: number }) {
   const queryClient = useQueryClient();
   const {
     data: settings,
@@ -67,7 +64,7 @@ export function NotificationPane({
     <>
       <h2>알림 설정</h2>
       {settings ? (
-        <SettingsList userId={userId} settings={settings} {...lastDays} />
+        <SettingsList userId={userId} settings={settings} />
       ) : (
         <PaneState error={error} onRetry={refetch} />
       )}
@@ -75,20 +72,14 @@ export function NotificationPane({
   );
 }
 
-function SettingsList({
-  userId,
-  settings,
-  daysBeforeOff,
-  onAlertsOff,
-}: ComponentProps<typeof NotificationPane> & { settings: Settings }) {
+function SettingsList({ userId, settings }: { userId: number; settings: Settings }) {
   const change = useSaveSettings(userId);
   const { webEnabled, recommendEnabled, scheduleAlertDays, deadlineAlertDays } = settings;
   const alertsOn = scheduleAlertDays.length + deadlineAlertDays.length > 0;
-  // 서버에는 켜고 끄는 칸이 없어 끄면 시점이 지워진다. 실수로 껐다 켠 사람을 위해 기억해 둔다.
 
   function toggleAlerts(on: boolean) {
-    if (on) return change(daysBeforeOff);
-    onAlertsOff({ scheduleAlertDays, deadlineAlertDays });
+    if (on) return change(daysBeforeOff.get(userId) ?? FIRST_ALERT_DAYS);
+    daysBeforeOff.set(userId, { scheduleAlertDays, deadlineAlertDays });
     change({ scheduleAlertDays: [], deadlineAlertDays: [] });
   }
 

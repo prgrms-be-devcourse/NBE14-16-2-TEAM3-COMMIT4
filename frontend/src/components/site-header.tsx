@@ -9,7 +9,8 @@ import { useSession } from "@/lib/auth/session";
 import { useGoToLogin } from "@/lib/auth/use-go-to-login";
 import { toggleTheme } from "@/lib/theme";
 
-import { BellIcon, ThemeIcon } from "./icons";
+import { ThemeIcon } from "./icons";
+import { NotificationBell } from "./notification-bell";
 import styles from "./site-header.module.css";
 
 const MENU = [
@@ -48,12 +49,7 @@ export function SiteHeader() {
             <CurrentMenu />
           </Suspense>
           <span className="grow" />
-          {user && (
-            // 안 읽은 개수(count-badge)는 알림 화면(CM4-33)에서 붙인다.
-            <Link href="/notifications" className="icon-btn" aria-label="알림">
-              <BellIcon />
-            </Link>
-          )}
+          {user && <NotificationBell key={user.id} userId={user.id} />}
           <button
             type="button"
             className="icon-btn"

@@ -145,7 +145,7 @@ describe("서버가 오래 멈췄을 때", () => {
   it("처음 되살리기를 함께 기다린 요청은 다시 기다리지 않고 보낸다", async () => {
     reply = (path) => (path === "/postings" ? ok("목록") : new Promise<never>(() => {}));
     const start = Date.now();
-    let sentAt = 0;
+    let sentAt = Infinity;
     void token.restoreSession();
     void apiFetch("/postings").then(() => (sentAt = Date.now() - start));
     await vi.advanceTimersByTimeAsync(40_000);
