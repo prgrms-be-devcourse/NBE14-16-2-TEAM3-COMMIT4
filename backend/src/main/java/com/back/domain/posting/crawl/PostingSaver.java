@@ -94,14 +94,14 @@ public class PostingSaver {
     }
 
     /**
-     * 회원에게 보이는 제목, 지역, 경력, 마감일이 바뀌었는지. 비어 있던 지역이 채워진 것은 뺀다. 지역 원문을 저장하지 않아 지역 표가 늘어난 것과 가려낼
-     * 수 없다.
+     * 회원에게 보이는 제목, 지역, 경력, 마감일이 바뀌었는지. 비어 있던 지역과 경력이 채워진 것은 뺀다. 지역 표가 늘거나 수집기가 값을 새로 읽게 된 것과
+     * 가려낼 수 없다.
      */
     private static boolean isVisiblyChanged(JobPosting posting, PostingContent content) {
         Region before = posting.getRegion();
         Long afterId = content.region() == null ? null : content.region().getId();
         return !Objects.equals(posting.getTitle(), content.title())
-                || !Objects.equals(posting.getExperience(), content.experience())
+                || (posting.getExperience() != null && !Objects.equals(posting.getExperience(), content.experience()))
                 || !Objects.equals(posting.getDeadline(), content.deadline())
                 || (before != null && !before.getId().equals(afterId));
     }

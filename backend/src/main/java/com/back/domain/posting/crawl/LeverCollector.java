@@ -58,7 +58,7 @@ class LeverCollector extends AtsCollector {
             }
             skip += PAGE_SIZE - 1;
         }
-        return tasks(List.copyOf(jobs.values()), complete);
+        return tasks(session, List.copyOf(jobs.values()), complete);
     }
 
     private static Job job(JsonNode item) {
