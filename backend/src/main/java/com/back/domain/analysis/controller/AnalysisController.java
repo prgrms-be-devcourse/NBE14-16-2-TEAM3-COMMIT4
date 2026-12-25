@@ -4,8 +4,8 @@ import com.back.domain.analysis.dto.AnalysisCurrentResponse;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse;
 import com.back.domain.analysis.dto.AnalysisResultResponse;
 import com.back.domain.analysis.dto.AnalysisStartRequest;
-import com.back.domain.analysis.dto.AnalysisStartResponse;
 import com.back.domain.analysis.dto.AnalysisSummaryResponse;
+import com.back.domain.analysis.dto.ReusedAnalysisResponse;
 import com.back.domain.analysis.service.AnalysisOptionsService;
 import com.back.domain.analysis.service.AnalysisQueryService;
 import com.back.domain.analysis.service.AnalysisRequestService;
@@ -56,9 +56,14 @@ public class AnalysisController {
     }
 
     @PostMapping
-    public ResponseEntity<ApiResponse<AnalysisStartResponse>> start(
+    public ResponseEntity<ApiResponse<?>> start(
             @AuthenticationPrincipal LoginUser loginUser, @Valid @RequestBody AnalysisStartRequest request) {
-        return ResponseEntity.accepted().body(ApiResponse.ok(requestService.start(loginUser.id(), request)));
+        AnalysisRequestService.Started started = requestService.start(loginUser.id(), request);
+        if (started.reusedAnalysisId() == null) {
+            return ResponseEntity.accepted().body(ApiResponse.ok(started.accepted()));
+        }
+        return ResponseEntity.ok(ApiResponse.ok(
+                new ReusedAnalysisResponse(queryService.getResult(loginUser.id(), started.reusedAnalysisId()), true)));
     }
 
     @GetMapping("/current")

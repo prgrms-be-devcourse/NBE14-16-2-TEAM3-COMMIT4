@@ -119,6 +119,72 @@ class AnalysisRequestTest {
         assertThat(logs()).containsExactly("SUCCESS:1");
     }
 
+    @Test
+    @DisplayName("같은 묶음의 결과가 있으면 AI 를 부르지 않고 200 으로 준다. 다시 분석을 고르면 새로 부른다")
+    void reusesDoneResultWithoutAiCall() throws Exception {
+        aiAnswersNothingFound();
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        long first = awaitFinished().path("analysisId").asLong();
+
+        start(body(resumeVersionId, false))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value((int) first))
+                .andExpect(jsonPath("$.data.reused").value(true))
+                .andExpect(jsonPath("$.data.items.length()").value(3));
+        assertThat(prompts).hasSize(1);
+
+        start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+        assertThat(awaitFinished().path("analysisId").asLong()).isNotEqualTo(first);
+        assertThat(prompts).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("공고 내용이 바뀌면 다른 묶음이다")
+    void changedContentIsNewBundle() throws Exception {
+        aiAnswersNothingFound();
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        awaitFinished();
+
+        jdbc.update("update job_postings set content_hash = ? where id = ?", "b".repeat(64), postingId);
+
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        awaitFinished();
+        assertThat(prompts).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("내 문서 버전과 공고 안 버전은 id 가 같아도 다른 묶음이고, 공고 안 버전은 이름에 둘 다 적는다")
+    void sameIdDifferentSourceIsNewBundle() throws Exception {
+        aiAnswersNothingFound();
+        Long applicationId = fixture.addApplication(userId, postingId);
+        Long attached = fixture.attach(applicationId, "RESUME", resumeVersionId);
+        Long fileId = fixture.fileIdOf(resumeVersionId);
+        jdbc.update(
+                "insert into application_document_versions (id, application_document_id, version_no, stored_file_id)"
+                        + " values (?, ?, 2, ?)",
+                resumeVersionId,
+                attached,
+                fileId);
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        awaitFinished();
+
+        start(body(resumeVersionId, false).replace("DOCUMENT_VERSION", "APPLICATION_VERSION"))
+                .andExpect(status().isAccepted());
+
+        long analysisId = awaitFinished().path("analysisId").asLong();
+        assertThat(prompts).hasSize(2);
+        perform(get("/api/v1/analyses/" + analysisId))
+                .andExpect(jsonPath("$.data.documents[0].label").value("이력서 v1, 공고 안 v2"))
+                .andExpect(jsonPath("$.data.applicationId").value(applicationId.intValue()));
+    }
+
+    private void aiAnswersNothingFound() {
+        aiAnswers(prompt -> answer(
+                item(0, "NOT_FOUND", null, null, null),
+                item(1, "NOT_FOUND", null, null, null),
+                item(2, "NOT_FOUND", null, null, null)));
+    }
+
     private Long user() {
         Long id = fixture.createUser();
         jdbc.update("update users set ai_consent_at = now() where id = ?", id);

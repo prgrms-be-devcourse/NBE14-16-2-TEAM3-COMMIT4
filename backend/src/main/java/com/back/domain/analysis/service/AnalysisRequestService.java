@@ -7,6 +7,7 @@ import com.back.domain.ai.service.AiSaved;
 import com.back.domain.analysis.dto.AnalysisStartRequest;
 import com.back.domain.analysis.dto.AnalysisStartResponse;
 import com.back.domain.analysis.entity.AnalysisItemResult;
+import com.back.domain.analysis.entity.AnalysisStatus;
 import com.back.domain.analysis.entity.AnalysisVerdict;
 import com.back.domain.analysis.entity.TailoredAnalysis;
 import com.back.domain.analysis.entity.TailoredAnalysisDocument;
@@ -17,6 +18,8 @@ import com.back.domain.analysis.repository.TailoredAnalysisDocumentRepository;
 import com.back.domain.analysis.repository.TailoredAnalysisItemRepository;
 import com.back.domain.analysis.repository.TailoredAnalysisRepository;
 import com.back.domain.application.entity.Application;
+import com.back.domain.application.entity.ApplicationDocumentVersion;
+import com.back.domain.application.repository.ApplicationDocumentVersionRepository;
 import com.back.domain.application.repository.ApplicationRepository;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.DocumentVersion;
@@ -43,6 +46,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
@@ -62,6 +66,10 @@ import org.springframework.transaction.support.TransactionOperations;
 @RequiredArgsConstructor
 public class AnalysisRequestService {
 
+    /** AI 에 보내는 문서 하나의 길이. 넘는 뒷부분은 보내지 않는다. */
+    private static final int MAX_DOCUMENT_LENGTH = 200_000;
+
+    private final ApplicationDocumentVersionRepository applicationVersionRepository;
     private final JobPostingRepository jobPostingRepository;
     private final PostingRequirementRepository requirementRepository;
     private final DocumentVersionRepository documentVersionRepository;
@@ -78,7 +86,10 @@ public class AnalysisRequestService {
     private final ExecutorService executor = Executors.newThreadPerTaskExecutor(
             Thread.ofVirtual().name("analysis-", 0).factory());
 
-    public AnalysisStartResponse start(Long userId, AnalysisStartRequest request) {
+    /** 접수했으면 accepted, 저장된 결과를 다시 쓰면 reusedAnalysisId 만 있다. */
+    public record Started(AnalysisStartResponse accepted, Long reusedAnalysisId) {}
+
+    public Started start(Long userId, AnalysisStartRequest request) {
         Input input = transaction.execute(status -> read(userId, request));
         // DB 는 마이크로초까지만 담는다
         AnalysisLock lock =
@@ -86,6 +97,13 @@ public class AnalysisRequestService {
         lockRepository.acquire(userId, lock);
         boolean started = false;
         try {
+            Optional<TailoredAnalysis> done = request.forceNew()
+                    ? Optional.empty()
+                    : analysisRepository.findFirstByUserIdAndBundleKeyAndStatusOrderByIdDesc(
+                            userId, input.bundleKey(), AnalysisStatus.DONE);
+            if (done.isPresent()) {
+                return new Started(null, done.get().getId());
+            }
             executor.execute(() -> run(userId, input, lock));
             started = true;
         } finally {
@@ -93,8 +111,11 @@ public class AnalysisRequestService {
                 lockRepository.release(userId, lock);
             }
         }
-        return AnalysisStartResponse.pending(
-                input.postingId(), lock.startedAt().atZone(clock.getZone()).toOffsetDateTime());
+        return new Started(
+                AnalysisStartResponse.pending(
+                        input.postingId(),
+                        lock.startedAt().atZone(clock.getZone()).toOffsetDateTime()),
+                null);
     }
 
     /** 분석에 쓸 것을 한 번에 읽는다. 뒤의 일은 이 값만 본다. */
@@ -103,7 +124,11 @@ public class AnalysisRequestService {
                 .findVisibleWithCompany(request.postingId(), userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         List<Picked> documents = new ArrayList<>();
-        documents.add(pick(userId, DocType.RESUME, request.documents().RESUME()));
+        AnalysisStartRequest.Documents selected = request.documents();
+        pick(userId, posting.getId(), DocType.RESUME, selected.RESUME()).ifPresent(documents::add);
+        pick(userId, posting.getId(), DocType.PORTFOLIO, selected.PORTFOLIO()).ifPresent(documents::add);
+        pick(userId, posting.getId(), DocType.COVER_LETTER, selected.COVER_LETTER())
+                .ifPresent(documents::add);
         return new Input(
                 posting.getId(),
                 posting.getContentHash(),
@@ -113,17 +138,62 @@ public class AnalysisRequestService {
                 documents);
     }
 
-    private Picked pick(Long userId, DocType docType, AnalysisStartRequest.Selection selection) {
-        DocumentVersion version = documentVersionRepository
-                .findByIdAndDocumentUserId(selection.versionId(), userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        StoredFile file = version.getStoredFile();
-        return new Picked(
-                docType,
-                selection.source().name() + ":" + selection.versionId(),
-                file.getId(),
-                label(docType) + " v" + version.getVersionNo(),
-                file.getExtractStatus() == ExtractStatus.SUCCESS ? file.getExtractedText() : null);
+    /** 고르지 않았으면 빈 값. 남의 것, 다른 공고의 공고 안 버전은 없는 것과 같다. */
+    private Optional<Picked> pick(
+            Long userId, Long postingId, DocType docType, AnalysisStartRequest.Selection selection) {
+        if (selection == null) {
+            return Optional.empty();
+        }
+        String version = selection.source().name() + ":" + selection.versionId();
+        return Optional.of(
+                switch (selection.source()) {
+                    case DOCUMENT_VERSION -> {
+                        DocumentVersion found = documentVersionRepository
+                                .findByIdAndDocumentUserId(selection.versionId(), userId)
+                                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+                        requireType(docType, found.getDocument().getDocType());
+                        yield picked(
+                                docType, version, found.getStoredFile(), label(docType) + " v" + found.getVersionNo());
+                    }
+                    case APPLICATION_VERSION -> {
+                        ApplicationDocumentVersion found = applicationVersionRepository
+                                .findById(selection.versionId())
+                                .filter(candidate -> {
+                                    Application application =
+                                            candidate.getApplicationDocument().getApplication();
+                                    return application.getUserId().equals(userId)
+                                            && application.getPosting().getId().equals(postingId);
+                                })
+                                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+                        requireType(docType, found.getApplicationDocument().getDocType());
+                        yield picked(
+                                docType,
+                                version,
+                                found.getStoredFile(),
+                                "%s v%d, 공고 안 v%d"
+                                        .formatted(
+                                                label(docType),
+                                                found.getApplicationDocument()
+                                                        .getSourceVersion()
+                                                        .getVersionNo(),
+                                                found.getVersionNo()));
+                    }
+                });
+    }
+
+    private static void requireType(DocType expected, DocType actual) {
+        if (expected != actual) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+    }
+
+    private static Picked picked(DocType docType, String version, StoredFile file, String label) {
+        String text = null;
+        if (file.getExtractStatus() == ExtractStatus.SUCCESS) {
+            String full = file.getExtractedText();
+            text = full.substring(0, Math.min(full.length(), MAX_DOCUMENT_LENGTH));
+        }
+        return new Picked(docType, version, file.getId(), label, text);
     }
 
     private static String label(DocType docType) {
