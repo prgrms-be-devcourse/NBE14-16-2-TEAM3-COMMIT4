@@ -53,10 +53,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -85,6 +88,7 @@ public class AnalysisRequestService {
     private final AnalysisLockRepository lockRepository;
     private final AiCallService aiCallService;
     private final AiUsageService aiUsageService;
+    private final AnalysisMetrics metrics;
     private final TransactionOperations transaction;
     private final Clock clock;
 
@@ -105,6 +109,7 @@ public class AnalysisRequestService {
         AnalysisLock lock =
                 AnalysisLock.of(input.postingId(), LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
         lockRepository.acquire(userId, lock).ifPresent(current -> {
+            metrics.blocked(ErrorCode.ANALYSIS_IN_PROGRESS);
             throw new BusinessException(
                     ErrorCode.ANALYSIS_IN_PROGRESS,
                     Map.of("postingId", current.postingId(), "startedAt", offset(current.startedAt())));
@@ -119,15 +124,22 @@ public class AnalysisRequestService {
                     : analysisRepository.findFirstByUserIdAndBundleKeyAndStatusOrderByIdDesc(
                             userId, input.bundleKey(), AnalysisStatus.DONE);
             if (done.isPresent()) {
+                metrics.reused();
                 return new Started(null, done.get().getId());
             }
             Optional<UnavailableReason> unavailable = input.unavailableReason();
             if (unavailable.isPresent()) {
                 // AI 를 부르지 않으므로 횟수와 상한을 보지 않고 바로 저장한다
                 transaction.executeWithoutResult(status -> saveUnavailable(userId, input, unavailable.get()));
+                metrics.unavailable(unavailable.get());
                 return new Started(accepted(input, lock), null);
             }
-            aiUsageService.checkAvailable(AiCallType.ANALYSIS, userId);
+            try {
+                aiUsageService.checkAvailable(AiCallType.ANALYSIS, userId);
+            } catch (BusinessException e) {
+                metrics.blocked(e.getErrorCode());
+                throw e;
+            }
             executor.execute(() -> run(userId, input, lock));
             started = true;
         } finally {
@@ -248,10 +260,24 @@ public class AnalysisRequestService {
                             AnalysisAnswer.class,
                             input::isAnsweredBy),
                     answer -> AiSaved.counted(save(userId, input, answer)));
+        } catch (BusinessException e) {
+            // 접수한 뒤에 검토가 남은 상한을 먼저 썼다. AI 를 부르지 않았고 기록도 없다
+            metrics.blocked(e.getErrorCode());
+            log.info("분석을 접수한 뒤 멈춤: {}", e.getErrorCode());
         } catch (RuntimeException e) {
             log.warn("분석하지 못함: {}", e.getClass().getName());
         } finally {
+            Thread.interrupted(); // 서버가 꺼지는 중이면 표시가 켜져 있고, 그대로 두면 Redis 를 부를 수 없다
             lockRepository.release(userId, lock);
+        }
+    }
+
+    /** 서버가 꺼질 때 기다리던 분석을 멈추고, 실패 기록을 남기고 잠금을 풀 시간을 준다. @PreDestroy 는 Redis 연결이 닫힌 뒤라 늦다. */
+    @EventListener(ContextClosedEvent.class)
+    void shutdown() throws InterruptedException {
+        executor.shutdownNow();
+        if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+            log.warn("끝나지 않은 분석이 있습니다.");
         }
     }
 

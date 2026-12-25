@@ -14,9 +14,12 @@ import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.client.AiPrompt;
 import com.back.domain.ai.client.AiReply;
+import com.back.domain.analysis.service.AnalysisRequestService;
 import com.back.domain.document.support.DocumentFixture;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -39,7 +42,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -64,6 +69,12 @@ class AnalysisRequestTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
+
+    @Autowired
+    private AnalysisRequestService requestService;
 
     @MockitoBean
     private AiClient aiClient;
@@ -471,6 +482,78 @@ class AnalysisRequestTest {
         });
         start(body(resumeVersionId, true)).andExpect(status().isAccepted());
         assertThat(awaitFinished().path("progressPercent").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("저장이 중간에 실패하면 결과, 항목, 문서가 하나도 남지 않고 호출은 실패로 남는다")
+    void saveFailureLeavesNoRows() throws Exception {
+        aiAnswers(prompt -> {
+            jdbc.update("delete from posting_requirements where posting_id = ? and kind = 'PREFERRED'", postingId);
+            return answer(
+                    item(0, "NOT_FOUND", null, null, null),
+                    item(1, "NOT_FOUND", null, null, null),
+                    item(2, "NOT_FOUND", null, null, null));
+        });
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        assertThat(awaitFinished().path("status").asString()).isEqualTo("FAILED");
+        assertThat(analysisCount()).isZero();
+        assertThat(logs()).containsExactly("FAILED:0");
+    }
+
+    @Test
+    @DisplayName("다시 쓴 수, 분석 불가 수(이유별), 막힌 요청 수(이유별)를 센다")
+    void countsReusedUnavailableBlocked() throws Exception {
+        aiAnswersNothingFound();
+        start(body(resumeVersionId, false));
+        awaitFinished();
+        double reused = count("ai.analysis.reused");
+        double limit = count("ai.analysis.blocked", "reason", "DAILY_LIMIT");
+        double cap = count("ai.analysis.blocked", "reason", "DAILY_CALL_CAP");
+        double inProgress = count("ai.analysis.blocked", "reason", "IN_PROGRESS");
+        double unreadable = count("ai.analysis.unavailable", "reason", "TEXT_NOT_EXTRACTED");
+
+        start(body(resumeVersionId, false)).andExpect(status().isOk());
+        insertLogs("ANALYSIS", "SUCCESS", true, 5);
+        start(body(resumeVersionId, true));
+        insertLogs("BASE_REVIEW", "FAILED", false, 20);
+        jdbc.update("delete from ai_call_logs where user_id = ? and call_type = 'ANALYSIS'", userId);
+        start(body(resumeVersionId, true));
+        redis.opsForValue().set("lock:analysis:" + userId, "t|" + postingId + "|2026-12-25T10:00:00");
+        start(body(resumeVersionId, true));
+        redis.delete("lock:analysis:" + userId);
+        start(body(version(userId, "RESUME", null), false));
+
+        assertThat(count("ai.analysis.reused")).isEqualTo(reused + 1);
+        assertThat(count("ai.analysis.blocked", "reason", "DAILY_LIMIT")).isEqualTo(limit + 1);
+        assertThat(count("ai.analysis.blocked", "reason", "DAILY_CALL_CAP")).isEqualTo(cap + 1);
+        assertThat(count("ai.analysis.blocked", "reason", "IN_PROGRESS")).isEqualTo(inProgress + 1);
+        assertThat(count("ai.analysis.unavailable", "reason", "TEXT_NOT_EXTRACTED"))
+                .isEqualTo(unreadable + 1);
+    }
+
+    @Test
+    @DisplayName("서버를 끄면 돌던 분석을 실패로 남기고 잠금을 푼다")
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void shutdownRecordsFailureAndReleasesLock() throws Exception {
+        CountDownLatch asked = new CountDownLatch(1);
+        aiAnswers(prompt -> {
+            asked.countDown();
+            await(new CountDownLatch(1));
+            return answer();
+        });
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        await(asked);
+
+        ReflectionTestUtils.invokeMethod(requestService, "shutdown");
+
+        assertThat(redis.hasKey("lock:analysis:" + userId)).isFalse();
+        assertThat(logs()).containsExactly("FAILED:0");
+    }
+
+    private double count(String name, String... tags) {
+        Counter counter = meterRegistry.find(name).tags(tags).counter();
+        return counter == null ? -1 : counter.count();
     }
 
     private int analysisCount() {
