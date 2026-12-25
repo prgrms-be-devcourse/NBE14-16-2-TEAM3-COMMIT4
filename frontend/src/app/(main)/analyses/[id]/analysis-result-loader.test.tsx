@@ -28,17 +28,18 @@ const section = (name: string) =>
 
 describe("분석 결과", () => {
   it("일치율, 한 줄 평가, 확인한 개수를 보여 준다", async () => {
-    const calls = fakeServer(() => ok(result()));
+    const calls = server();
     renderPage(<AnalysisResultLoader id="31" />);
 
     expect(await screen.findByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "필수 요건 일치율 50%" }).textContent).toBe("50%");
     expect(screen.getByText("필수 요건 2개 중 1개에서 근거를 확인했어요.")).toBeTruthy();
+    expect(await screen.findByText(/채움소프트 · 백엔드 개발자/)).toBeTruthy();
     expect(calls).toContain("/analyses/31");
   });
 
   it("필수 요건, 우대사항, 인재상을 나눠 결과를 적는다", async () => {
-    fakeServer(() => ok(result()));
+    server();
     renderPage(<AnalysisResultLoader id="31" />);
     await screen.findByRole("heading", { name: "필수 요건별 결과" });
 
@@ -51,7 +52,7 @@ describe("분석 결과", () => {
   });
 
   it("근거에는 공고 문장과 문서 문장을 함께 둔다", async () => {
-    fakeServer(() => ok(result()));
+    server();
     renderPage(<AnalysisResultLoader id="31" />);
     await screen.findByRole("heading", { name: "필수 요건별 결과" });
 
@@ -66,7 +67,7 @@ describe("분석 결과", () => {
   });
 
   it("보완 제안과 고치면 좋은 문서, 읽은 문서를 보여 준다", async () => {
-    fakeServer(() => ok(result()));
+    server();
     renderPage(<AnalysisResultLoader id="31" />);
     await screen.findByRole("heading", { name: "보완 제안" });
 
