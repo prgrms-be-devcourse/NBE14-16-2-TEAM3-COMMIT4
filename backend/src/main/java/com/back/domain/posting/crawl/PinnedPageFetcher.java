@@ -101,7 +101,7 @@ public class PinnedPageFetcher implements PageFetcher {
             return new FetchedPage(
                     response.getCode(),
                     header(response, "Content-Type", ""),
-                    header(response, "Location", null),
+                    ascii(header(response, "Location", null)),
                     body(response.getEntity()));
         } finally {
             deadline.cancel(false);
@@ -120,6 +120,17 @@ public class PinnedPageFetcher implements PageFetcher {
             throw new PageTooLargeException(null);
         }
         return body;
+    }
+
+    // 머리글은 바이트 하나가 글자 하나로 읽힌다. 인코딩하지 않고 보낸 한글 바이트를 그대로 %XX 로 바꾼다.
+    private static String ascii(String location) {
+        if (location == null) {
+            return null;
+        }
+        StringBuilder result = new StringBuilder();
+        location.chars()
+                .forEach(c -> result.append(c < 0x80 || c > 0xFF ? String.valueOf((char) c) : "%%%02X".formatted(c)));
+        return result.toString();
     }
 
     private static String header(ClassicHttpResponse response, String name, String otherwise) {

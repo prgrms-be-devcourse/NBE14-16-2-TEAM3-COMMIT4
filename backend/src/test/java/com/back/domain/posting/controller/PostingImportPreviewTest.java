@@ -2,13 +2,19 @@ package com.back.domain.posting.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.back.global.security.LoginUser;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 class PostingImportPreviewTest extends PostingImportTestBase {
 
@@ -157,5 +163,96 @@ class PostingImportPreviewTest extends PostingImportTestBase {
                 .andExpect(jsonPath("$.error.code").value("IMPORT_IN_PROGRESS"));
         assertThat(redis.opsForValue().get("lock:import:" + userId)).isEqualTo("other");
         redis.delete("lock:import:" + userId);
+    }
+
+    @Test
+    @DisplayName("한글이 그대로 든 주소는 %XX 로 바꿔 요청하고 저장한다. 바꿔 넣은 것과 같고, 두 번 바꾸지 않는다")
+    void koreanPath() throws Exception {
+        String encoded = url("/%EC%B1%84%EC%9A%A9?q=%EB%B0%B1");
+        page(encoded, "백엔드 개발자", "주요업무");
+
+        preview(userId, url("/채용?q=백"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value(encoded));
+        assertThat(requested).contains(encoded);
+        add(userId, encoded).andExpect(jsonPath("$.data.created").value(true));
+        requested.clear();
+
+        for (String entered : new String[] {url("/채용?q=백"), encoded, url("/%EC%B1%84용?q=백")}) {
+            add(userId, entered).andExpect(jsonPath("$.data.created").value(false));
+        }
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("한글이 그대로 저장된 수집 공고도 찾는다")
+    void koreanCollected() throws Exception {
+        Long collected = collected(url("/채용/1"));
+
+        for (String entered : new String[] {url("/채용/1"), url("/채용/1/")}) {
+            preview(userId, entered)
+                    .andExpect(jsonPath("$.data.existingPostingId").value(collected));
+        }
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("한글 도메인은 punycode 로 바꿔 읽는다")
+    void koreanHost() throws Exception {
+        String converted = "https://xn--3e0b707e." + host + "/1";
+        page(converted, "백엔드 개발자", "주요업무");
+
+        preview(userId, "https://한국." + host + "/1")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value(converted));
+    }
+
+    @Test
+    @DisplayName("바꾸면 안쪽 주소나 막힌 곳이 되는 글자도 바꾼 뒤에 검사한다")
+    void checkedAfterConversion() throws Exception {
+        preview(userId, "https://１２７.0.0.1/1")
+                .andExpect(jsonPath("$.error.code").value("INVALID_URL"));
+        preview(userId, "https://ｗａｎｔｅｄ.co.kr/1")
+                .andExpect(jsonPath("$.error.code").value("POSTING_UNREADABLE"));
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("바꾼 뒤 700자를 넘거나 글자가 깨진 주소는 INVALID_URL")
+    void tooLongOrBroken() throws Exception {
+        for (String entered : new String[] {url("/" + "가".repeat(90)), "https://a／b.한국/1"}) {
+            preview(userId, entered)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("INVALID_URL"));
+        }
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("짝이 없는 대리 문자가 든 주소는 500 이 아니라 INVALID_URL")
+    void loneSurrogate() throws Exception {
+        // 직렬화하면 '?' 로 바뀌므로 JSON 을 글자 그대로 보낸다.
+        mockMvc.perform(post("/api/v1/postings/import/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://" + host + "/\\ud800\"}")
+                        .with(authentication(
+                                new UsernamePasswordAuthenticationToken(new LoginUser(userId), null, List.of()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_URL"));
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("보이지 않는 글자뿐인 제목과 회사는 읽지 않은 것으로 본다")
+    void invisibleValues() throws Exception {
+        html(url("/jobs/1"), """
+                <meta property="og:site_name" content="\u200B\u3164">
+                <meta property="og:title" content="\u200B">
+                <title>백엔드 개발자</title><main>주요업무 자격요건</main>
+                """);
+
+        preview(userId, url("/jobs/1"))
+                .andExpect(jsonPath("$.data.title").value("백엔드 개발자"))
+                .andExpect(jsonPath("$.data.companyName").value(nullValue()));
     }
 }

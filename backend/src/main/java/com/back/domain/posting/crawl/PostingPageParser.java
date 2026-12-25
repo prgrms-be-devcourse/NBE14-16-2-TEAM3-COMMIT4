@@ -122,10 +122,10 @@ final class PostingPageParser {
         return clean((main == null ? copy.body() : main).text());
     }
 
-    /** 빈칸을 하나로 모은다. 남는 것이 없으면 null. */
+    /** 빈칸을 하나로 모은다. 보이는 글자가 남지 않으면 null. */
     private static String clean(String value) {
         String collapsed = value.replaceAll("(?U)\\s+", " ").strip();
-        return collapsed.isEmpty() ? null : collapsed;
+        return collapsed.matches(VisibleText.PATTERN) ? collapsed : null;
     }
 
     private static String cut(String value, int max) {

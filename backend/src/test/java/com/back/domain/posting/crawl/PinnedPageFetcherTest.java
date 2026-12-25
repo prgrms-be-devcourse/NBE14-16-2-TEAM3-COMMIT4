@@ -68,6 +68,15 @@ class PinnedPageFetcherTest {
             exchange.sendResponseHeaders(302, -1);
             exchange.close();
         });
+        serve(server, "/moved-korean", exchange -> {
+            // 한글을 인코딩하지 않고 UTF-8 바이트 그대로 보내는 서버
+            exchange.getResponseHeaders()
+                    .add(
+                            "Location",
+                            new String("/채용?q=%20".getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1));
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
         server.start();
     }
 
@@ -179,6 +188,14 @@ class PinnedPageFetcherTest {
         assertThat(page.status()).isEqualTo(302);
         assertThat(page.location()).isEqualTo("/page");
         assertThat(hits).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("넘기는 주소에 한글이 그대로 있으면 %XX 로 바꿔 준다")
+    void encodesRawLocation() throws Exception {
+        PageFetcher.FetchedPage page = fetcher(loopback, ANY).fetch(uri("pinned.test", "/moved-korean"), "test");
+
+        assertThat(page.location()).isEqualTo("/%EC%B1%84%EC%9A%A9?q=%20");
     }
 
     @Test

@@ -412,4 +412,19 @@ class PostingImportTest extends PostingImportTestBase {
     private int applications(Long user) {
         return count("select count(*) from applications where user_id = ?", user);
     }
+
+    @Test
+    @DisplayName("보이지 않는 글자뿐인 회사와 제목은 빈 값이라 VALIDATION_FAILED")
+    void invisibleNames() throws Exception {
+        page(url("/jobs/1"), "백엔드 개발자", "주요업무");
+
+        for (String blank : new String[] {"", "\u00A0", "\u200B", " \u3164\u200B "}) {
+            add(userId, url("/jobs/1"), blank, "제목")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.fieldErrors.length()").value(1));
+            add(userId, url("/jobs/1"), "지어낸상사", blank)
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+        assertThat(requested).isEmpty();
+    }
 }
