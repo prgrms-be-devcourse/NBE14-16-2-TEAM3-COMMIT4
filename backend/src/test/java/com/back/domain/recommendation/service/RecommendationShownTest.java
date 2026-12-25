@@ -144,6 +144,11 @@ class RecommendationShownTest {
     @DisplayName("직무, 연차, 기술 가운데 하나를 비우면 남아 있는 예전 점수를 보여 주지 않는다")
     void hiddenWhenProfileNotFilled() throws Exception {
         long posting = posting(5);
+        jdbc.update("update job_postings set deadline = '2031-05-10' where id = ?", posting);
+        // 담은 공고의 마감일은 추천이 아니라 그대로 보여야 한다
+        long saved = posting(0);
+        jdbc.update("update job_postings set deadline = '2031-05-11' where id = ?", saved);
+        jdbc.update("insert into applications (user_id, posting_id, status) values (?, ?, 'PREPARING')", userId, saved);
         service.calculateForUser(userId);
         assertShown(posting);
 
@@ -165,14 +170,24 @@ class RecommendationShownTest {
 
     private void assertShown(long postingId) throws Exception {
         assertThat(shown(postingId)).isNotNull();
+        assertThat(deadlines("RECOMMENDED")).contains((int) postingId);
         call("/api/v1/postings?view=RECOMMENDED");
     }
 
-    /** 상세의 추천과 추천 목록. */
+    /** 상세의 추천, 캘린더의 추천 층, 추천 목록. */
     private void assertHidden(long postingId) throws Exception {
         assertThat(shown(postingId)).isNull();
+        assertThat(deadlines("RECOMMENDED")).doesNotContain((int) postingId);
+        // ALL 층의 마감일은 추천 여부와 상관없이 남는다
+        assertThat(deadlines("ALL")).contains((int) postingId);
+        assertThat(deadlines("MY")).hasSize(1);
         mockMvc.perform(get("/api/v1/postings?view=RECOMMENDED").with(login()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
+    }
+
+    private List<Integer> deadlines(String layer) throws Exception {
+        return call("/api/v1/calendar?from=2031-05-01&to=2031-05-31&layers=" + layer)
+                .read("$.data.events[*].postingId");
     }
 }
