@@ -689,6 +689,24 @@ class AnalysisRequestTest {
         }
     }
 
+    @Test
+    @DisplayName("분석 불가를 저장하기 전에 공고 내용이 바뀌면 이전 이유를 저장하지 않는다")
+    void changedBeforeUnavailableSaveStoresNothing() throws Exception {
+        jdbc.update("update job_postings set requirement_status = 'FAILED' where id = ?", postingId);
+        doAnswer(call -> {
+                    Object acquired = call.callRealMethod();
+                    jdbc.update("update job_postings set content_hash = ? where id = ?", "d".repeat(64), postingId);
+                    return acquired;
+                })
+                .when(lockRepository)
+                .acquire(any(), any());
+
+        start(body(resumeVersionId, false)).andExpect(status().isInternalServerError());
+
+        assertThat(analysisCount()).isZero();
+        assertThat(current().isNull()).isTrue();
+    }
+
     private int analysisCount() {
         return jdbc.queryForObject("select count(*) from tailored_analyses where user_id = ?", Integer.class, userId);
     }

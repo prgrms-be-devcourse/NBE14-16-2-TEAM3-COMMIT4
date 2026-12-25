@@ -302,7 +302,7 @@ public class AnalysisRequestService {
 
     private void saveUnavailable(Long userId, Input input, AnalysisLock lock, UnavailableReason reason) {
         lockUser(userId, lock);
-        JobPosting posting = jobPostingRepository.findById(input.postingId()).orElseThrow();
+        JobPosting posting = unchangedPosting(input);
         saveDocuments(
                 analysisRepository.save(TailoredAnalysis.unavailable(
                         userId,
@@ -334,14 +334,19 @@ public class AnalysisRequestService {
         callLogRepository.save(AiCallLog.failed(call, code.name(), null, null));
     }
 
-    /** 결과를 저장한다. 호출 기록과 한 트랜잭션에서 실행된다. */
-    private Long save(Long userId, Input input, AnalysisLock lock, AnalysisAnswer answer) {
-        lockUser(userId, lock);
+    /** 기다리는 사이에 내용이 바뀌었으면 저장하지 않는다. 요건도 바뀌어 항목이나 이유가 맞지 않는다. */
+    private JobPosting unchangedPosting(Input input) {
         JobPosting posting = jobPostingRepository.findById(input.postingId()).orElseThrow();
-        // 기다리는 사이에 내용이 바뀌면 요건도 바뀌어 항목을 이을 수 없다. 저장 실패로 끝나 횟수를 쓰지 않는다
         if (!Objects.equals(posting.getContentHash(), input.contentHash())) {
             throw new IllegalStateException("분석하는 사이에 공고가 바뀜");
         }
+        return posting;
+    }
+
+    /** 결과를 저장한다. 호출 기록과 한 트랜잭션에서 실행된다. */
+    private Long save(Long userId, Input input, AnalysisLock lock, AnalysisAnswer answer) {
+        lockUser(userId, lock);
+        JobPosting posting = unchangedPosting(input);
         Map<Long, PostingRequirement> requirements =
                 requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
                         .collect(Collectors.toMap(PostingRequirement::getId, Function.identity()));
