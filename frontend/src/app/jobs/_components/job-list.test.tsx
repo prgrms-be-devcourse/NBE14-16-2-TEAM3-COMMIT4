@@ -169,13 +169,15 @@ describe("공고 목록: 로그인 없이 보기", () => {
   });
 });
 
-const type = (value: string) =>
-  act(() => {
-    const box = screen.getByRole("searchbox", { name: "공고 검색" });
-    // React 가 입력을 알아채도록 원래 setter 로 값을 넣는다.
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, value);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+/** 검색창에 값을 넣기만 한다. */
+function typeNow(value: string) {
+  const box = screen.getByRole("searchbox", { name: "공고 검색" });
+  // React 가 입력을 알아채도록 원래 setter 로 값을 넣는다.
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, value);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+const type = (value: string) => act(() => typeNow(value));
 
 describe("공고 목록: 검색", () => {
   it("검색어를 넣으면 그 조건으로 부르고, 결과가 없으면 알린다", async () => {
@@ -464,10 +466,12 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
   const box = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "공고 검색" });
   const lastSent = () => new URLSearchParams(address.waiting.at(-1)!.split("?")[1]);
 
-  /** 치기를 멈춘 때를 만든다. act 로 감싸지 않아, 브라우저처럼 마이크로태스크만 돈 뒤 다음 동작이 이어진다. */
+  /** 치기를 멈춘 때를 만든다. 마이크로태스크만 비우고 곧바로 다음 동작을 한다. */
   async function send(value: string) {
-    await type(value);
-    await act(() => vi.advanceTimersByTimeAsync(300));
+    typeNow(value);
+    await Promise.resolve();
+    vi.advanceTimersByTime(300);
+    await Promise.resolve();
   }
 
   /** 경력 메뉴를 열어 둔 채 "개발"을 보낸다. */
@@ -567,6 +571,23 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     expect(box().value).toBe("");
     await pick("신입");
     expect(lastSent().toString()).toBe("career=NEW");
+  });
+
+  it("보내기 전에 다른 검색어의 방문 기록으로 가면, 그 검색어를 보여 주고 지우지 않는다", async () => {
+    address.query = "q=서버";
+    server();
+    show(<JobList />);
+    await screen.findByText("공고 1");
+    await act(async () => address.apply("/jobs"));
+    address.delayed = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await type("개발");
+
+    await travel("/jobs?q=서버");
+    await act(async () => void vi.advanceTimersByTime(300));
+
+    expect(box().value).toBe("서버");
+    expect(address.waiting).toEqual([]);
   });
 
   it("검색어를 보내기 전에 링크를 누르면 보내지 않는다. 옮겨 가는 것을 되돌리지 않는다", async () => {
