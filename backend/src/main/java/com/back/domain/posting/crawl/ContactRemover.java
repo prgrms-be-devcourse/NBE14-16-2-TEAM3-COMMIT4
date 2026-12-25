@@ -29,6 +29,21 @@ public final class ContactRemover {
     private static final String NEXT_REQUIREMENT =
             "(?:지원\\s?자격|응시\\s?자격|자격\\s?요건|자격|우대\\s?사항|우대\\s?내용|우대\\s?조건|우대|필수|학력|경력)[ \\t]*[:：]";
 
+    // "Recruiter:" 나 "담당자" 로 줄이 끝나고 이름이 다음 줄에 있는 곳. 다음 줄이 이름 모양일 때만 지워 요건 줄은 남긴다. 영어 표지는
+    // 콜론이 있거나 그 줄에 표지만 있을 때만 본다.
+    private static final String LINE_MARK = "[ \\t\\-*·" + BULLETS + "]*";
+    private static final String ENGLISH_LABEL = "(?i:recruiter|hiring manager|contact person|contact)";
+    private static final String ENGLISH_WORD =
+            "(?!(?:Requirements|Qualifications|Responsibilities)\\b)\\p{Lu}[\\p{L}'’\\-]*\\.?";
+    private static final Pattern NAME_AFTER_LABEL_LINE = Pattern.compile("(?m)(?:" + CONTACT_WORD + "[ \\t]*[:：]?"
+            + "|(?<![A-Za-z])" + ENGLISH_LABEL + "[ \\t]*[:：]"
+            + "|^" + LINE_MARK + ENGLISH_LABEL + ")"
+            + "[ \\t]*(?:\\r?\\n[ \\t]*)+" + LINE_MARK
+            + "(?:(?:[가-힣A-Za-z]{1,10}(?:팀|부|과|실|센터)[ \\t]+)?"
+            + "(?!(?:신입|전공|성별|연령|서류|마감)(?![가-힣]))" + PERSON + "(?:[ \\t]?" + TITLE + ")?"
+            + "|" + ENGLISH_WORD + "(?:[ \\t]+" + ENGLISH_WORD + "){0,2})"
+            + "(?=[ \\t]*(?:$|[,(/|\\[☎]|" + PHONE + "|" + EMAIL + "))");
+
     // 순서대로 지운다. 이름은 연락처가 남아 있어야 자리를 알 수 있어 먼저 지운다.
     private static final List<Pattern> PATTERNS = List.of(
             // "문의:" 뒤는 그 줄이나 항목 끝, 또는 다음 요건 앞까지
@@ -53,6 +68,8 @@ public final class ContactRemover {
 
     public static String remove(String text) {
         String result = DASHES.matcher(text).replaceAll("-");
+        // 같은 줄 규칙이 표지를 지우기 전에 본다.
+        result = NAME_AFTER_LABEL_LINE.matcher(result).replaceAll("");
         for (Pattern pattern : PATTERNS) {
             result = pattern.matcher(result).replaceAll("");
         }
