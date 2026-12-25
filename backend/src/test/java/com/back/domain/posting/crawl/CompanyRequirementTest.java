@@ -230,6 +230,18 @@ class CompanyRequirementTest {
     }
 
     @Test
+    @DisplayName("한글 담당자 표지 다음 줄의 영어 이름도 보내지 않는다")
+    void englishNameAfterAKoreanLabelIsNotSent() {
+        Long postingId = greenhouse();
+        greenhouseAnswers("&lt;p&gt;담당자:&lt;br&gt;Jane Doe&lt;/p&gt;&lt;p&gt;Excel required&lt;/p&gt;");
+        aiClient.reply(GOOD);
+
+        organizer(true).organize(postingId);
+
+        assertThat(sent()).contains("Excel required").doesNotContain("Jane", "Doe");
+    }
+
+    @Test
     @DisplayName("레버에서 담당자 제목의 목록에 적힌 이름은 보내지 않는다")
     void leverNameUnderAContactHeadingIsNotSent() {
         Long postingId = lever();
