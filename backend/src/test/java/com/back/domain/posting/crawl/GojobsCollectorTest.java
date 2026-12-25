@@ -1,0 +1,227 @@
+package com.back.domain.posting.crawl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.support.TestcontainersConfiguration;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import jakarta.persistence.EntityManager;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 지어낸 화면으로 나라일터 수집기를 끝까지 돌려 DB, 숫자, 로그를 본다. 실제 사이트는 열지 않는다. */
+@SpringBootTest
+@ActiveProfiles("test")
+@Import(TestcontainersConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
+@Transactional
+class GojobsCollectorTest {
+
+    private static final String SITE = "https://www.gojobs.go.kr";
+    private static final String PREFIX = SITE + "/apmView.do?empmnsn=";
+    // 한국 2030-03-10 04시. 협정 세계시로는 아직 3월 9일이다.
+    private static final Clock TODAY = Clock.fixed(Instant.parse("2030-03-09T19:00:00Z"), ZoneId.of("Asia/Seoul"));
+    private static final String LATER = "2030-04-01";
+    // 본문, 첨부, 담당자 자리에 넣는 지어낸 글. 어디에도 남으면 안 된다.
+    private static final String NAME = "가상담당자";
+    private static final String PHONE = "010-0000-0000";
+    private static final String MAIL = "nobody@made-up.example";
+    private static final String SECRET = "본문비밀글 " + NAME + " " + PHONE + " " + MAIL;
+
+    @Autowired
+    private PostingSaver saver;
+
+    @Autowired
+    private PostingCloser closer;
+
+    @Autowired
+    private PostingChangeNotifier notifier;
+
+    @Autowired
+    private JobPostingRepository jobPostingRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    private final FakeSite site = new FakeSite();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+    GojobsCollectorTest() {
+        site.put(SITE + "/robots.txt", 200, "text/plain", null, "User-agent : Googlebot\nDisallow: /search.do\n");
+    }
+
+    private static String listUrl(int page) {
+        return SITE + "/apmList.do?menuNo=401&selMenuNo=400&searchSdate=2030-03-10&pageIndex=" + page;
+    }
+
+    private static String row(int number, String title, String deadline) {
+        return """
+                <tr><td>1</td><td class="ta_l"><div><img alt="교육"/></div>
+                <a href="javascript:fn_apmView('020', '%d')"> %s </a></td>
+                <td> 지어낸교육청 </td><td> 2030-03-01</b> </td><td> %s </td><td> 3 </td></tr>
+                """
+                .formatted(number, title, deadline);
+    }
+
+    private static String row(int number) {
+        return row(number, "직원 채용 " + number, LATER);
+    }
+
+    /** 검색 표와 목록 표, 쪽 번호. 실제 화면처럼 표 제목 안에 줄바꿈이 있다. */
+    private void page(int page, int lastLink, String... rows) {
+        site.html(
+                listUrl(page),
+                """
+                <table><caption>일반채용 모집공고
+                    검색</caption><tr><th>기관명</th><td><input/></td></tr></table>
+                <table><caption>일반채용 모집공고
+                    리스트 - 번호, 공고명</caption>
+                <tr><th>번호</th><th>공고명</th><th>기관명</th><th>게시일</th><th>마감일</th><th>조회</th></tr>
+                %s</table>
+                <div id="paging"><a href="#" onclick="fn_egov_link_page(%d); return false;">끝</a></div>
+                """
+                        .formatted(String.join("", rows), lastLink));
+    }
+
+    /** 한 쪽짜리 목록과 그 다음의 빈 쪽. */
+    private void list(String... rows) {
+        page(1, 1, rows);
+        page(2, 1);
+    }
+
+    private void detail(int number, String workArea) {
+        site.html(
+                PREFIX + number,
+                """
+                <table><tr><th>공고명</th><td>직원 채용</td></tr>
+                <tr><th>근무지역</th><td> %s </td></tr>
+                <tr><th>첨부파일</th><td><a href="/down">%s.hwp</a></td></tr></table>
+                <div class="content">%s</div>
+                """
+                        .formatted(workArea, NAME, SECRET));
+    }
+
+    private CrawlRunner runner(boolean enabled) {
+        CrawlProperties properties = new CrawlProperties(
+                "",
+                "team@jobs.example",
+                enabled ? Map.of("gojobs", new CrawlProperties.Collector(true)) : Map.of(),
+                List.of(),
+                List.of());
+        return new CrawlRunner(
+                List.of(new GojobsCollector(TODAY)),
+                properties,
+                site,
+                new RequestThrottle(() -> 0L, duration -> {}),
+                saver,
+                closer,
+                notifier,
+                new CrawlMetrics(registry));
+    }
+
+    private void crawl() {
+        runner(true).run("all");
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private JobPosting at(int number) {
+        return jobPostingRepository
+                .findByOwnerUserIdIsNullAndSourceUrl(PREFIX + number)
+                .orElseThrow();
+    }
+
+    private List<JobPosting> collected() {
+        return jobPostingRepository.findAll().stream()
+                .filter(posting -> posting.getSourceUrl().startsWith(PREFIX))
+                .toList();
+    }
+
+    private String regionOf(int number) {
+        return at(number).getRegion() == null ? null : at(number).getRegion().getName();
+    }
+
+    @Test
+    @DisplayName("켜지 않으면 아무것도 요청하지 않는다")
+    void isOffByDefault() {
+        list(row(1));
+
+        runner(false).run("all");
+
+        assertThat(site.requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("기관명, 제목, 지역, 마감일, 원문 링크만 저장한다. 담당자 이름과 연락처, 본문은 DB 와 로그에 없다")
+    void savesOnlyFacts(CapturedOutput output) {
+        list(row(1), row(2, "상시 직원 채용", "상시채용"));
+        detail(1, "인천광역시 부평구");
+        detail(2, "서울특별시 종로구");
+
+        crawl();
+
+        JobPosting posting = at(1);
+        assertThat(posting.getCompany().getName()).isEqualTo("지어낸교육청");
+        assertThat(posting.getTitle()).isEqualTo("직원 채용 1");
+        assertThat(posting.getDeadline()).isEqualTo(LocalDate.of(2030, 4, 1));
+        assertThat(regionOf(1)).isEqualTo("인천");
+        assertThat(at(2).getDeadline()).isNull();
+        for (JobPosting saved : collected()) {
+            assertThat(saved.getDescription()).isNull();
+            assertThat(saved.getExperience()).isNull();
+            assertThat(saved.getTitle() + saved.getCompany().getName() + saved.getSourceUrl())
+                    .doesNotContain(NAME, PHONE, MAIL);
+        }
+        assertThat(output).doesNotContain(NAME, PHONE, MAIL, "본문비밀글");
+    }
+
+    @Test
+    @DisplayName("상세 화면 모양이 다르면 그 공고는 저장하지 않고, 화면의 글을 로그에 남기지 않는다")
+    void brokenDetailLeaksNothing(CapturedOutput output) {
+        list(row(1));
+        site.html(PREFIX + 1, "<div>" + SECRET + "</div>");
+
+        crawl();
+
+        assertThat(collected()).isEmpty();
+        assertThat(output).contains("공고 하나 실패").doesNotContain(NAME, PHONE, MAIL, "본문비밀글");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "부산광역시 해운대구|부산",
+                "경기도 광주시|경기",
+                "전라남도 여수시|전남광주",
+                "서울특별시 중구, 서울특별시 종로구|서울",
+                "서울특별시 중구, 경기도 수원시|",
+                "전국|"
+            })
+    @DisplayName("지역은 근무지의 시·도가 한 곳일 때만 채운다")
+    void region(String workArea, String expected) {
+        list(row(1));
+        detail(1, workArea);
+
+        crawl();
+
+        assertThat(regionOf(1)).isEqualTo(expected);
+    }
+}
