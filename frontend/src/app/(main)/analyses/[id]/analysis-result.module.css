@@ -27,6 +27,10 @@
   overflow-wrap: anywhere;
 }
 
+.failed {
+  margin-bottom: var(--space-6);
+}
+
 .foot {
   margin-top: var(--space-6);
 }

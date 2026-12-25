@@ -190,4 +190,28 @@ describe("분석 결과", () => {
     expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "분석 결과" })).toBeTruthy();
   });
+
+  const FAILED = "마지막 분석을 마치지 못했어요. 아래는 이전에 분석한 결과예요.";
+
+  it("같은 공고의 마지막 시도가 실패했으면 이전 결과라고 알린다", async () => {
+    server(result(), { "/analyses/current": () => ok({ postingId: 7, status: "FAILED" }) });
+    renderPage(<AnalysisResultLoader id="31" />);
+
+    expect(await screen.findByText(FAILED)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
+  });
+
+  it.each([
+    ["다른 공고의 실패", () => ok({ postingId: 8, status: "FAILED" })],
+    ["진행 중", () => ok({ postingId: 7, status: "PENDING" })],
+    ["상태를 못 읽음", () => fail(400, "VALIDATION_FAILED", "값을 확인해 주세요.")],
+  ])("%s 에는 실패 안내를 띄우지 않는다", async (_, current) => {
+    const calls = server(result(), { "/analyses/current": current });
+    renderPage(<AnalysisResultLoader id="31" />);
+
+    expect(await screen.findByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
+    await vi.waitFor(() => expect(calls).toContain("/analyses/current"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(FAILED)).toBeNull();
+  });
 });
