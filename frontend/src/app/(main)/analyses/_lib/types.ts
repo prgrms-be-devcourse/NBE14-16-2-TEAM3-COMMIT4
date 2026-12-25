@@ -47,3 +47,5 @@ export type AnalysisCurrent = {
   postingId: number;
   status: "PENDING" | "DONE" | "UNAVAILABLE" | "FAILED";
 } | null;
+
+export type AiUsage = { limit: number; remaining: number };
