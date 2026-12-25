@@ -87,6 +87,54 @@ describe("서버에 닿지 못했을 때", () => {
   });
 });
 
+describe("서버가 오래 멈췄을 때", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const HOUR = 60 * 60 * 1000;
+
+  it("저절로는 세 번만 다시 하고, 다음 요청이나 인터넷이 연결될 때 이어서 한다", async () => {
+    let down = true;
+    reply = (path) => {
+      if (path === "/auth/token/refresh") {
+        return down ? fail(503, "SERVICE_UNAVAILABLE") : ok({ accessToken: OLD });
+      }
+      return ok(path === "/users/me" ? USER : "목록");
+    };
+    await token.restoreSession();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(refreshCount()).toBe(4);
+
+    await apiFetch("/postings");
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(refreshCount()).toBe(5);
+
+    down = false;
+    token.retryRestore();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(changes).toEqual([USER]);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(refreshCount()).toBe(6);
+  });
+
+  it("그사이 다른 요청이 여러 번 있어도 예약은 하나다", async () => {
+    reply = (path) =>
+      path === "/auth/token/refresh" ? fail(503, "SERVICE_UNAVAILABLE") : ok("목록");
+    await token.restoreSession();
+    for (let i = 0; i < 5; i += 1) await apiFetch("/postings");
+    expect(refreshCount()).toBe(6);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(refreshCount()).toBe(9);
+  });
+
+  it("그사이 로그인하면 더 하지 않는다", async () => {
+    reply = () => fail(503, "SERVICE_UNAVAILABLE");
+    await token.restoreSession();
+    token.startSession({ accessToken: OLD, user: USER });
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(refreshCount()).toBe(1);
+  });
+});
+
 describe("만료가 가까울 때", () => {
   const timed = (n: number) => `h.${btoa(JSON.stringify({ sub: "1", iat: 1000, exp: 2800, n }))}.s`;
   beforeEach(() => {

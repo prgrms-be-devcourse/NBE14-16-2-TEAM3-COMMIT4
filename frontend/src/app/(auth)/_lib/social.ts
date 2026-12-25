@@ -42,6 +42,8 @@ const redirectUri = (provider: Provider) => `${window.location.origin}/oauth/${p
  *
  * 시도마다 새 `state`를 만들어 이 탭에만 적어 둔다. 돌아왔을 때 다르면 내가 시작한 로그인이 아니다.
  * (남이 자기 계정의 코드를 담은 링크로 나를 그 계정에 로그인시키는 일을 막는다.)
+ *
+ * @throws {ApiError} 브라우저가 저장소를 막아 적어 두지 못했을 때. 돌아와도 확인할 수 없으므로 보내지 않는다.
  */
 export function beginSocialLogin(provider: Provider): string | null {
   const { url, clientId, extra } = PROVIDERS[provider];
@@ -49,7 +51,11 @@ export function beginSocialLogin(provider: Provider): string | null {
   const state = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  sessionStorage.setItem(storageKey(provider), JSON.stringify({ state, next: currentNext() }));
+  try {
+    sessionStorage.setItem(storageKey(provider), JSON.stringify({ state, next: currentNext() }));
+  } catch {
+    throw storageBlocked();
+  }
   const query = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
@@ -58,6 +64,14 @@ export function beginSocialLogin(provider: Provider): string | null {
     ...extra,
   });
   return `${url}?${query}`;
+}
+
+function storageBlocked() {
+  return new ApiError(
+    0,
+    "STORAGE_BLOCKED",
+    "브라우저가 이 사이트의 저장소를 막고 있어 소셜 로그인을 할 수 없어요. 브라우저 설정에서 허용해 주세요.",
+  );
 }
 
 export type SocialResult =
@@ -85,7 +99,12 @@ export function finishSocialLogin(provider: Provider, query: string): Promise<So
 }
 
 async function finish(provider: Provider, params: URLSearchParams): Promise<SocialResult> {
-  const saved = takeAttempt(provider);
+  let saved: ReturnType<typeof takeAttempt>;
+  try {
+    saved = takeAttempt(provider);
+  } catch {
+    return { type: "failed", next: null, error: storageBlocked() };
+  }
   const next = saved?.next ?? null;
   const state = params.get("state");
   if (!saved || !state || state !== saved.state) {
@@ -109,7 +128,7 @@ async function finish(provider: Provider, params: URLSearchParams): Promise<Soci
   }
 }
 
-/** 적어 둔 `state`를 꺼내면서 지운다. 같은 주소를 다시 열어도 쓸 수 없다. */
+/** 적어 둔 `state`를 꺼내면서 지운다. 같은 주소를 다시 열어도 쓸 수 없다. 저장소가 막혀 있으면 예외가 난다. */
 function takeAttempt(provider: Provider): { state: string; next: string | null } | null {
   const saved = sessionStorage.getItem(storageKey(provider));
   sessionStorage.removeItem(storageKey(provider));

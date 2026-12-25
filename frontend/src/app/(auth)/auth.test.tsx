@@ -9,6 +9,7 @@ import { SessionProvider } from "@/lib/auth/session";
 import { SessionKeeper } from "@/lib/auth/session-keeper";
 import { endSession } from "@/lib/auth/token";
 
+import { PROVIDERS } from "./_lib/social";
 import { LoginForm } from "./login/login-form";
 import { SocialCallback } from "./oauth/[provider]/social-callback";
 import { PasswordReset } from "./password-reset/password-reset";
@@ -59,9 +60,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   endSession();
-  sessionStorage.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
 
 function show(address: string, screenToShow: ReactNode) {
@@ -83,6 +84,14 @@ const type = (label: RegExp, value: string) =>
 const notified = (message: RegExp) =>
   waitFor(() => expect(screen.getByRole("status").textContent).toMatch(message));
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+/** 사이트 저장소를 막은 브라우저처럼 만든다. */
+function blockStorage() {
+  const blocked = () => {
+    throw new DOMException("막힘", "SecurityError");
+  };
+  vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
+}
 
 describe("로그인", () => {
   const submit = () => {
@@ -116,6 +125,15 @@ describe("로그인", () => {
     show("/login?next=//evil.com", <LoginForm />);
     submit();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
+  });
+
+  it("브라우저가 저장소를 막았으면 소셜 사이트로 보내지 않고 알린다", async () => {
+    PROVIDERS.google.clientId = "app-key";
+    blockStorage();
+    show("/login", <LoginForm />);
+    press("구글로 로그인");
+    await notified(/저장소를 막고 있어/);
+    expect(window.location.pathname).toBe("/login");
   });
 
   it("소셜로 가입한 이메일이면 어느 계정인지 알려 준다", async () => {
@@ -260,6 +278,14 @@ describe("소셜 로그인에서 돌아왔을 때", () => {
     attempt("other");
     show("/oauth/naver?code=c&state=s", <SocialCallback />);
     expect(await screen.findByText(/처음부터 다시/)).toBeTruthy();
+    expect(sent("/auth/social/naver")).toHaveLength(0);
+  });
+
+  it("브라우저가 저장소를 막았으면 서버를 부르지 않고 이유와 돌아갈 버튼을 보여 준다", async () => {
+    blockStorage();
+    show("/oauth/naver?code=c&state=s", <SocialCallback />);
+    expect(await screen.findByText(/저장소를 막고 있어/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "로그인 화면으로" })).toBeTruthy();
     expect(sent("/auth/social/naver")).toHaveLength(0);
   });
 

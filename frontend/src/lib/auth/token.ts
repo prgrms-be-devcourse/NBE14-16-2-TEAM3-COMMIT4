@@ -13,6 +13,8 @@ let accessToken: string | null = null;
 let renewAt = Infinity;
 /** 서버에 닿지 못해 되살리기를 끝내지 못했다. 로그인이 끝난 것인지 아직 모른다. */
 let restoreInterrupted = false;
+let restoreRetries = 0;
+let restoreTimer: ReturnType<typeof setTimeout> | undefined;
 let restoring: Promise<SessionUser | null> | null = null;
 let renewing: Promise<string> | null = null;
 let notify: (user: SessionUser | null) => void = () => {};
@@ -28,7 +30,7 @@ export function onSessionChange(listener: (user: SessionUser | null) => void) {
 /** 로그인이나 가입 응답으로 로그인한 상태를 만든다. */
 export function startSession(login: { accessToken: string; user: SessionUser }) {
   setToken(login.accessToken);
-  restoreInterrupted = false;
+  finishRestoring();
   notify(toSessionUser(login.user));
 }
 
@@ -44,18 +46,46 @@ export function restoreSession(): Promise<SessionUser | null> {
   return restoring;
 }
 
-const RESTORE_RETRY_MS = 10_000;
+/** 되살리기를 저절로 다시 하기까지 기다리는 시간. 다 쓰면 다음 요청이나 인터넷이 다시 연결될 때를 기다린다. */
+const RESTORE_RETRY_MS = [10_000, 30_000, 60_000];
+
+function finishRestoring() {
+  restoreInterrupted = false;
+  restoreRetries = 0;
+  clearTimeout(restoreTimer);
+}
+
+/** 예약은 하나만 둔다. 요청이 많아도 되살리기가 여러 갈래로 늘지 않게 한다. */
+function scheduleRestore() {
+  clearTimeout(restoreTimer);
+  const delay = RESTORE_RETRY_MS[restoreRetries];
+  if (delay === undefined) return;
+  restoreTimer = setTimeout(() => {
+    restoreRetries += 1;
+    void getAccessToken().catch(() => {});
+  }, delay);
+}
+
+/** 인터넷이 다시 연결됐을 때 부른다. 멈춘 되살리기가 있으면 처음부터 다시 해 본다. */
+export function retryRestore() {
+  if (!restoreInterrupted) return;
+  restoreRetries = 0;
+  void getAccessToken().catch(() => {});
+}
 
 async function restore(): Promise<SessionUser | null> {
   try {
     const token = await requestAccessToken();
     const user = await requestUser(token);
     setToken(token);
+    finishRestoring();
     return user;
   } catch (error) {
-    if (!isSignedOut(error)) {
+    if (isSignedOut(error)) {
+      finishRestoring();
+    } else if (!accessToken) {
       restoreInterrupted = true;
-      setTimeout(() => void getAccessToken().catch(() => {}), RESTORE_RETRY_MS);
+      scheduleRestore();
     }
     return null;
   }
