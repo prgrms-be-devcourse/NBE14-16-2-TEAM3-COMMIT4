@@ -1,10 +1,10 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import { useSession } from "./session";
-import { onSessionChange, restoreSession } from "./token";
+import { onSessionChange, restoreSession, retryRestore } from "./token";
 
 /** 화면이 열리면 로그인을 되살리고, 로그인한 회원이 바뀌면 화면에 알린다. */
 export function SessionKeeper() {
@@ -20,6 +20,11 @@ export function SessionKeeper() {
       void queryClient.resetQueries();
     });
   }, [setUser, queryClient]);
+
+  useEffect(() => {
+    window.addEventListener("online", retryRestore);
+    return () => window.removeEventListener("online", retryRestore);
+  }, []);
 
   return null;
 }

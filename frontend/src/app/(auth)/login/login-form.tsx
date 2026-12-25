@@ -31,9 +31,13 @@ export function LoginForm() {
   }
 
   function loginWith(provider: Provider) {
-    const url = beginSocialLogin(provider);
-    if (!url) return toast(`${PROVIDERS[provider].name} 로그인은 아직 쓸 수 없어요`);
-    window.location.assign(url);
+    try {
+      const url = beginSocialLogin(provider);
+      if (!url) return toast(`${PROVIDERS[provider].name} 로그인은 아직 쓸 수 없어요`);
+      window.location.assign(url);
+    } catch (error) {
+      toast(errorMessage(error));
+    }
   }
 
   return (
