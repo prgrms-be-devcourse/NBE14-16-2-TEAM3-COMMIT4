@@ -135,6 +135,35 @@ describe("서버가 오래 멈췄을 때", () => {
   });
 });
 
+describe("Refresh 쿠키를 바꾸는 요청", () => {
+  it("끝날 때까지 토큰을 새로 받지 않는다", async () => {
+    let finish = () => {};
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    reply = (path, sent) => {
+      if (path === "/auth/token/refresh") return ok({ accessToken: NEW });
+      return sent === OLD ? fail(401, "TOKEN_EXPIRED") : ok("목록");
+    };
+    token.startSession({ accessToken: OLD, user: USER });
+    const change = token.changeCookie(() => held);
+    const list = apiFetch("/postings");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(refreshCount()).toBe(0);
+    finish();
+    await change;
+    expect(await list).toBe("목록");
+    expect(refreshCount()).toBe(1);
+  });
+
+  it("다른 사람이 로그인했으면 줄 서 있던 일을 막는다", () => {
+    token.startSession({ accessToken: OLD, user: USER });
+    expect(() => token.requireSameUser(1)).not.toThrow();
+    token.startSession({ accessToken: jwt(2), user: { ...USER, id: 2 } });
+    expect(() => token.requireSameUser(1)).toThrow();
+    token.endSession();
+    expect(() => token.requireSameUser(2)).toThrow();
+  });
+});
+
 describe("만료가 가까울 때", () => {
   const timed = (n: number) => `h.${btoa(JSON.stringify({ sub: "1", iat: 1000, exp: 2800, n }))}.s`;
   beforeEach(() => {

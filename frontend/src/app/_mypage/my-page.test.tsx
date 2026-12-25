@@ -221,6 +221,45 @@ describe("알림 설정", () => {
     expect(settings.deadlineAlertDays).toEqual([3]);
   });
 
+  it("끄고 다른 탭에 다녀와도 고른 시점이 돌아온다", async () => {
+    await openMyPage("알림 설정");
+    await screen.findByRole("switch", { name: "일정·마감 알림" });
+    flip("일정·마감 알림");
+    await waitFor(() => expect(settings.scheduleAlertDays).toEqual([]));
+    press("화면 설정");
+    press("알림 설정");
+    flip("일정·마감 알림");
+    await waitFor(() => expect(settings.scheduleAlertDays).toEqual([1, 7]));
+  });
+
+  it("다른 기기에서 바꾼 칸을 옛 값으로 덮지 않는다", async () => {
+    await openMyPage("알림 설정");
+    await screen.findByRole("switch", { name: "웹 알림" });
+    settings = { ...settings, recommendEnabled: true };
+    flip("웹 알림");
+    await waitFor(() => expect(settings.webEnabled).toBe(false));
+    expect(settings.recommendEnabled).toBe(true);
+    await waitFor(() => expect(isOn("추천 공고 알림")).toBe(true));
+  });
+
+  it("줄 서 있던 저장을 다음에 로그인한 사람의 계정으로 보내지 않는다", async () => {
+    await openMyPage("알림 설정");
+    await screen.findByRole("switch", { name: "웹 알림" });
+    let respond = () => {};
+    holds[`PUT ${SETTINGS}`] = new Promise((resolve) => (respond = resolve));
+    flip("웹 알림");
+    flip("추천 공고 알림");
+    act(() => toggleTheme());
+    act(() => toggleTheme());
+    await waitFor(() => expect(sent("PUT", SETTINGS)).toHaveLength(1));
+    act(() => endSession());
+    await signIn({ ...USER, id: 2 });
+    respond();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(sent("PUT", SETTINGS)).toHaveLength(1);
+    expect(screen.getAllByRole("status").every((status) => !status.textContent)).toBe(true);
+  });
+
   it("저장하지 못하면 알리고 서버의 값으로 되돌린다", async () => {
     failures[`PUT ${SETTINGS}`] = { status: 500, code: "INTERNAL_ERROR" };
     await openMyPage("알림 설정");
@@ -288,6 +327,17 @@ describe("로그아웃", () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/jobs"));
     expect(sent("POST", "/auth/logout")).toHaveLength(1);
     await signIn();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("서버가 답하지 않아도 창을 닫을 수 있다", async () => {
+    holds["POST /auth/logout"] = new Promise(() => {});
+    await openMyPage();
+    press("로그아웃");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "로그아웃" }).ariaDisabled).toBe("true"),
+    );
+    press("닫기");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

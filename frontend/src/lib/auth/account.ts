@@ -1,6 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { apiFetch } from "@/lib/api/client";
+import { sendRequest } from "@/lib/api/request";
+import { changeCookie, currentAccessToken, getAccessToken } from "@/lib/auth/token";
 import type { Theme } from "@/lib/theme";
 
 /** 내 계정(명세 1-10) */
@@ -26,19 +28,25 @@ export const accountQuery = (userId: number) =>
     queryFn: ({ signal }) => apiFetch<MyAccount>("/users/me", { signal }),
   });
 
-const patch = <T>(path: string, body: unknown) =>
-  apiFetch<T>(path, { method: "PATCH", body: JSON.stringify(body) });
-
 /** 1-11. 바꿀 칸만 보낸다. */
 export const updateAccount = (body: { nickname?: string; theme?: Theme }) =>
-  patch<MyAccount>("/users/me", body);
+  apiFetch<MyAccount>("/users/me", { method: "PATCH", body: JSON.stringify(body) });
 
-/** 1-12. 다른 기기는 모두 로그아웃된다. */
-export const changePassword = (body: {
+/** 1-12. 다른 기기는 모두 로그아웃되고, 이 기기는 새 Refresh 쿠키를 받는다. */
+export async function changePassword(body: {
   currentPassword: string;
   newPassword: string;
   newPasswordConfirm: string;
-}) => patch<void>("/users/me/password", body);
+}) {
+  await getAccessToken(); // 만료가 가까우면 먼저 새로 받는다.
+  await changeCookie(() =>
+    sendRequest<void>(
+      "/users/me/password",
+      { method: "PATCH", body: JSON.stringify(body) },
+      currentAccessToken(),
+    ),
+  );
+}
 
 /** 1-13. 되돌릴 수 없다. */
 export const withdraw = () => apiFetch<void>("/users/me", { method: "DELETE" });

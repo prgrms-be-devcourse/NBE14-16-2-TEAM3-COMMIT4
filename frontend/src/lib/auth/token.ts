@@ -17,7 +17,10 @@ let restoreRetries = 0;
 let restoreTimer: ReturnType<typeof setTimeout> | undefined;
 let restoring: Promise<SessionUser | null> | null = null;
 let renewing: Promise<string> | null = null;
-let signingOut: Promise<void> | null = null;
+/** Refresh 쿠키를 바꾸거나 지우는 요청. 끝날 때까지 토큰을 새로 받지 않는다. */
+let changingCookie: Promise<unknown> | null = null;
+/** 지금 로그인한 회원 */
+let currentUserId: number | null = null;
 let notify: (user: SessionUser | null) => void = () => {};
 
 /** 로그인한 회원이 바뀌면 알려 준다. `SessionKeeper`만 쓴다. */
@@ -31,6 +34,7 @@ export function onSessionChange(listener: (user: SessionUser | null) => void) {
 /** 로그인이나 가입 응답으로 로그인한 상태를 만든다. */
 export function startSession(login: { accessToken: string; user: SessionUser }) {
   setToken(login.accessToken);
+  currentUserId = login.user.id;
   finishRestoring();
   notify(toSessionUser(login.user));
 }
@@ -38,23 +42,53 @@ export function startSession(login: { accessToken: string; user: SessionUser }) 
 /** 이 화면에서 로그인을 끝낸다. 서버의 Refresh 토큰은 지우지 않는다. */
 export function endSession() {
   accessToken = null;
+  currentUserId = null;
   notify(null);
 }
 
 /** 서버에서도 로그아웃한다(명세 1-5). 실패하면 로그인한 채로 두고 에러를 던진다. */
-export function signOut(): Promise<void> {
-  signingOut ??= requestSignOut().finally(() => {
-    signingOut = null;
-  });
-  return signingOut;
+export async function signOut() {
+  await changeCookie(() =>
+    sendRequest<void>("/auth/logout", {
+      method: "POST",
+      // 서버가 답하지 않아도 끝없이 기다리지 않는다.
+      signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS),
+    }),
+  );
+  endSession();
 }
 
-async function requestSignOut() {
-  // 토큰을 새로 받는 중이면 끝난 뒤에 보낸다. 먼저 보내면 늦게 온 새 Refresh 쿠키가 남아,
-  // 새로고침했을 때 다시 로그인된다.
-  await renewing?.catch(() => {});
-  await sendRequest<void>("/auth/logout", { method: "POST" });
-  endSession();
+const SIGN_OUT_TIMEOUT_MS = 10_000;
+
+/**
+ * Refresh 쿠키를 바꾸거나 지우는 요청을 토큰 새로 받기와 겹치지 않게 보낸다.
+ * 겹치면 늦게 온 쪽의 쿠키가 남아, 로그아웃한 사람이 되살아나거나 비밀번호를 바꾼 사람이 로그아웃된다.
+ *
+ * `send`에서 `apiFetch`를 쓰면 서로 기다려 멈추므로 `sendRequest`를 쓴다.
+ */
+export async function changeCookie<T>(send: () => Promise<T>): Promise<T> {
+  const change = (async () => {
+    await renewing?.catch(() => {});
+    return send();
+  })();
+  changingCookie = change;
+  try {
+    return await change;
+  } finally {
+    if (changingCookie === change) changingCookie = null;
+  }
+}
+
+/** 새로 받지 않고 지금 있는 그대로의 토큰. `changeCookie` 안에서만 쓴다. 그 밖에는 `getAccessToken`. */
+export const currentAccessToken = () => accessToken;
+
+/** 줄 서 있던 일을 시작하기 전에 부른다. 그사이 로그아웃했거나 다른 사람이 로그인했으면 에러를 던진다. */
+export function requireSameUser(userId: number) {
+  if (currentUserId !== userId) throw sessionChanged();
+}
+
+export function isSessionChanged(error: unknown) {
+  return error instanceof ApiError && error.code === SESSION_CHANGED;
 }
 
 /** 새로고침 뒤에 로그인을 되살린다. 되살리지 못하면 null. 여러 번 불러도 한 번만 한다. */
@@ -95,6 +129,7 @@ async function restore(): Promise<SessionUser | null> {
     const token = await requestAccessToken();
     const user = await requestUser(token);
     setToken(token);
+    currentUserId = user.id;
     finishRestoring();
     return user;
   } catch (error) {
@@ -144,7 +179,7 @@ export async function getAccessToken(): Promise<string | null> {
  * 더 이어 갈 수 없으면 로그아웃한 상태로 바꾸고 에러를 던진다.
  */
 export async function renewAccessToken(rejected: string): Promise<string> {
-  await signingOut?.catch(() => {});
+  while (changingCookie) await changingCookie.catch(() => {});
   if (accessToken !== rejected) {
     // 기다리는 사이에 다른 요청이 새로 받았거나, 로그아웃했거나, 다른 계정으로 로그인했다.
     if (accessToken && userIdOf(accessToken) === userIdOf(rejected)) return accessToken;
@@ -204,8 +239,10 @@ function toSessionUser(user: SessionUser): SessionUser {
   return { id, email, nickname, careerProfileFilled, theme };
 }
 
+const SESSION_CHANGED = "SESSION_CHANGED";
+
 function sessionChanged() {
-  return new ApiError(401, "SESSION_CHANGED", "로그인한 계정이 바뀌었어요. 다시 시도해 주세요.");
+  return new ApiError(401, SESSION_CHANGED, "로그인한 계정이 바뀌었어요. 다시 시도해 주세요.");
 }
 
 const userIdOf = (token: string) => readPayload(token).sub ?? null;

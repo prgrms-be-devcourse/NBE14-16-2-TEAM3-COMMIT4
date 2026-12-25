@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { accountQuery, updateAccount } from "@/lib/auth/account";
 import { useSession } from "@/lib/auth/session";
+import { isSessionChanged, requireSameUser } from "@/lib/auth/token";
 import { applyTheme, getTheme, onThemeChosen, type Theme } from "@/lib/theme";
 
 import { useToast } from "./toast";
@@ -23,16 +24,21 @@ export function ThemeKeeper() {
   const choices = useRef(0);
 
   const { mutate: save } = useMutation({
-    mutationFn: (theme: Theme) => updateAccount({ theme }),
+    mutationFn: async ({ userId, theme }: { userId: number; theme: Theme }) => {
+      requireSameUser(userId);
+      await updateAccount({ theme });
+    },
     // 빠르게 여러 번 바꿔도 누른 순서대로 저장한다.
     scope: { id: "theme" },
     networkMode: "always",
-    onError: () => toast("화면 설정을 계정에 저장하지 못했어요"),
+    onError: (error) => {
+      if (!isSessionChanged(error)) toast("화면 설정을 계정에 저장하지 못했어요");
+    },
   });
 
   const choose = useEffectEvent(() => {
     choices.current += 1;
-    if (user) save(getTheme());
+    if (user) save({ userId: user.id, theme: getTheme() });
     else chosenBeforeLogin.current = true;
   });
   useEffect(() => onThemeChosen(() => choose()), []);
@@ -40,7 +46,7 @@ export function ThemeKeeper() {
   const startWith = useEffectEvent(async (userId: number, isCurrent: () => boolean) => {
     if (chosenBeforeLogin.current) {
       chosenBeforeLogin.current = false;
-      save(getTheme());
+      save({ userId, theme: getTheme() });
       return;
     }
     if (user?.theme) {

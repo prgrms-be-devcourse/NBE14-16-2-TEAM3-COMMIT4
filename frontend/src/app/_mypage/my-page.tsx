@@ -16,7 +16,7 @@ import { AccountPane } from "./account-pane";
 import { CareerPane } from "./career-pane";
 import { DisplayPane } from "./display-pane";
 import styles from "./my-page.module.css";
-import { NotificationPane } from "./notification-pane";
+import { FIRST_ALERT_DAYS, NotificationPane } from "./notification-pane";
 import { WithdrawDialog } from "./withdraw-dialog";
 
 const TABS = [
@@ -38,6 +38,7 @@ export function MyPage({
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("account");
   const [withdrawing, setWithdrawing] = useState(false);
+  const [daysBeforeOff, setDaysBeforeOff] = useState(FIRST_ALERT_DAYS);
   const router = useRouter();
   const toast = useToast();
   const { submit: logout, busy } = useSubmit({
@@ -55,7 +56,7 @@ export function MyPage({
 
   return (
     <>
-      <Dialog open={open} onClose={close} title="마이페이지" wide dismissible={!busy}>
+      <Dialog open={open} onClose={close} title="마이페이지" wide>
         <div className={`settings ${styles.layout}`}>
           <nav aria-label="마이페이지">
             <b className="settings-head">마이페이지</b>
@@ -77,7 +78,7 @@ export function MyPage({
             <hr />
             <button
               type="button"
-              className="nav-item"
+              className={`nav-item ${busy ? styles.waiting : ""}`}
               aria-disabled={busy}
               onClick={() => logout(undefined)}
             >
@@ -91,15 +92,16 @@ export function MyPage({
               <AccountPane userId={user.id} onWithdraw={() => setWithdrawing(true)} />
             )}
             {tab === "career" && <CareerPane />}
-            {tab === "notifications" && <NotificationPane userId={user.id} />}
+            {tab === "notifications" && (
+              <NotificationPane
+                userId={user.id}
+                daysBeforeOff={daysBeforeOff}
+                onAlertsOff={setDaysBeforeOff}
+              />
+            )}
             {tab === "display" && <DisplayPane />}
           </section>
-          <button
-            type="button"
-            className="icon-btn close-btn"
-            aria-label="닫기"
-            onClick={() => !busy && close()}
-          >
+          <button type="button" className="icon-btn close-btn" aria-label="닫기" onClick={close}>
             ✕
           </button>
         </div>
