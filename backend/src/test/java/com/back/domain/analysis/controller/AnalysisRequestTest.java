@@ -14,6 +14,7 @@ import com.back.domain.ai.client.AiClient;
 import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.client.AiPrompt;
 import com.back.domain.ai.client.AiReply;
+import com.back.domain.analysis.repository.AnalysisLockRepository;
 import com.back.domain.analysis.service.AnalysisRequestService;
 import com.back.domain.document.support.DocumentFixture;
 import com.back.global.security.LoginUser;
@@ -38,12 +39,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -78,6 +81,9 @@ class AnalysisRequestTest {
 
     @MockitoBean
     private AiClient aiClient;
+
+    @MockitoSpyBean
+    private AnalysisLockRepository lockRepository;
 
     private final List<AiPrompt> prompts = new CopyOnWriteArrayList<>();
 
@@ -554,6 +560,44 @@ class AnalysisRequestTest {
     private double count(String name, String... tags) {
         Counter counter = meterRegistry.find(name).tags(tags).counter();
         return counter == null ? -1 : counter.count();
+    }
+
+    @Test
+    @DisplayName("잠금을 잡았는데 답이 늦어 실패하면 잠금을 풀어, 아무도 안 돌리는 분석이 남지 않는다")
+    void releasesLockWhenAcquireTimesOut() throws Exception {
+        doAnswer(call -> {
+                    call.callRealMethod();
+                    throw new QueryTimeoutException("늦은 답");
+                })
+                .when(lockRepository)
+                .acquire(any(), any());
+
+        start(body(resumeVersionId, false)).andExpect(status().isInternalServerError());
+
+        assertThat(redis.hasKey("lock:analysis:" + userId)).isFalse();
+    }
+
+    @Test
+    @DisplayName("기다리는 사이에 파일이 지워지면 결과는 저장하고 문서는 이름만 남긴다")
+    void keepsOnlyLabelWhenFileDeletedDuringAnalysis() throws Exception {
+        Long fileId = fixture.fileIdOf(resumeVersionId);
+        aiAnswers(prompt -> {
+            jdbc.update(
+                    "delete from documents where id in (select document_id from document_versions where id = ?)",
+                    resumeVersionId);
+            jdbc.update("delete from stored_files where id = ?", fileId);
+            return answer(
+                    item(0, "NOT_FOUND", null, null, null),
+                    item(1, "NOT_FOUND", null, null, null),
+                    item(2, "NOT_FOUND", null, null, null));
+        });
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        JsonNode current = awaitFinished();
+        assertThat(current.path("status").asString()).isEqualTo("DONE");
+        perform(get("/api/v1/analyses/" + current.path("analysisId").asLong()))
+                .andExpect(jsonPath("$.data.documents[0].label").value("이력서 v1"))
+                .andExpect(jsonPath("$.data.documents[0].fileAvailable").value(false));
     }
 
     private int analysisCount() {

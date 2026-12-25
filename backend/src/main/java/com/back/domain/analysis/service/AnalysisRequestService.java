@@ -108,7 +108,7 @@ public class AnalysisRequestService {
         // DB 는 마이크로초까지만 담는다
         AnalysisLock lock =
                 AnalysisLock.of(input.postingId(), LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
-        lockRepository.acquire(userId, lock).ifPresent(current -> {
+        acquire(userId, lock).ifPresent(current -> {
             metrics.blocked(ErrorCode.ANALYSIS_IN_PROGRESS);
             throw new BusinessException(
                     ErrorCode.ANALYSIS_IN_PROGRESS,
@@ -148,6 +148,20 @@ public class AnalysisRequestService {
             }
         }
         return new Started(accepted(input, lock), null);
+    }
+
+    /** 답이 늦어 예외가 나도 Redis 는 나중에 잠금을 잡을 수 있다. 아무도 안 돌리는 분석이 진행 중으로 보이지 않게 한 번 풀어 본다. */
+    private Optional<AnalysisLock> acquire(Long userId, AnalysisLock lock) {
+        try {
+            return lockRepository.acquire(userId, lock);
+        } catch (RuntimeException e) {
+            try {
+                lockRepository.release(userId, lock);
+            } catch (RuntimeException releaseFailure) {
+                e.addSuppressed(releaseFailure);
+            }
+            throw e;
+        }
     }
 
     private AnalysisStartResponse accepted(Input input, AnalysisLock lock) {
