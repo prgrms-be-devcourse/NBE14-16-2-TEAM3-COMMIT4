@@ -530,6 +530,21 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     },
   );
 
+  it("검색어를 보내기 전에 링크를 누르면 보내지 않는다. 옮겨 가는 것을 되돌리지 않는다", async () => {
+    server();
+    renderPage(withMenu);
+    await screen.findByText("공고 1");
+    address.delayed = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    type("개발");
+
+    clickMenu();
+    act(() => void vi.advanceTimersByTime(300));
+
+    expect(address.waiting).toEqual([]);
+    expect(box().value).toBe("");
+  });
+
   it("주소에 반영되기 전에 다른 화면에 갔다 오면, 버려진 검색어가 남지 않는다", async () => {
     const screenAt = (mode: "visible" | "hidden") => (
       <Activity mode={mode}>
