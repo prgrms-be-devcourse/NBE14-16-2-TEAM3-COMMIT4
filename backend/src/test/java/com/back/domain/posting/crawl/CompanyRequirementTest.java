@@ -216,6 +216,20 @@ class CompanyRequirementTest {
     }
 
     @Test
+    @DisplayName("성을 앞에 적거나 꺾쇠에 메일을 붙인 다음 줄의 이름도 보내지 않는다")
+    void nameInAnyShapeOnTheNextLineIsNotSent() {
+        Long postingId = greenhouse();
+        greenhouseAnswers("&lt;p&gt;Recruiter:&lt;br&gt;Doe, Jane&lt;/p&gt;"
+                + "&lt;p&gt;Hiring Manager:&lt;br&gt;John Roe &amp;lt;john@sample.example&amp;gt;&lt;/p&gt;"
+                + "&lt;p&gt;Excel required&lt;/p&gt;");
+        aiClient.reply(GOOD);
+
+        organizer(true).organize(postingId);
+
+        assertThat(sent()).contains("Excel required").doesNotContain("Doe", "Jane", "John", "Roe", "@");
+    }
+
+    @Test
     @DisplayName("레버에서 담당자 제목의 목록에 적힌 이름은 보내지 않는다")
     void leverNameUnderAContactHeadingIsNotSent() {
         Long postingId = lever();
