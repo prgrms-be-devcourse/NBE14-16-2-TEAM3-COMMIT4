@@ -283,6 +283,22 @@ class PostingChangedNotificationTest {
         assertThat(notifications(0)).isEmpty();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"경력만 채워짐, 회계 담당자, '', 경력 3년 이상, 0", "제목도 바뀜, 재무 담당자, '', 경력 3년 이상, 1", "경력이 빠짐, 회계 담당자, 경력 3년 이상, '', 1"
+    })
+    @DisplayName("비어 있던 경력이 채워지기만 한 것은 보내지 않는다")
+    void experienceFilled(String what, String title, String first, String second, int sent) {
+        page(new Facts(before.title(), before.region(), first, before.deadline()));
+        crawl();
+        holder();
+
+        page(new Facts(title, before.region(), second, before.deadline()));
+        crawl();
+
+        assertThat(saved().getExperience()).isEqualTo(second.isEmpty() ? null : second);
+        assertThat(notifications(0)).hasSize(sent);
+    }
+
     @Test
     @DisplayName("한 사람의 알림이 실패해도 공고 변경과 다른 사람의 알림은 저장된다")
     void oneFailureKeepsTheRest(CapturedOutput output) {
