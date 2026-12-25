@@ -8,7 +8,9 @@ import crawlercommons.robots.SimpleRobotRulesParser;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,6 +35,7 @@ public class CrawlSession {
     private final Set<String> apiHosts;
     private final String userAgent;
     private final Map<String, BaseRobotRules> robots = new HashMap<>();
+    private final Set<String> listed = new HashSet<>();
 
     CrawlSession(PageFetcher fetcher, RequestThrottle throttle, Set<String> hosts, String contact) {
         this(fetcher, throttle, hosts, Set.of(), contact);
@@ -46,6 +49,15 @@ public class CrawlSession {
         this.hosts = Set.copyOf(hosts);
         this.apiHosts = Set.copyOf(apiHosts);
         this.userAgent = "ChoichoijongBot (+" + contact + ")";
+    }
+
+    /** 온전히 읽은 회사 목록의 원문 링크를 걸러 낸 공고까지 적는다. 여기 있는 공고는 담지 않았어도 마감하지 않는다. */
+    void addListed(Collection<String> urls) {
+        listed.addAll(urls);
+    }
+
+    Set<String> listed() {
+        return listed;
     }
 
     public Page get(URI uri) {

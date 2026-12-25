@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -97,12 +98,19 @@ class AtsCollectorsTest {
     }
 
     private void crawl(Map<String, CrawlProperties.Collector> enabled, List<String> blocked) {
-        List<PostingCollector> added = collectors.stream()
-                .filter(collector -> collector.key().contains("added"))
-                .toList();
+        run(
+                collectors.stream()
+                        .filter(collector -> collector.key().contains("added"))
+                        .toList(),
+                enabled,
+                blocked);
+    }
+
+    private void run(
+            List<PostingCollector> selected, Map<String, CrawlProperties.Collector> enabled, List<String> blocked) {
         CrawlProperties properties = new CrawlProperties("", "team@jobs.example", enabled, blocked, List.of());
         new CrawlRunner(
-                        added,
+                        selected,
                         properties,
                         site,
                         new RequestThrottle(() -> 0L, duration -> {}),
@@ -145,8 +153,8 @@ class AtsCollectorsTest {
     }
 
     @Test
-    @DisplayName("처음 넣은 8곳은 모두 꺼져 있고 원문 링크 앞부분이 겹치지 않는다")
-    void startsWithEightCompaniesTurnedOff() {
+    @DisplayName("처음 넣은 9곳은 모두 꺼져 있고 원문 링크 앞부분이 겹치지 않는다")
+    void startsWithNineCompaniesTurnedOff() {
         Map<String, String> prefixes = collectors.stream()
                 .filter(collector -> collector.key().matches("(greenhouse|lever)-.*"))
                 .filter(collector -> !collector.key().contains("added"))
@@ -159,18 +167,53 @@ class AtsCollectorsTest {
                         "greenhouse-moloco",
                         "greenhouse-casetify",
                         "greenhouse-sendbird",
+                        "greenhouse-coupang",
                         "lever-zoyi",
                         "lever-matchgroup",
                         "lever-hypebeast")
                 .containsEntry("greenhouse-furiosaai", "https://furiosa.ai/careers?gh_jid=")
                 .containsEntry("greenhouse-sendbird", "https://sendbird.com/careers?gh_jid=")
                 .containsEntry("greenhouse-moloco", "https://job-boards.greenhouse.io/moloco/jobs/")
+                .containsEntry("greenhouse-coupang", "https://www.coupang.jobs/en/jobs/?gh_jid=")
                 .containsEntry("lever-zoyi", "https://jobs.lever.co/zoyi/");
         assertThat(prefixes.keySet()).noneMatch(configured::isEnabled);
         assertThat(prefixes.values())
                 .allSatisfy(prefix -> assertThat(prefixes.values())
                         .filteredOn(other -> other.startsWith(prefix))
                         .hasSize(1));
+    }
+
+    @Test
+    @DisplayName("쿠팡은 한국 공고 356건이 상한에 잘리지 않고 모이며, 두 번 돌려도 늘지 않는다")
+    void collectsEveryCoupangPosting() {
+        String link = "https://www.coupang.jobs/en/jobs/?gh_jid=";
+        String jobs = IntStream.range(0, 667)
+                .mapToObj(i -> """
+                        {"title":"지어낸 직무","location":{"name":"%s"},"absolute_url":"%s%d"}""".formatted(i < 356 ? "Seoul, South Korea" : "Taipei, Taiwan", link, i))
+                .collect(Collectors.joining(","));
+        site.put(
+                "https://boards-api.greenhouse.io/v1/boards/coupang/jobs",
+                200,
+                "application/json",
+                null,
+                "{\"jobs\":[" + jobs + "],\"meta\":{\"total\":667}}");
+        List<PostingCollector> coupang = collectors.stream()
+                .filter(collector -> collector.key().equals("greenhouse-coupang"))
+                .toList();
+        Map<String, CrawlProperties.Collector> enabled =
+                Map.of("greenhouse-coupang", new CrawlProperties.Collector(true));
+
+        run(coupang, enabled, List.of());
+        run(coupang, enabled, List.of());
+
+        assertThat(jobPostingRepository.findAll())
+                .filteredOn(posting -> posting.getSourceUrl().startsWith(link))
+                .hasSize(356)
+                .allSatisfy(posting -> {
+                    assertThat(posting.getCompany().getName()).isEqualTo("쿠팡");
+                    assertThat(posting.getStatus()).isEqualTo(PostingStatus.OPEN);
+                    assertThat(posting.getDescription()).isNull();
+                });
     }
 
     @Test

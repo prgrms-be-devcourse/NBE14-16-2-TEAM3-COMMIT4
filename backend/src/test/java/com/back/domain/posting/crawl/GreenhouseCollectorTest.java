@@ -196,6 +196,97 @@ class GreenhouseCollectorTest {
     }
 
     @Test
+    @DisplayName("목록을 온전히 읽었는데 한국 공고만 없으면 남은 공고를 마감한다")
+    void closesWhenNoKoreanPostingIsLeft() {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+
+        jobs(job(3, "Tokyo, Japan"));
+        crawl();
+
+        assertThat(collected())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("1", PostingStatus.CLOSED, "2", PostingStatus.CLOSED));
+    }
+
+    @Test
+    @DisplayName("근무지 이름만 바뀐 공고는 열린 채 두고, 회사 목록에서 주소가 사라진 공고만 마감한다")
+    void keepsPostingStillInCompanyList() {
+        jobs(job(1, "Seoul"), job(2, "Seoul"));
+        crawl();
+
+        jobs(job(1, "Yeouido"), job(3, "Tokyo, Japan"));
+        crawl();
+
+        assertThat(collected())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("1", PostingStatus.OPEN, "2", PostingStatus.CLOSED));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("한국 공고가 없어 보여도 목록이 온전하지 않거나 읽지 못하면 마감하지 않는다")
+    @ValueSource(strings = {"total", "repeated", "unknownLocation", "noLink", "otherLink", "failed"})
+    void keepsOpenWhenForeignOnlyListIsNotWhole(String broken) {
+        jobs(job(1, "Seoul"));
+        crawl();
+
+        Map<String, Object> foreign = job(3, "Tokyo, Japan");
+        switch (broken) {
+            case "total" -> list(2, List.of(foreign));
+            case "repeated" -> jobs(foreign, foreign);
+            case "unknownLocation" -> jobs(foreign, job(4, ""));
+            case "noLink" -> {
+                foreign.remove("absolute_url");
+                jobs(foreign);
+            }
+            case "otherLink" -> {
+                foreign.put("absolute_url", "https://evil.example?gh_jid=3");
+                jobs(foreign);
+            }
+            default -> site.status(LIST, 500);
+        }
+        crawl();
+
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("한국으로 알아보지 못해 뺀 근무지를 회차마다 한 번, 겹치지 않게 로그에 남긴다")
+    void logsDroppedLocations(CapturedOutput output) {
+        jobs(job(1, "Yeouido"), job(2, "Yeouido"), job(3, "Tokyo,\nJapan"), job(4, "Seoul"));
+
+        crawl();
+
+        assertThat(output.getAll()).containsOnlyOnce("kinds=2 hidden=0 locations=[Tokyo, Japan | Yeouido]");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("연락처, 주소가 섞였거나 지명치고 긴 근무지는 원문 없이 건수만 남긴다")
+    @ValueSource(
+            strings = {
+                "Remote 담당자 someone@example.org",
+                "Remote ＠gildong",
+                "Remote 010-0000-0000",
+                "Remote +82 (10) 0000 0000",
+                "Apply https://apply.example/x",
+                "Remote www.example",
+                "Remote open.example.com/abc",
+                "Remote 담당자 홍길동",
+                "Remote 문의 홍길동",
+                "Remote 연락 홍길동",
+                "Remote Contact Gildong",
+                "Remote RECRUITER Gildong",
+                "Remote. Please contact our recruiter Gildong Hong before you apply"
+            })
+    void hidesUnsafeLocations(String location, CapturedOutput output) {
+        jobs(job(1, location), job(2, "Washington D.C., USA"));
+
+        crawl();
+
+        assertThat(output.getAll())
+                .contains("kinds=1 hidden=1 locations=[Washington D.C., USA]")
+                .doesNotContain(location.substring(7));
+    }
+
+    @Test
     @DisplayName("목록 모양이 아니면 마감하지 않는다")
     void keepsOpenWhenShapeIsUnknown() {
         jobs(job(1, "Seoul"));

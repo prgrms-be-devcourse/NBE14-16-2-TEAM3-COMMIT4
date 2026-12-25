@@ -38,7 +38,7 @@ public class CrawlMetrics {
 
     /** 사라진 공고를 판단하지 않은 이유. */
     public enum SkipReason {
-        /** 목록이 통째로 비었음 */
+        /** 담을 공고가 없는데 빈 목록인지 알 수 없음 */
         EMPTY_LIST,
         /** 공고 실패, 상한, 중간에 멈춤, 주소 앞부분 밖의 링크로 다 알지 못함 */
         INCOMPLETE,

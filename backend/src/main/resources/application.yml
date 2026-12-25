@@ -89,6 +89,7 @@ app:
       moloco: { company: 몰로코 }
       casetify: { company: 케이스티파이 }
       sendbird: { company: 센드버드, link-prefix: "https://sendbird.com/careers?gh_jid=" }
+      coupang: { company: 쿠팡, link-prefix: "https://www.coupang.jobs/en/jobs/?gh_jid=" }
     lever:
       zoyi: { company: 채널톡 }
       matchgroup: { company: 매치그룹 }
