@@ -748,6 +748,29 @@ class AnalysisRequestTest {
         redis.delete(key);
     }
 
+    @Test
+    @DisplayName("분석 불가를 저장하기 전에 공고가 바뀌어 요건을 다시 정리 중이면 409 로 알리고 저장하지 않는다")
+    void changedAndReorganizingBeforeUnavailableSaveIs409() throws Exception {
+        jdbc.update("update job_postings set requirement_status = 'FAILED' where id = ?", postingId);
+        doAnswer(call -> {
+                    Object acquired = call.callRealMethod();
+                    jdbc.update(
+                            "update job_postings set content_hash = ?, requirement_status = 'PENDING' where id = ?",
+                            "e".repeat(64),
+                            postingId);
+                    return acquired;
+                })
+                .when(lockRepository)
+                .acquire(any(), any());
+
+        start(body(resumeVersionId, false))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("REQUIREMENTS_NOT_READY"));
+
+        assertThat(analysisCount()).isZero();
+        assertThat(redis.hasKey("lock:analysis:" + userId)).isFalse();
+    }
+
     private int analysisCount() {
         return jdbc.queryForObject("select count(*) from tailored_analyses where user_id = ?", Integer.class, userId);
     }

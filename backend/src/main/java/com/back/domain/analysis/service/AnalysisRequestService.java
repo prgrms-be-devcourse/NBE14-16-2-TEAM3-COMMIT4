@@ -302,6 +302,12 @@ public class AnalysisRequestService {
 
     private void saveUnavailable(Long userId, Input input, AnalysisLock lock, UnavailableReason reason) {
         lockUser(userId, lock);
+        // 요청 스레드라 바로 알려 줄 수 있다. 바뀐 공고를 다시 정리하는 중이면 기다렸다가 다시 요청하게 한다
+        JobPosting current = jobPostingRepository.findById(input.postingId()).orElseThrow();
+        if (!Objects.equals(current.getContentHash(), input.contentHash())
+                && current.getRequirementStatus() == RequirementStatus.PENDING) {
+            throw new BusinessException(ErrorCode.REQUIREMENTS_NOT_READY);
+        }
         JobPosting posting = unchangedPosting(input);
         saveDocuments(
                 analysisRepository.save(TailoredAnalysis.unavailable(
