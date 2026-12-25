@@ -282,7 +282,7 @@ public class AnalysisRequestService {
             // 접수한 뒤에 검토가 남은 상한을 먼저 썼다. AI 를 부르지 않았고 기록도 없다
             metrics.blocked(e.getErrorCode());
             log.info("분석을 접수한 뒤 멈춤: {}", e.getErrorCode());
-            recordRejected(userId, input, e.getErrorCode());
+            recordRejected(userId, input, lock, e.getErrorCode());
         } catch (RuntimeException e) {
             log.warn("분석하지 못함: {}", e.getClass().getName());
         } finally {
@@ -328,10 +328,18 @@ public class AnalysisRequestService {
     }
 
     /** 접수했는데 부르지 못했다. 남기지 않으면 상태 조회가 이전 결과를 보여 준다. 횟수에 넣지 않는 실패로 적는다. */
-    private void recordRejected(Long userId, Input input, ErrorCode code) {
+    private void recordRejected(Long userId, Input input, AnalysisLock lock, ErrorCode code) {
         LocalDateTime now = LocalDateTime.now(clock);
         AiCall call = new AiCall(userId, AiCallType.ANALYSIS, null, input.postingId(), null, now, now);
-        callLogRepository.save(AiCallLog.failed(call, code.name(), null, null));
+        try {
+            transaction.executeWithoutResult(status -> {
+                // 잠금을 잃은 뒤에 적으면 그 사이 끝난 새 분석이 실패로 보인다
+                lockUser(userId, lock);
+                callLogRepository.save(AiCallLog.failed(call, code.name(), null, null));
+            });
+        } catch (RuntimeException e) {
+            log.warn("거절된 분석을 적지 못함: {}", e.getClass().getName());
+        }
     }
 
     /** 기다리는 사이에 내용이 바뀌었으면 저장하지 않는다. 요건도 바뀌어 항목이나 이유가 맞지 않는다. */

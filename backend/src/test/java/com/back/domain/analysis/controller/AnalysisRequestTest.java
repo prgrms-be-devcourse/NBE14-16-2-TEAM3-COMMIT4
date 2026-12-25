@@ -713,6 +713,41 @@ class AnalysisRequestTest {
         assertThat(current().isNull()).isTrue();
     }
 
+    @Test
+    @DisplayName("거절을 적기 전에 잠금을 잃었으면 실패 기록을 남기지 않는다")
+    void lostLockLeavesNoRejection() throws Exception {
+        String key = "lock:analysis:" + userId;
+        CountDownLatch released = new CountDownLatch(1);
+        // 접수 전 확인을 통과한 바로 뒤에 검토가 마지막 자리를 쓰고, 잠금은 다른 분석이 잡는다
+        doAnswer(call -> {
+                    call.callRealMethod();
+                    CompletableFuture.runAsync(() -> insertLogs("BASE_REVIEW", "SUCCESS", false, 20))
+                            .join();
+                    redis.opsForValue()
+                            .set(key, "other|" + postingId + "|" + LocalDateTime.now(ZoneId.of("Asia/Seoul")));
+                    return null;
+                })
+                .when(aiUsageService)
+                .checkAvailable(AiCallType.ANALYSIS, userId);
+        doAnswer(call -> {
+                    call.callRealMethod();
+                    released.countDown();
+                    return null;
+                })
+                .when(lockRepository)
+                .release(any(), any());
+
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+        await(released);
+
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from ai_call_logs where user_id = ? and call_type = 'ANALYSIS'",
+                        Integer.class,
+                        userId))
+                .isZero();
+        redis.delete(key);
+    }
+
     private int analysisCount() {
         return jdbc.queryForObject("select count(*) from tailored_analyses where user_id = ?", Integer.class, userId);
     }
