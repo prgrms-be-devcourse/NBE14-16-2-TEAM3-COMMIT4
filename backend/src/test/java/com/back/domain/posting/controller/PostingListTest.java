@@ -22,6 +22,7 @@ import com.back.global.security.JwtProvider;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
+import com.back.support.RecommendationFixture;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
@@ -504,6 +505,24 @@ class PostingListTest {
                         .andExpect(jsonPath("$.data.totalCount").value(2)),
                 backend2);
         recommended(userId, "query", "없는검색어").andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("홈의 추천 공고에도 점수가 없는 공고는 나오지 않는다")
+    void homeSkipsUnscored() throws Exception {
+        Long userId = filledUser("list-rec-home@example.com");
+        // 홈은 대표 이력서가 있어야 추천을 준다.
+        new RecommendationFixture(jdbc).base(userId, "RESUME");
+        JobPosting scored = crawled(null);
+        JobPosting unscored = crawled(null);
+        recommend(userId, scored);
+        score(userId, unscored, null, true);
+
+        mockMvc.perform(get("/api/v1/home").with(login(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.data.recommendations.items[*].id",
+                        contains(scored.getId().intValue())));
     }
 
     private Long filledUser(String email) {

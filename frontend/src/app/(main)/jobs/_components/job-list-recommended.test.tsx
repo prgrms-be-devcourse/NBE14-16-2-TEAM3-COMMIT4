@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
@@ -10,11 +11,31 @@ import { fail, fakeServer, ok, renderPage } from "../_lib/test-page";
 import { JobDetail } from "../[id]/job-detail";
 import { JobList } from "./job-list";
 
-const address = vi.hoisted(() => ({ query: "", replaced: [] as string[] }));
+const address = vi.hoisted(() => ({
+  query: "",
+  replaced: [] as string[],
+  listeners: new Set<() => void>(),
+}));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: (href: string) => address.replaced.push(href), push: () => {} }),
-  useSearchParams: () => new URLSearchParams(address.query),
+  useRouter: () => ({
+    replace: (href: string) => {
+      address.replaced.push(href);
+      address.query = href.split("?")[1] ?? "";
+      address.listeners.forEach((notify) => notify());
+    },
+    push: () => {},
+  }),
+  useSearchParams: () =>
+    new URLSearchParams(
+      useSyncExternalStore(
+        (notify) => {
+          address.listeners.add(notify);
+          return () => address.listeners.delete(notify);
+        },
+        () => address.query,
+      ),
+    ),
 }));
 
 const member: SessionUser = {
@@ -128,6 +149,41 @@ describe("추천 공고 보기", () => {
     renderList(member);
 
     expect(await screen.findByText("조건에 맞는 공고가 없어요")).toBeTruthy();
+  });
+});
+
+describe("보기 바꾸기", () => {
+  /** 한쪽 보기의 응답만 오지 않게 한다. */
+  function hang(held: (url: string) => boolean) {
+    const respond = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) =>
+      held(input) ? new Promise<Response>(() => {}) : respond(input, init),
+    );
+  }
+
+  it("추천 공고를 기다리는 동안 전체 공고를 보여 주지 않는다", async () => {
+    fakeServer(() => list(posting()));
+    hang((url) => url.includes("view=RECOMMENDED"));
+    renderList(member);
+    await screen.findByRole("article");
+
+    fireEvent.click(toggle());
+
+    expect(await screen.findByRole("status", { name: "불러오는 중" })).toBeTruthy();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("전체 공고를 기다리는 동안 추천 공고를 보여 주지 않는다", async () => {
+    address.query = "view=recommended";
+    fakeServer(() => list(recommended));
+    hang((url) => !url.includes("view="));
+    renderList(member);
+    await screen.findByRole("article");
+
+    fireEvent.click(screen.getByRole("button", { name: "전체" }));
+
+    expect(await screen.findByRole("status", { name: "불러오는 중" })).toBeTruthy();
+    expect(screen.queryByRole("article")).toBeNull();
   });
 });
 

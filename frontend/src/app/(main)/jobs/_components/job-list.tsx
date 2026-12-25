@@ -2,7 +2,6 @@
 
 import {
   type InfiniteData,
-  keepPreviousData,
   useInfiniteQuery,
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
@@ -44,7 +43,11 @@ export function JobList() {
     queryFn: ({ pageParam, signal }) => fetchPostings(query, pageParam, signal),
     initialPageParam: "",
     getNextPageParam: (page) => page.nextCursor,
-    placeholderData: keepPreviousData,
+    // 검색과 조건만 바뀔 때는 이전 결과를 두고, 보기가 바뀌면 두지 않는다.
+    placeholderData: (previous, previousQuery) =>
+      new URLSearchParams(previousQuery?.queryKey[1]).get("view") === query.get("view")
+        ? previous
+        : undefined,
     retry: retryServerError,
     // 추천 공고는 로그인한 것을 안 뒤에 부른다.
     enabled: !recommended || status === "user",

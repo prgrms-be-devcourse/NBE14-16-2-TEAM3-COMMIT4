@@ -106,8 +106,8 @@ public class PostingQueryRepository {
                 .leftJoin(jobPosting.region, region)
                 .fetchJoin()
                 .join(recommendationScore)
-                .on(recommendationScore.posting.eq(jobPosting), recommendationScore.userId.eq(userId))
-                .where(recommendationScore.recommended.isTrue(), visibleTo(userId), recommendable(today))
+                .on(recommendationScore.posting.eq(jobPosting), recommendedRow(userId))
+                .where(visibleTo(userId), recommendable(today))
                 .orderBy(recommendationScore.totalScore.desc(), jobPosting.id.asc())
                 .limit(limit)
                 .fetch();
@@ -118,14 +118,19 @@ public class PostingQueryRepository {
         return stillOpen(today).and(notTakenDown()).and(jobPosting.sourceRemovedAt.isNull());
     }
 
+    /** 이 회원의 점수 줄 가운데 추천이고 점수가 있는 것. */
+    private static BooleanExpression recommendedRow(Long userId) {
+        return recommendationScore
+                .userId
+                .eq(userId)
+                .and(recommendationScore.recommended.isTrue())
+                .and(recommendationScore.totalScore.isNotNull());
+    }
+
     private static BooleanExpression recommendedTo(Long userId, LocalDate today) {
         return JPAExpressions.selectOne()
                 .from(recommendationScore)
-                .where(
-                        recommendationScore.posting.eq(jobPosting),
-                        recommendationScore.userId.eq(userId),
-                        recommendationScore.recommended.isTrue(),
-                        recommendationScore.totalScore.isNotNull())
+                .where(recommendationScore.posting.eq(jobPosting), recommendedRow(userId))
                 .exists()
                 .and(recommendable(today));
     }
