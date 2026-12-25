@@ -10,15 +10,18 @@ import styles from "../auth.module.css";
 export function SubmitButton({
   busy,
   disabled,
+  primary = true,
   children,
 }: {
   busy: boolean;
   disabled?: boolean;
+  /** 화면의 주요 버튼이 아니면 끈다. */
+  primary?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
-      className={`btn primary ${busy ? styles.waiting : ""}`}
+      className={`btn ${primary ? "primary" : ""} ${busy ? styles.waiting : ""}`}
       disabled={disabled}
       aria-disabled={busy}
     >

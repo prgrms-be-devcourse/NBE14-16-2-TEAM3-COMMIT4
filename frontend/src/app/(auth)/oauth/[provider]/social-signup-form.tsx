@@ -6,6 +6,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import { ApiError } from "@/lib/api/client";
 import { startSession } from "@/lib/auth/token";
+import { keepThemeForNewAccount } from "@/lib/theme";
 
 import { canRetryCode, EmailCodeDialog, useEmailCode } from "../../_components/email-code-dialog";
 import { LeaveWhenSignedIn } from "../../_components/leave-when-signed-in";
@@ -38,6 +39,7 @@ export function SocialSignupForm({
     send: socialSignup,
     once: true,
     onSuccess: (response) => {
+      keepThemeForNewAccount();
       startSession(response);
       toast("가입했어요");
     },

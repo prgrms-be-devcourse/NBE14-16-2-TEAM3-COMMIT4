@@ -4,6 +4,7 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { useToast } from "@/components/toast";
 import { startSession } from "@/lib/auth/token";
+import { keepThemeForNewAccount } from "@/lib/theme";
 
 import { AuthLink } from "../_components/auth-link";
 import { canRetryCode, EmailCodeDialog, useEmailCode } from "../_components/email-code-dialog";
@@ -27,6 +28,7 @@ export function SignupForm() {
     send: signup,
     once: true,
     onSuccess: (response) => {
+      keepThemeForNewAccount();
       startSession(response);
       toast("가입했어요");
     },

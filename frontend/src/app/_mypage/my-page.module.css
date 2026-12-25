@@ -1,0 +1,34 @@
+.layout {
+  overflow-wrap: anywhere;
+}
+
+.pane {
+  gap: 18px;
+}
+
+.avatar {
+  width: 60px;
+  height: 60px;
+  font-size: 25px;
+}
+
+.profile {
+  gap: var(--space-4);
+}
+
+.start {
+  align-self: flex-start;
+}
+
+/* 좁은 화면에서는 공용 창의 높이 제한에 내용이 잘리므로 아래 칸만 스크롤한다. */
+@media (max-width: 860px) {
+  .layout {
+    grid-template-rows: auto minmax(0, 1fr);
+    max-height: 88vh;
+  }
+
+  /* 메뉴가 닫기 버튼 아래로 들어가지 않게 한다. */
+  .layout nav {
+    padding-right: 52px;
+  }
+}

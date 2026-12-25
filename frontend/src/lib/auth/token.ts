@@ -15,6 +15,7 @@ let renewAt = Infinity;
 let restoreInterrupted = false;
 let restoring: Promise<SessionUser | null> | null = null;
 let renewing: Promise<string> | null = null;
+let signingOut: Promise<void> | null = null;
 let notify: (user: SessionUser | null) => void = () => {};
 
 /** 로그인한 회원이 바뀌면 알려 준다. `SessionKeeper`만 쓴다. */
@@ -36,6 +37,22 @@ export function startSession(login: { accessToken: string; user: SessionUser }) 
 export function endSession() {
   accessToken = null;
   notify(null);
+}
+
+/** 서버에서도 로그아웃한다(명세 1-5). 실패하면 로그인한 채로 두고 에러를 던진다. */
+export function signOut(): Promise<void> {
+  signingOut ??= requestSignOut().finally(() => {
+    signingOut = null;
+  });
+  return signingOut;
+}
+
+async function requestSignOut() {
+  // 토큰을 새로 받는 중이면 끝난 뒤에 보낸다. 먼저 보내면 늦게 온 새 Refresh 쿠키가 남아,
+  // 새로고침했을 때 다시 로그인된다.
+  await renewing?.catch(() => {});
+  await sendRequest<void>("/auth/logout", { method: "POST" });
+  endSession();
 }
 
 /** 새로고침 뒤에 로그인을 되살린다. 되살리지 못하면 null. 여러 번 불러도 한 번만 한다. */
@@ -97,6 +114,7 @@ export async function getAccessToken(): Promise<string | null> {
  * 더 이어 갈 수 없으면 로그아웃한 상태로 바꾸고 에러를 던진다.
  */
 export async function renewAccessToken(rejected: string): Promise<string> {
+  await signingOut?.catch(() => {});
   if (accessToken !== rejected) {
     // 기다리는 사이에 다른 요청이 새로 받았거나, 로그아웃했거나, 다른 계정으로 로그인했다.
     if (accessToken && userIdOf(accessToken) === userIdOf(rejected)) return accessToken;
@@ -151,8 +169,9 @@ async function requestUser(token: string) {
 }
 
 /** 내 계정 응답(명세 1-10)에는 휴대폰 번호 같은 값도 있어서 필요한 것만 고른다. */
-function toSessionUser({ id, email, nickname, careerProfileFilled }: SessionUser): SessionUser {
-  return { id, email, nickname, careerProfileFilled };
+function toSessionUser(user: SessionUser): SessionUser {
+  const { id, email, nickname, careerProfileFilled, theme } = user;
+  return { id, email, nickname, careerProfileFilled, theme };
 }
 
 function sessionChanged() {
