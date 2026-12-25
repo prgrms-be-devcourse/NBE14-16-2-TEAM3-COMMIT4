@@ -27,6 +27,9 @@ class GojobsCollector implements PostingCollector {
     private static final String LIST = "https://" + HOST + "/apmList.do?menuNo=401&selMenuNo=400&searchSdate=";
     private static final String OPEN_ENDED = "상시채용";
     private static final Pattern VIEW = Pattern.compile("fn_apmView\\('\\w+',\\s*'(\\d+)'\\)");
+    // 모집이 아닌 알림. "시행계획 공고"는 모집이라 계획만으로는 거르지 않는다.
+    private static final Pattern NOTICE =
+            Pattern.compile("합격|취소|(전형|면접|시험)\\s*결과|면접\\s*(시험|전형)?\\s*(일정|계획)");
 
     private final Clock clock;
 
@@ -54,6 +57,7 @@ class GojobsCollector implements PostingCollector {
         URI uri = URI.create(LIST + LocalDate.now(clock) + "&pageIndex=1");
         Document page = session.get(uri).html();
         return page.select("table:has(caption:contains(모집공고 리스트)) tr:has(td)").stream()
+                .filter(row -> !NOTICE.matcher(row.select("> td:eq(1)").text()).find())
                 .<PostingTask>map(row -> () -> posting(session, row))
                 .toList();
     }

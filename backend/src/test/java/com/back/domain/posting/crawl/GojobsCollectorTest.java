@@ -224,4 +224,41 @@ class GojobsCollectorTest {
 
         assertThat(regionOf(1)).isEqualTo(expected);
     }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "환경미화 공무직 최종합격자 공고",
+                "서류전형 합격자 및 면접시험 일정 공고",
+                "기간제근로자 면접전형 결과 공고",
+                "기간제근로자 면접 일정 안내",
+                "임기제공무원 면접시험 계획 공고",
+                "교육공무직원 대체직원 채용 취소 공고",
+                "임기제공무원 경력경쟁임용시험 일부취소 공고"
+            })
+    @DisplayName("발표, 면접 일정, 취소 공고는 담지 않고 상세도 열지 않는다")
+    void skipsResultNotices(String title) {
+        list(row(1, title, LATER));
+        detail(1, "서울특별시 중구");
+
+        crawl();
+
+        assertThat(collected()).isEmpty();
+        assertThat(site.requested).doesNotContain(PREFIX + 1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {"기간제교원 채용 재공고", "지방공무원 임용시험 시행계획 공고", "면접관 채용 공고", "결과관리 담당 직원 채용 계획 공고"})
+    @DisplayName("재공고와 시행계획 공고처럼 모집하는 공고는 담는다")
+    void keepsRecruitment(String title) {
+        list(row(1, title, LATER));
+        detail(1, "서울특별시 중구");
+
+        crawl();
+
+        assertThat(at(1).getTitle()).isEqualTo(title);
+    }
 }
