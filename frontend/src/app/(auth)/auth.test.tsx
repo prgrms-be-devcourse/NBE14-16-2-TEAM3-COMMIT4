@@ -79,6 +79,9 @@ function show(address: string, screenToShow: ReactNode) {
 }
 const type = (label: RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** 짧은 알림 글이 뜰 때까지 기다린다. */
+const notified = (message: RegExp) =>
+  waitFor(() => expect(screen.getByRole("status").textContent).toMatch(message));
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 describe("로그인", () => {
@@ -119,7 +122,7 @@ describe("로그인", () => {
     replies["/auth/login"] = fail(401, "SOCIAL_ACCOUNT", { provider: "KAKAO" });
     show("/login", <LoginForm />);
     submit();
-    expect(await screen.findByText(/카카오로 로그인해 주세요/)).toBeTruthy();
+    await notified(/카카오로 로그인해 주세요/);
     expect(router.replace).not.toHaveBeenCalled();
   });
 });
@@ -168,7 +171,7 @@ describe("회원가입", () => {
   it("비밀번호 조건이 모자라면 메일을 보내지 않는다", async () => {
     show("/signup", <SignupForm />);
     fill("abcd");
-    expect(await screen.findByText(/비밀번호 조건을 확인해 주세요/)).toBeTruthy();
+    await notified(/비밀번호 조건을 확인해 주세요/);
     expect(sent("/auth/email-codes")).toHaveLength(0);
   });
 
@@ -193,7 +196,7 @@ describe("비밀번호 재설정", () => {
     show("/password-reset", <PasswordReset />);
     type(/이메일/, "a@b.c");
     press("재설정 링크 보내기");
-    expect(await screen.findByText(/메일을 보내지 못했어요/)).toBeTruthy();
+    await notified(/메일을 보내지 못했어요/);
   });
 
   it("기다리는 사이에 화면을 떠났으면 끌고 가지 않는다", async () => {

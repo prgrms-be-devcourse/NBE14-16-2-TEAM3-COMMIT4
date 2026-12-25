@@ -3,7 +3,7 @@
 import { type ReactNode, useId, useLayoutEffect, useReducer, useRef } from "react";
 
 import styles from "./dialog.module.css";
-import { useVisibleToast } from "./toast";
+import { ToastAnnouncement } from "./toast";
 
 /**
  * 가운데 창. 창 밖이나 Esc를 누르면 `onClose`를 부른다.
@@ -19,6 +19,7 @@ export function Dialog({
   title,
   wide = false,
   dismissible = true,
+  describedBy,
   children,
 }: {
   open: boolean;
@@ -26,12 +27,13 @@ export function Dialog({
   title: string;
   wide?: boolean;
   dismissible?: boolean;
+  /** 창이 열릴 때 화면 낭독기가 제목에 이어 읽을 글의 id */
+  describedBy?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const pressedOutside = useRef(false);
   const titleId = useId();
-  const toast = useVisibleToast();
   // 브라우저가 스스로 닫은 횟수. 그때 `open`이 그대로면 아래 effect가 다시 연다.
   const [closedByBrowser, countClose] = useReducer((count: number) => count + 1, 0);
 
@@ -50,6 +52,7 @@ export function Dialog({
       className={wide ? "wide" : undefined}
       aria-label={wide ? title : undefined}
       aria-labelledby={wide ? undefined : titleId}
+      aria-describedby={describedBy}
       // 여닫는 것은 `open`이 정한다. 브라우저가 먼저 닫지 않게 막고 알리기만 한다.
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return; // 안의 파일 고르기를 취소한 것
@@ -79,10 +82,7 @@ export function Dialog({
             {!wide && <h2 id={titleId}>{title}</h2>}
             {children}
           </div>
-          {/* 창이 떠 있으면 화면 낭독기는 창 밖의 알림 글을 읽지 못한다. */}
-          <div role="status" className={styles.announce}>
-            {toast}
-          </div>
+          <ToastAnnouncement />
         </>
       )}
     </dialog>
