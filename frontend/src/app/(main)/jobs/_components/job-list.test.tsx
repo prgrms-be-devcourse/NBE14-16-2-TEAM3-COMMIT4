@@ -15,6 +15,7 @@ import {
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LoginPromptProvider } from "@/components/login-prompt";
 import { startNavigation } from "@/lib/navigation-start";
 
 import { posting } from "../_lib/fixture";
@@ -102,7 +103,11 @@ const hide = () => act(() => flushSync(() => setHidden(true)));
 const comeBack = () => act(() => flushSync(() => setHidden(false)));
 
 function show(page: ReactNode) {
-  renderPage(<Router>{page}</Router>);
+  renderPage(
+    <LoginPromptProvider>
+      <Router>{page}</Router>
+    </LoginPromptProvider>,
+  );
 }
 
 const page = (ids: number[], totalCount = ids.length, nextCursor: string | null = null) => ({
@@ -154,15 +159,14 @@ describe("공고 목록: 로그인 없이 보기", () => {
     expect(calls).toContain("/postings");
   });
 
-  it("추천 공고와 담은 공고는 잠겨 있고, 주소에 있어도 보내지 않는다", async () => {
+  it("담은 공고는 잠겨 있고, 주소에 있어도 보내지 않는다", async () => {
     address.query = "view=saved";
     const calls = server();
     show(<JobList />);
     await screen.findByText("공고 1");
 
-    for (const name of [/추천 공고/, /담은 공고/]) {
-      expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
-    }
+    const saved = screen.getByRole<HTMLButtonElement>("button", { name: /담은 공고/ });
+    expect(saved.disabled).toBe(true);
     expect(calls).toContain("/postings");
   });
 

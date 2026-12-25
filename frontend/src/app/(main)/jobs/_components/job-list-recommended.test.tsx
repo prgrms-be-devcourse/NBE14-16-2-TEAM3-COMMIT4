@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LoginPromptProvider } from "@/components/login-prompt";
+import type { SessionUser } from "@/lib/auth/session";
+
+import { posting } from "../_lib/fixture";
+import { fail, fakeServer, ok, renderPage } from "../_lib/test-page";
+import { JobDetail } from "../[id]/job-detail";
+import { JobList } from "./job-list";
+
+const address = vi.hoisted(() => ({ query: "", replaced: [] as string[] }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: (href: string) => address.replaced.push(href), push: () => {} }),
+  useSearchParams: () => new URLSearchParams(address.query),
+}));
+
+const member: SessionUser = {
+  id: 1,
+  email: "a@example.com",
+  nickname: "회원",
+  careerProfileFilled: true,
+};
+
+const list = (...items: unknown[]) =>
+  ok({ items, nextCursor: null, hasNext: false, totalCount: items.length });
+
+const recommended = posting({ recommendation: { isRecommended: true, fitLevel: "HIGH" } });
+
+beforeEach(() => {
+  address.query = "";
+  address.replaced = [];
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const renderList = (user: SessionUser | null = null) =>
+  renderPage(
+    <LoginPromptProvider>
+      <JobList />
+    </LoginPromptProvider>,
+    user,
+  );
+
+const toggle = () => screen.getByRole("button", { name: /추천 공고/ });
+
+describe("추천 공고 보기", () => {
+  it("로그인 전에 누르면 로그인 안내 창을 띄우고 보기를 바꾸지 않는다", async () => {
+    fakeServer(() => list(posting()));
+    renderList();
+
+    fireEvent.click(toggle());
+
+    expect(await screen.findByText("로그인이 필요한 기능이에요")).toBeTruthy();
+    expect(address.replaced).toEqual([]);
+  });
+
+  it("로그인 전에 주소로 들어오면 서버를 부르지 않고 로그인 안내를 보여 준다", async () => {
+    address.query = "view=recommended";
+    const calls = fakeServer(() => list(recommended));
+    renderList();
+
+    expect(await screen.findByText("로그인하면 내 서류와 맞는 공고를 볼 수 있어요.")).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it("회원이 누르면 주소에 보기를 둔다", () => {
+    fakeServer(() => list(posting()));
+    renderList(member);
+
+    fireEvent.click(toggle());
+
+    expect(address.replaced).toEqual(["/jobs?view=recommended"]);
+  });
+
+  it("추천 공고를 불러와 추천 표시를 붙이고, 마감 공고 숨기기는 감춘다", async () => {
+    address.query = "view=recommended";
+    const calls = fakeServer(() => list(recommended));
+    renderList(member);
+
+    expect(await screen.findByText("추천 · 맞는 정도 높음")).toBeTruthy();
+    expect(calls).toEqual(["/postings?view=RECOMMENDED"]);
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("커리어 정보를 다 채우지 않았으면 채우라고 안내한다", async () => {
+    address.query = "view=recommended";
+    fakeServer(() => fail(409, "CAREER_PROFILE_REQUIRED", "커리어 정보가 필요해요"));
+    renderList(member);
+
+    expect(await screen.findByText("커리어 정보를 넣으면 볼 수 있어요")).toBeTruthy();
+  });
+
+  it("로그인이 끝난 요청이면 로그인 안내를 보여 준다", async () => {
+    address.query = "view=recommended";
+    fakeServer(() => fail(401, "TOKEN_EXPIRED", "로그인이 만료됐어요"));
+    renderList(member);
+
+    expect(await screen.findByText("로그인하면 내 서류와 맞는 공고를 볼 수 있어요.")).toBeTruthy();
+  });
+
+  it("추천이 없으면 프로필과 이력서를 채워 보라고 안내한다", async () => {
+    address.query = "view=recommended";
+    fakeServer(() => list());
+    renderList(member);
+
+    expect(await screen.findByText("추천할 공고가 없어요")).toBeTruthy();
+    expect(
+      screen.getByText("커리어 프로필에서 스킬을 추가하거나 이력서를 올려 보세요."),
+    ).toBeTruthy();
+  });
+
+  it("조건을 걸어 비었으면 조건에 맞는 공고가 없다고 한다", async () => {
+    address.query = "view=recommended&job=BACKEND";
+    fakeServer(() => list());
+    renderList(member);
+
+    expect(await screen.findByText("조건에 맞는 공고가 없어요")).toBeTruthy();
+  });
+});
+
+describe("추천 표시", () => {
+  it("추천이 아니거나 점수가 없는 공고에는 붙이지 않는다", async () => {
+    fakeServer(() =>
+      list(posting({ recommendation: { isRecommended: false, fitLevel: "HIGH" } }), {
+        ...posting(),
+        id: 8,
+      }),
+    );
+    renderList(member);
+
+    await screen.findAllByRole("article");
+    expect(screen.queryByText(/맞는 정도/)).toBeNull();
+  });
+
+  it("상세에도 붙인다", () => {
+    renderPage(<JobDetail posting={recommended} now={new Date()} />, member);
+
+    expect(screen.getByText("추천 · 맞는 정도 높음")).toBeTruthy();
+  });
+});

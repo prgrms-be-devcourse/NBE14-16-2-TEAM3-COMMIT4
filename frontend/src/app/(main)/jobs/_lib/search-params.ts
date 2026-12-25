@@ -10,9 +10,13 @@ const LIST_CONDITIONS: [string, string, (value: string) => boolean][] = [
   ["job", "jobCategories", (value) => Object.hasOwn(JOB_CATEGORY_NAMES, value)],
 ];
 
-/** 로그인 연결(CM4-31) 전이라 보기(view)는 보내지 않는다. 서버의 처음 값이 전체다. */
+/** 보기(view)는 추천 공고만 보낸다. 서버의 처음 값이 전체다. */
 export function toListQuery(address: URLSearchParams): URLSearchParams {
   const query = new URLSearchParams();
+
+  if (address.get("view") === "recommended") {
+    query.set("view", "RECOMMENDED");
+  }
 
   // 서버는 두 글자부터 100글자까지 받는다.
   const keyword = (address.get("q") ?? "").trim().slice(0, 100).trim();

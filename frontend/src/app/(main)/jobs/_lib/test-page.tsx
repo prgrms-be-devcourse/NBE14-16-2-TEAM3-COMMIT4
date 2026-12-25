@@ -4,9 +4,15 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 
-export function renderPage(page: ReactNode) {
+import { SessionProvider, type SessionUser } from "@/lib/auth/session";
+
+export function renderPage(page: ReactNode, user: SessionUser | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
-  return render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={client}>
+      <SessionProvider initialUser={user}>{page}</SessionProvider>
+    </QueryClientProvider>,
+  );
 }
 
 export const ok = (data: unknown) => Response.json({ success: true, data });

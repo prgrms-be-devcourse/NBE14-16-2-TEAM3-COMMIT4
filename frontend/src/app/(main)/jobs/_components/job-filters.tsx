@@ -128,6 +128,8 @@ export function JobFilters({
     })),
   );
   const hideClosed = query.get("hideClosed") !== "false";
+  // 추천 공고는 접수 중인 것만 나와서 숨기기를 눌러도 같다.
+  const canHideClosed = query.get("view") !== "RECOMMENDED";
   const menu = filters.find((filter) => filter.key === open);
   // 서버에서 받는 보기는 지역과 기술이다.
   const source = open === "region" ? regions : open === "skill" ? foundSkills : null;
@@ -195,21 +197,25 @@ export function JobFilters({
           </div>
         )}
         <span className="grow" />
-        <div className="row">
-          <span className="text-sub" id="hide-closed">
-            마감 공고 숨기기
-          </span>
-          <button
-            type="button"
-            className={hideClosed ? "switch is-on" : "switch"}
-            role="switch"
-            aria-checked={hideClosed}
-            aria-labelledby="hide-closed"
-            onClick={() =>
-              change((params) => (hideClosed ? params.set("closed", "1") : params.delete("closed")))
-            }
-          />
-        </div>
+        {canHideClosed && (
+          <div className="row">
+            <span className="text-sub" id="hide-closed">
+              마감 공고 숨기기
+            </span>
+            <button
+              type="button"
+              className={hideClosed ? "switch is-on" : "switch"}
+              role="switch"
+              aria-checked={hideClosed}
+              aria-labelledby="hide-closed"
+              onClick={() =>
+                change((params) =>
+                  hideClosed ? params.set("closed", "1") : params.delete("closed"),
+                )
+              }
+            />
+          </div>
+        )}
       </div>
 
       {chips.length > 0 && (

@@ -61,8 +61,8 @@ export type PostingSummary = {
   isNew: boolean;
   sourceRemoved: boolean;
   myApplication: { id: number; status: ApplicationStatus } | null;
-  /** 추천 점수가 나오기 전(CM4-75)에는 늘 null */
-  recommendation: null;
+  /** 로그인 전, 커리어 정보를 다 채우지 않았거나 점수가 없으면 null */
+  recommendation: { isRecommended: boolean; fitLevel: "HIGH" | "MEDIUM" | "LOW" } | null;
 };
 
 export type PostingList = CursorPageResponse<PostingSummary> & { totalCount: number };
