@@ -213,6 +213,21 @@ describe("공고 목록: 조건", () => {
     expect(calls).toContain("/skills?query=Kot");
   });
 
+  it("기술 검색은 치기를 멈춘 뒤 한 번만 부른다", async () => {
+    const calls = server();
+    renderPage(<JobList />);
+    press(/^기술/);
+    await screen.findByRole("checkbox", { name: "Java" });
+    const search = screen.getByRole("searchbox", { name: "기술 검색" });
+
+    for (const value of ["K", "Ko", "Kot"]) {
+      fireEvent.change(search, { target: { value } });
+    }
+
+    await vi.waitFor(() => expect(calls).toContain("/skills?query=Kot"));
+    expect(calls.filter((call) => call.startsWith("/skills?"))).toEqual(["/skills?query=Kot"]);
+  });
+
   it("칩 하나를 빼거나 모두 지운다. 검색어는 남는다", async () => {
     address.query = "q=서버&career=NEW&career=Y1_3&job=DATA";
     const calls = server();
@@ -562,6 +577,20 @@ describe("공고 목록: 조건 메뉴", () => {
     });
 
     expect(await screen.findByText("찾는 기술이 없어요")).toBeTruthy();
+  });
+
+  it("검색 결과가 없던 뒤 다시 치면, 부르기 전에는 없다고 하지 않는다", async () => {
+    server();
+    renderPage(<JobList />);
+    press(/^기술/);
+    const search = screen.getByRole("searchbox", { name: "기술 검색" });
+    fireEvent.change(search, { target: { value: "zzz" } });
+    await screen.findByText("찾는 기술이 없어요");
+
+    fireEvent.change(search, { target: { value: "Kot" } });
+
+    expect(screen.queryByText("찾는 기술이 없어요")).toBeNull();
+    expect(await screen.findByRole("checkbox", { name: "Kotlin" })).toBeTruthy();
   });
 
   it("Esc 로 닫으면 열었던 버튼으로 초점이 돌아온다", () => {

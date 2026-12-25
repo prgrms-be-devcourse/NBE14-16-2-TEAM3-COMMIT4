@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useState } from "react";
 
-const WAIT_MS = 300;
+/** 치기를 멈춘 뒤 부르기까지 기다리는 시간 */
+export const WAIT_MS = 300;
 
 /** 검색창. 치기를 잠깐 멈추면 검색어를 넘긴다. */
 export function SearchBox({

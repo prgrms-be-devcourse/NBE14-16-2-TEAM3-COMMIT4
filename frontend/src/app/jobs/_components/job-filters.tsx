@@ -8,6 +8,7 @@ import { CAREER_RANGE_NAMES, JOB_CATEGORY_NAMES } from "../_lib/format";
 import type { Reference } from "../_lib/types";
 import styles from "./job-filters.module.css";
 import { LoadFailed, Loading } from "./load-state";
+import { WAIT_MS } from "./search-box";
 
 type Option = { value: string; label: string };
 
@@ -35,6 +36,8 @@ export function JobFilters({
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const [skillKeyword, setSkillKeyword] = useState("");
+  // 글자마다 부르지 않도록, 치기를 잠깐 멈춘 뒤의 값으로 부른다.
+  const [sentKeyword, setSentKeyword] = useState("");
   const bar = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -59,6 +62,11 @@ export function JobFilters({
     };
   }, [open]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setSentKeyword(skillKeyword), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [skillKeyword]);
+
   const selectedRegions = query.getAll("regionIds");
   const selectedSkills = query.getAll("skillIds");
 
@@ -74,8 +82,8 @@ export function JobFilters({
     enabled: open === "skill" || selectedSkills.length > 0,
   });
   const foundSkills = useQuery({
-    queryKey: ["skills", skillKeyword],
-    queryFn: ({ signal }) => fetchSkills(skillKeyword, signal),
+    queryKey: ["skills", sentKeyword],
+    queryFn: ({ signal }) => fetchSkills(sentKeyword, signal),
     enabled: open === "skill",
     placeholderData: keepPreviousData,
   });
@@ -124,7 +132,9 @@ export function JobFilters({
   // 서버에서 받는 보기는 지역과 기술이다.
   const source = open === "region" ? regions : open === "skill" ? foundSkills : null;
   // 앞선 검색 결과가 비어 있었으면 새 검색의 결과가 올 때까지 없다고 하지 않는다.
-  const loading = source?.isPending || (source?.isPlaceholderData && menu?.options.length === 0);
+  const stale =
+    source?.isPlaceholderData || (menu?.key === "skill" && skillKeyword !== sentKeyword);
+  const loading = source?.isPending || (stale && menu?.options.length === 0);
 
   return (
     <>
