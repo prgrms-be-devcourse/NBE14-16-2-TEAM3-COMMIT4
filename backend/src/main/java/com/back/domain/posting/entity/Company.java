@@ -12,6 +12,7 @@ import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -19,6 +20,8 @@ import org.hibernate.type.SqlTypes;
 @Getter
 @Entity
 @Table(name = "companies")
+// 추천 계산이 공고 200건의 회사 크기를 볼 때 한 번에 읽는다
+@BatchSize(size = 200)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Company {
 

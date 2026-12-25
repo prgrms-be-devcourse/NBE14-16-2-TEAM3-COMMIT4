@@ -114,6 +114,78 @@ class RecommendationServiceTest {
                 .containsOnly("result", "scope");
     }
 
+    /** 필수를 모두 맞히는 회원. 추천 여부가 점수가 아니라 조건에 달리게 한다. */
+    private void fullScoreUser() {
+        fixture.profile(userId, 3, "Java", "AWS");
+        fixture.base(userId, "RESUME");
+    }
+
+    private String recalculated() {
+        service.calculate(userId, postingId);
+        return fixture.scores(userId, postingId).getFirst();
+    }
+
+    private void postingSet(String column, Object value) {
+        jdbc.update("update job_postings set " + column + " = ? where id = ?", value, postingId);
+    }
+
+    private void companySize(String size) {
+        jdbc.update(
+                "update companies set company_size = ? where id = (select company_id from job_postings where id = ?)",
+                size,
+                postingId);
+    }
+
+    private long region(int index) {
+        return jdbc.queryForList("select id from regions order by id", Long.class)
+                .get(index);
+    }
+
+    @Test
+    @DisplayName("공고 직무가 고른 직무와 다르면 점수는 두고 추천에서 뺀다. 비었거나 안 골랐으면 빼지 않는다")
+    void jobCategoryCondition() {
+        fullScoreUser();
+        postingSet("job_category", "BACKEND");
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+
+        jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'FRONTEND')", userId);
+        assertThat(recalculated()).isEqualTo("100.00|0|-");
+        postingSet("job_category", "FRONTEND");
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+        postingSet("job_category", null);
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+    }
+
+    @Test
+    @DisplayName("회사 크기가 고른 것과 다르면 추천에서 뺀다. 비었거나 안 골랐으면 빼지 않는다")
+    void companySizeCondition() {
+        fullScoreUser();
+        companySize("LARGE");
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+
+        jdbc.update("insert into career_profile_company_sizes (user_id, company_size) values (?, 'MID')", userId);
+        assertThat(recalculated()).isEqualTo("100.00|0|-");
+        companySize("MID");
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+        companySize(null);
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+    }
+
+    @Test
+    @DisplayName("지역이 고른 지역과 다르면 추천에서 뺀다. 비었거나 안 골랐으면 빼지 않는다")
+    void regionCondition() {
+        fullScoreUser();
+        postingSet("region_id", region(0));
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+
+        jdbc.update("insert into career_profile_regions (user_id, region_id) values (?, ?)", userId, region(1));
+        assertThat(recalculated()).isEqualTo("100.00|0|-");
+        postingSet("region_id", region(1));
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+        postingSet("region_id", null);
+        assertThat(recalculated()).isEqualTo("100.00|1|-");
+    }
+
     @Test
     @DisplayName("프로필과 베이스 문서의 기술을 합쳐 점수와 요건별 결과를 저장한다")
     void storesScoreAndMatches() {

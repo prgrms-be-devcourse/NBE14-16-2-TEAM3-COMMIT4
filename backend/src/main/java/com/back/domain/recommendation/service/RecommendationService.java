@@ -19,6 +19,7 @@ import com.back.domain.recommendation.repository.RecommendationWriter.ScoreRow;
 import com.back.domain.recommendation.service.ScoreCalculator.RequiredSkill;
 import com.back.domain.recommendation.service.ScoreCalculator.Requirement;
 import com.back.domain.recommendation.service.ScoreCalculator.Score;
+import com.back.domain.reference.entity.Region;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.time.Clock;
@@ -196,7 +197,7 @@ public class RecommendationService {
                             score.preferred(),
                             score.talent(),
                             score.total(),
-                            score.recommended()));
+                            score.recommended() && preferred(profile, posting)));
                     score.matches()
                             .forEach(match -> matches.add(new MatchRow(
                                     postingId,
@@ -218,6 +219,20 @@ public class RecommendationService {
         writer.clearScores(userId, unscored, now);
         writer.replaceMatches(userId, statuses.keySet(), matches);
         return statuses;
+    }
+
+    /** 추천 조건. 공고에 값이 적혀 있고 회원이 고른 것과 다를 때만 뺀다. 점수는 그대로다. */
+    private static boolean preferred(CareerProfile profile, JobPosting posting) {
+        return allows(profile.getJobCategories(), posting.getJobCategory())
+                && allows(profile.getCompanySizes(), posting.getCompany().getCompanySize())
+                // 지역은 안 읽은 프록시일 수 있어 객체가 아니라 id 로 비교한다
+                && allows(
+                        profile.getRegions().stream().map(Region::getId).collect(Collectors.toSet()),
+                        posting.getRegion() == null ? null : posting.getRegion().getId());
+    }
+
+    private static <T> boolean allows(Set<T> chosen, T value) {
+        return value == null || chosen.isEmpty() || chosen.contains(value);
     }
 
     /** 검토 결과가 있는 베이스 문서. */
