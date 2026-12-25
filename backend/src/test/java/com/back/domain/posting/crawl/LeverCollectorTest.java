@@ -143,7 +143,48 @@ class LeverCollectorTest {
         assertThat(posting.getRegion().getName()).isEqualTo("서울");
         assertThat(posting.getDeadline()).isNull();
         assertThat(posting.getDescription()).isNull();
+        // 나라 칸이 다른 나라인 공고의 근무지는 적지 않는다.
+        assertThat(output.getAll()).contains("kinds=1 hidden=0 locations=[Hong Kong]");
         assertThat(output.getAll()).contains("수집 끝").doesNotContain("본문표시글");
+    }
+
+    @Test
+    @DisplayName("목록을 온전히 읽었는데 한국 공고만 없으면 남은 공고를 마감한다")
+    void closesWhenNoKoreanPostingIsLeft() {
+        page(0, seoul(1, 1));
+        crawl();
+
+        page(0, List.of(job(2, "JP", "Tokyo")));
+        crawl();
+
+        assertThat(collected()).containsExactlyEntriesOf(Map.of("1", PostingStatus.CLOSED));
+    }
+
+    @Test
+    @DisplayName("근무지 이름만 바뀐 공고는 열린 채 두고, 회사 목록에서 주소가 사라진 공고만 마감한다")
+    void keepsPostingStillInCompanyList() {
+        page(0, seoul(1, 2));
+        crawl();
+
+        page(0, List.of(job(1, null, "Yeouido")));
+        crawl();
+
+        assertThat(collected())
+                .containsExactlyInAnyOrderEntriesOf(Map.of("1", PostingStatus.OPEN, "2", PostingStatus.CLOSED));
+    }
+
+    @Test
+    @DisplayName("다른 나라 공고의 링크가 틀리면 마감하지 않는다")
+    void keepsOpenWhenForeignLinkIsBroken() {
+        page(0, seoul(1, 1));
+        crawl();
+
+        Map<String, Object> foreign = job(2, "JP", "Tokyo");
+        foreign.put("hostedUrl", "");
+        page(0, List.of(foreign));
+        crawl();
+
+        assertThat(collected()).containsExactlyEntriesOf(Map.of("1", PostingStatus.OPEN));
     }
 
     @Test
