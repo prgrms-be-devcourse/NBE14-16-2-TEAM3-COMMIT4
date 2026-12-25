@@ -95,17 +95,21 @@ class GojobsCollectorTest {
         return row(number, "직원 채용 " + number, LATER);
     }
 
-    /** 검색 표와 목록 표, 쪽 번호. 실제 화면처럼 표 제목 안에 줄바꿈이 있다. */
+    /** 검색 표와 목록 표, 쪽 번호. 실제 화면처럼 표 제목 안에 줄바꿈이 있고, 공고가 없는 쪽에는 안내 행 한 칸이 있다. */
     private void page(int page, int lastLink, String... rows) {
+        String body = rows.length == 0
+                ? "<tr><td class=\"emptyRow\" colspan=\"6\">자료가 없습니다.</td></tr>"
+                : String.join("", rows);
         site.html(listUrl(page), """
                 <table><caption>일반채용 모집공고
                     검색</caption><tr><th>기관명</th><td><input/></td></tr></table>
-                <table><caption>일반채용 모집공고
+                <table id="apmTbl"><caption>일반채용 모집공고
                     리스트 - 번호, 공고명</caption>
-                <tr><th>번호</th><th>공고명</th><th>기관명</th><th>게시일</th><th>마감일</th><th>조회</th></tr>
-                %s</table>
-                <div id="paging"><a href="#" onclick="fn_egov_link_page(%d); return false;">끝</a></div>
-                """.formatted(String.join("", rows), lastLink));
+                <thead><tr><th>번호</th><th>공고명</th><th>기관명</th><th>게시일</th><th>마감일</th><th>조회</th></tr></thead>
+                <!-- DATA --><tbody>%s</tbody></table>
+                <div id="paging"><a href="#" onclick="fn_egov_link_page(1); return false;">처음</a>
+                <a href="#" onclick="fn_egov_link_page(%d); return false;">끝</a></div>
+                """.formatted(body, lastLink));
     }
 
     /** 한 쪽짜리 목록과 그 다음의 빈 쪽. */
@@ -457,7 +461,7 @@ class GojobsCollectorTest {
     @DisplayName("목록이 통째로 비면 마감하지 않는다")
     void emptyListClosesNothing() {
         collectTwo();
-        page(1, 0, "<tr><td colspan=\"6\">데이터가 없습니다.</td></tr>");
+        page(1, 0);
 
         crawl();
 
