@@ -15,7 +15,7 @@ cp .env.example .env.local   # 백엔드 주소가 다르면 고친다
 pnpm dev                     # http://localhost:3000
 ```
 
-백엔드가 켜져 있으면 첫 화면에 "서버 연결됨"이 보입니다.
+백엔드가 켜져 있으면 공고 메뉴(`/jobs`)에 공고 목록이 보입니다.
 
 ## 명령
 
@@ -45,3 +45,25 @@ pnpm dev                     # http://localhost:3000
 - 버튼, 카드 같은 부품은 `src/styles/components.css`의 클래스 이름을 그대로 적습니다: `className="btn primary"`
 - 그 화면에만 있는 배치(간격, 칸 나누기, 너비)는 화면 옆에 `화면이름.module.css`를 만들어 적습니다
 - 두 공용 파일과 아이콘은 디자인 자료에서 받은 그대로 둡니다. 직접 고치지 않고, 바꿀 것이 있으면 팀에 먼저 알립니다
+
+## 공용 틀에 화면 넣기
+
+메뉴와 본문 틀은 `layout.tsx`에 있으므로 화면은 `page.tsx`의 내용만 만듭니다. 화면마다 자리만 잡아 둔 `page.tsx`가 있으니 `LoginGate` 안쪽을 채웁니다.
+
+```tsx
+<LoginGate title="내 문서" description="…" ability="…" sections={["이력서"]} action="문서 추가">
+  <DocumentList /> {/* 로그인한 뒤에만 그려집니다 */}
+</LoginGate>
+```
+
+| 필요한 것              | 쓰는 법                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------ |
+| 화면 머리              | `<PageHead title="공고" description="…">오른쪽 버튼</PageHead>`                |
+| 로그인해야 보는 화면   | `<LoginGate …>`. 로그인 전에는 화면의 틀과 로그인 안내를 보여 줍니다           |
+| 로그인해야 누르는 버튼 | `const requireLogin = useRequireLogin()` → `requireLogin(() => save(id))`      |
+| 그 버튼의 자물쇠       | 버튼 글 뒤에 `<LoginLock />`. 로그인하면 사라집니다                            |
+| 로그인한 회원          | `const { user } = useSession()`. 로그인 전이면 `null`                          |
+| 가운데 창              | `<Dialog open={open} onClose={close} title="일정 추가">`. 넓은 창은 `wide`     |
+| 삭제 전 확인           | `<ConfirmDialog … confirmLabel="삭제" onConfirm={remove} pending={isPending}>` |
+| 짧은 알림 글           | `const toast = useToast()` → `toast("저장했어요")`                             |
+| 빈 화면 안내           | `<EmptyState title="…" description="…">바로 가는 버튼</EmptyState>`            |

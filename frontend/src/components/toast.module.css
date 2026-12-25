@@ -1,0 +1,6 @@
+/* popover 속성이 붙이는 브라우저 기본 배치(가운데, 테두리)를 지운다. 모양은 공용 .toast 가 정한다. */
+.layer {
+  top: auto;
+  right: auto;
+  border: 0;
+}

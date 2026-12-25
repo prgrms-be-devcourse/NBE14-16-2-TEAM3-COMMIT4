@@ -1,0 +1,7 @@
+.description {
+  margin: var(--space-3) 0 var(--space-8);
+}
+
+.actions {
+  justify-content: flex-end;
+}
