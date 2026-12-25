@@ -27,7 +27,7 @@ const SessionContext = createContext<Session | null>(null);
 /**
  * 지금 로그인한 회원을 모든 화면에 알려 준다.
  *
- * 로그인과 새로고침 뒤 로그인 되살리기는 CM4-31에서 `restoring`과 `setUser`로 잇는다. 그때까지는 늘 로그인 전이다.
+ * 로그인하고 되살리는 일은 `token.ts`와 `SessionKeeper`가 하고 `setUser`로 알려 준다.
  */
 export function SessionProvider({
   initialUser = null,

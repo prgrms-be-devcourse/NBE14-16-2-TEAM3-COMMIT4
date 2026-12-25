@@ -1,4 +1,5 @@
-import { ApiError, apiFetch } from "../../../lib/api/client";
+import { ApiError, apiFetch } from "@/lib/api/client";
+
 import type { PostingDetail, PostingList, Reference } from "./types";
 
 export function fetchPostings(query: URLSearchParams, cursor: string, signal: AbortSignal) {

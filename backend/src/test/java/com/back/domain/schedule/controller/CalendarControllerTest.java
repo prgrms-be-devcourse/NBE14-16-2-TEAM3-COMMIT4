@@ -44,6 +44,12 @@ class CalendarControllerTest {
     void setUp(@Value("${app.storage.path}") String folder) throws Exception {
         fixture = new DocumentFixture(jdbc, folder);
         userId = fixture.createUser();
+        // 추천은 직무, 연차, 기술을 모두 채운 회원에게만 보인다
+        jdbc.update("insert into career_profiles (user_id, career_years) values (?, 3)", userId);
+        jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", userId);
+        jdbc.update(
+                "insert into career_profile_skills (user_id, skill_id) select ?, id from skills where name = 'Java'",
+                userId);
     }
 
     @AfterEach

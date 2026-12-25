@@ -211,6 +211,14 @@ describe("확인 창", () => {
     () => fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true })),
   ];
 
+  it("화면 낭독기가 제목에 이어 무엇이 지워지는지 읽게 한다", () => {
+    render(<Page onDelete={vi.fn()} />);
+    const id = screen.getByRole("dialog").getAttribute("aria-describedby");
+    expect(document.getElementById(id!)?.textContent).toBe(
+      "버전 3개가 모두 지워지고 되돌릴 수 없어요.",
+    );
+  });
+
   it("취소, 창 밖, Esc로 닫고 실행하지 않는다", () => {
     for (const close of waysToClose) {
       const onDelete = vi.fn();
@@ -399,12 +407,14 @@ describe("짧은 알림 글", () => {
     const isOn = () => document.querySelector(".toast")?.classList.contains("is-on");
 
     act(() => toast("저장했어요"));
-    expect(screen.getByText("저장했어요")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("저장했어요");
     act(() => vi.advanceTimersByTime(2000));
     act(() => toast("지웠어요"));
     act(() => vi.advanceTimersByTime(2000));
     expect(isOn()).toBe(true);
     act(() => vi.advanceTimersByTime(1000));
     expect(isOn()).toBe(false);
+    // 화면에서 사라진 글을 화면 낭독기가 계속 읽지 않는다.
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 });

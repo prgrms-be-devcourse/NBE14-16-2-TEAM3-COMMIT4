@@ -1,0 +1,201 @@
+import { ApiError, sendRequest } from "@/lib/api/request";
+
+import type { SessionUser } from "./session";
+
+/**
+ * Access 토큰과 로그인 이어 가기.
+ *
+ * 토큰은 이 파일의 변수에만 둔다. localStorage에 두면 화면에 끼어든 스크립트가 읽을 수 있다.
+ * 새로고침하면 사라지므로, 브라우저가 들고 있는 Refresh 쿠키로 다시 받는다(명세 1-4).
+ */
+let accessToken: string | null = null;
+/** 이 시각이 지나면 보내기 전에 새로 받는다. */
+let renewAt = Infinity;
+/** 서버에 닿지 못해 되살리기를 끝내지 못했다. 로그인이 끝난 것인지 아직 모른다. */
+let restoreInterrupted = false;
+let restoreRetries = 0;
+let restoreTimer: ReturnType<typeof setTimeout> | undefined;
+let restoring: Promise<SessionUser | null> | null = null;
+let renewing: Promise<string> | null = null;
+let notify: (user: SessionUser | null) => void = () => {};
+
+/** 로그인한 회원이 바뀌면 알려 준다. `SessionKeeper`만 쓴다. */
+export function onSessionChange(listener: (user: SessionUser | null) => void) {
+  notify = listener;
+  return () => {
+    if (notify === listener) notify = () => {};
+  };
+}
+
+/** 로그인이나 가입 응답으로 로그인한 상태를 만든다. */
+export function startSession(login: { accessToken: string; user: SessionUser }) {
+  setToken(login.accessToken);
+  finishRestoring();
+  notify(toSessionUser(login.user));
+}
+
+/** 이 화면에서 로그인을 끝낸다. 서버의 Refresh 토큰은 지우지 않는다. */
+export function endSession() {
+  accessToken = null;
+  notify(null);
+}
+
+/** 새로고침 뒤에 로그인을 되살린다. 되살리지 못하면 null. 여러 번 불러도 한 번만 한다. */
+export function restoreSession(): Promise<SessionUser | null> {
+  restoring ??= restore();
+  return restoring;
+}
+
+/** 되살리기를 저절로 다시 하기까지 기다리는 시간. 다 쓰면 다음 요청이나 인터넷이 다시 연결될 때를 기다린다. */
+const RESTORE_RETRY_MS = [10_000, 30_000, 60_000];
+
+function finishRestoring() {
+  restoreInterrupted = false;
+  restoreRetries = 0;
+  clearTimeout(restoreTimer);
+}
+
+/** 예약은 하나만 둔다. 요청이 많아도 되살리기가 여러 갈래로 늘지 않게 한다. */
+function scheduleRestore() {
+  clearTimeout(restoreTimer);
+  const delay = RESTORE_RETRY_MS[restoreRetries];
+  if (delay === undefined) return;
+  restoreTimer = setTimeout(() => {
+    restoreRetries += 1;
+    void getAccessToken().catch(() => {});
+  }, delay);
+}
+
+/** 인터넷이 다시 연결됐을 때 부른다. 멈춘 되살리기가 있으면 처음부터 다시 해 본다. */
+export function retryRestore() {
+  if (!restoreInterrupted) return;
+  restoreRetries = 0;
+  void getAccessToken().catch(() => {});
+}
+
+async function restore(): Promise<SessionUser | null> {
+  try {
+    const token = await requestAccessToken();
+    const user = await requestUser(token);
+    setToken(token);
+    finishRestoring();
+    return user;
+  } catch (error) {
+    if (isSignedOut(error)) {
+      finishRestoring();
+    } else if (!accessToken) {
+      restoreInterrupted = true;
+      scheduleRestore();
+    }
+    return null;
+  }
+}
+
+/** 서버에 닿지 못해 멈춘 되살리기를 다시 한다. */
+async function resumeRestore() {
+  const user = await restore();
+  if (user) notify(user);
+  return user;
+}
+
+/**
+ * 지금 쓸 토큰. 로그인을 되살리는 중이면 끝날 때까지 기다린다.
+ *
+ * 만료가 가까우면 먼저 새로 받는다. 공고 목록 같은 공개 API는 만료된 토큰을 받아도 거절하지 않고
+ * 로그인 전의 내용을 주므로, 거절당한 뒤에 받으면 늦다.
+ */
+export async function getAccessToken(): Promise<string | null> {
+  await restoring;
+  if (restoreInterrupted) {
+    restoreInterrupted = false;
+    restoring = resumeRestore();
+  }
+  await restoring;
+  if (accessToken && Date.now() >= renewAt) {
+    try {
+      return await renewAccessToken(accessToken);
+    } catch (error) {
+      // 로그인이 끝났으면 로그인 전으로 보낸다. 그 밖에는 잘못된 내용을 보여 주지 않게 에러를 알린다.
+      if (!isSignedOut(error) || accessToken) throw error;
+    }
+  }
+  return accessToken;
+}
+
+/**
+ * 서버가 받아 주지 않은 토큰을 새 토큰으로 바꾼다. 여러 요청이 함께 불러도 한 번만 받는다.
+ * 더 이어 갈 수 없으면 로그아웃한 상태로 바꾸고 에러를 던진다.
+ */
+export async function renewAccessToken(rejected: string): Promise<string> {
+  if (accessToken !== rejected) {
+    // 기다리는 사이에 다른 요청이 새로 받았거나, 로그아웃했거나, 다른 계정으로 로그인했다.
+    if (accessToken && userIdOf(accessToken) === userIdOf(rejected)) return accessToken;
+    throw sessionChanged();
+  }
+  renewing ??= renew(rejected).finally(() => {
+    renewing = null;
+  });
+  return renewing;
+}
+
+async function renew(rejected: string): Promise<string> {
+  let token: string;
+  try {
+    token = await requestAccessToken();
+  } catch (error) {
+    if (isSignedOut(error) && accessToken === rejected) endSession();
+    throw error;
+  }
+  if (accessToken !== rejected) throw sessionChanged();
+  if (userIdOf(token) !== userIdOf(rejected)) {
+    // 다른 탭에서 다른 계정으로 로그인했다. 앞사람이 하려던 일을 새 계정으로 하지 않는다.
+    startSession({ accessToken: token, user: await requestUser(token) });
+    throw sessionChanged();
+  }
+  setToken(token);
+  return token;
+}
+
+const RENEW_EARLY_MS = 60_000;
+
+function setToken(token: string) {
+  accessToken = token;
+  // 이 기기의 시계가 틀릴 수 있어서 만료 시각이 아니라 받은 때부터 남은 시간으로 잰다.
+  const { iat, exp } = readPayload(token);
+  renewAt = iat && exp ? Date.now() + (exp - iat) * 1000 - RENEW_EARLY_MS : Infinity;
+}
+
+function isSignedOut(error: unknown) {
+  return error instanceof ApiError && error.status === 401;
+}
+
+async function requestAccessToken() {
+  const data = await sendRequest<{ accessToken: string }>("/auth/token/refresh", {
+    method: "POST",
+  });
+  return data.accessToken;
+}
+
+async function requestUser(token: string) {
+  return toSessionUser(await sendRequest<SessionUser>("/users/me", {}, token));
+}
+
+/** 내 계정 응답(명세 1-10)에는 휴대폰 번호 같은 값도 있어서 필요한 것만 고른다. */
+function toSessionUser({ id, email, nickname, careerProfileFilled }: SessionUser): SessionUser {
+  return { id, email, nickname, careerProfileFilled };
+}
+
+function sessionChanged() {
+  return new ApiError(401, "SESSION_CHANGED", "로그인한 계정이 바뀌었어요. 다시 시도해 주세요.");
+}
+
+const userIdOf = (token: string) => readPayload(token).sub ?? null;
+
+/** 토큰의 내용. 서버가 확인한 값이 아니므로 언제 새로 받을지, 계정이 바뀌었는지 볼 때만 쓴다. */
+function readPayload(token: string): { sub?: string; iat?: number; exp?: number } {
+  try {
+    return JSON.parse(atob(token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/")));
+  } catch {
+    return {};
+  }
+}

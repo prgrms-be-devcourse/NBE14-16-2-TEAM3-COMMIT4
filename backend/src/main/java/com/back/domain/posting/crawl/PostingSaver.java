@@ -5,6 +5,7 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingContent;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
@@ -23,6 +24,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +58,7 @@ public class PostingSaver {
     private final RegionRepository regionRepository;
     private final CrawlProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     public Saved save(CollectedPosting collected) {
@@ -79,12 +82,19 @@ public class PostingSaver {
                 // 고치기 전의 값과 비교한다.
                 changedPostingId = isVisiblyChanged(posting, content) ? posting.getId() : null;
                 posting.recollect(content);
+                // 요건을 다시 정리할 때까지 추천에서 뺀다
+                jobPostingRepository.clearRecommendations(posting.getId());
                 result = Result.UPDATED;
             } else if (posting.recategorize(content.jobCategory())) {
                 result = Result.UPDATED;
+                events.publishEvent(new RecommendationStale.Posting(posting.getId()));
             }
             // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
-            return new Saved(result, posting.seenAgain(LocalDate.now(clock)), changedPostingId);
+            boolean reopened = posting.seenAgain(LocalDate.now(clock));
+            if (reopened) {
+                events.publishEvent(new RecommendationStale.Posting(posting.getId()));
+            }
+            return new Saved(result, reopened, changedPostingId);
         }
         Company company = companyRepository
                 .findByExactName(companyName)

@@ -1,6 +1,7 @@
 package com.back.domain.posting.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
@@ -9,10 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.back.domain.posting.crawl.PageFetcher.FetchedPage;
+import com.back.support.RecommendationFixture;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
 import java.net.URI;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -335,6 +338,33 @@ class PostingImportTest extends PostingImportTestBase {
                 .containsEntry("content", "지어낸 요건");
         // 상한 2: 재사용한 것은 세지 않아 하나가 남아 있다
         add(userId, url("/jobs/3")).andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("요건을 복사해 온 가져온 공고는 바로 주인의 추천 점수를 계산한다")
+    void reusedPostingIsScoredAtOnce() throws Exception {
+        RecommendationFixture fixture = new RecommendationFixture(jdbc);
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        page(url("/jobs/1"), "백엔드 개발자", "주요업무");
+        Long other = newUser();
+        add(other, url("/jobs/1")).andExpect(status().isCreated());
+        Long source = (Long) posting(other).get("id");
+        organized(source);
+        // 기준이 하나도 없으면 점수를 만들지 않는다
+        jdbc.update("update posting_requirements set match_mode = 'ANY' where posting_id = ?", source);
+        jdbc.update(
+                "insert into posting_requirement_skills (requirement_id, skill_id)"
+                        + " select r.id, s.id from posting_requirements r join skills s on s.name = 'Java'"
+                        + " where r.posting_id = ?",
+                source);
+
+        add(userId, url("/jobs/1")).andExpect(jsonPath("$.data.reused").value(true));
+
+        Long mine = (Long) posting(userId).get("id");
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(fixture.scores(userId, mine)).hasSize(1));
+        jdbc.update("delete from documents where user_id = ?", userId);
     }
 
     @Test

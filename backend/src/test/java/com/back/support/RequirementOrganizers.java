@@ -25,6 +25,7 @@ import java.time.ZoneId;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
@@ -72,6 +73,9 @@ public class RequirementOrganizers {
     @Autowired
     private RequirementCopier requirementCopier;
 
+    @Autowired
+    private ApplicationEventPublisher events;
+
     public RequirementOrganizer organizer(
             AiClient aiClient, boolean realPostingsEnabled, PostingBodyReader bodyReader) {
         return organizer(aiClient, realPostingsEnabled, Integer.MAX_VALUE, bodyReader);
@@ -107,6 +111,7 @@ public class RequirementOrganizers {
                 talentTagRepository,
                 transaction,
                 entityManager,
-                redis);
+                redis,
+                events);
     }
 }
