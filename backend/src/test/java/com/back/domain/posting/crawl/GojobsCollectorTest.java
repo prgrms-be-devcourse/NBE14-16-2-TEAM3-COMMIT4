@@ -3,7 +3,9 @@ package com.back.domain.posting.crawl;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingStatus;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.repository.RegionRepository;
 import com.back.support.TestcontainersConfiguration;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.persistence.EntityManager;
@@ -24,6 +26,9 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 지어낸 화면으로 나라일터 수집기를 끝까지 돌려 DB, 숫자, 로그를 본다. 실제 사이트는 열지 않는다. */
@@ -58,7 +63,13 @@ class GojobsCollectorTest {
     private JobPostingRepository jobPostingRepository;
 
     @Autowired
+    private RegionRepository regionRepository;
+
+    @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private final FakeSite site = new FakeSite();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
@@ -126,7 +137,7 @@ class GojobsCollectorTest {
                 List.of(),
                 List.of());
         return new CrawlRunner(
-                List.of(new GojobsCollector(TODAY)),
+                List.of(new GojobsCollector(jobPostingRepository, regionRepository, TODAY)),
                 properties,
                 site,
                 new RequestThrottle(() -> 0L, duration -> {}),
@@ -260,5 +271,77 @@ class GojobsCollectorTest {
         crawl();
 
         assertThat(at(1).getTitle()).isEqualTo(title);
+    }
+
+    @Test
+    @DisplayName("마지막 쪽 번호와 상관없이 빈 쪽이 나올 때까지 읽는다")
+    void readsUntilEmptyPage() {
+        page(1, 3, row(1));
+        page(2, 3, row(2));
+        page(3, 3);
+        detail(1, "서울특별시 중구");
+        detail(2, "서울특별시 중구");
+
+        crawl();
+
+        assertThat(collected()).hasSize(2);
+        assertThat(site.requested).contains(listUrl(1), listUrl(2), listUrl(3)).doesNotContain(listUrl(4));
+    }
+
+    // 실제 실행처럼 트랜잭션 없이 읽는지 보려고 테스트 트랜잭션을 쓰지 않고, 넣은 것은 직접 지운다.
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("두 번 돌려도 늘지 않고, 이미 있는 공고는 상세를 다시 읽지 않아도 지역이 남는다")
+    void secondRunReadsOnlyNewDetails() {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        list(row(1));
+        detail(1, "인천광역시 부평구");
+        try {
+            runner(true).run("all");
+            runner(true).run("all");
+
+            assertThat(site.requested).filteredOn((PREFIX + 1)::equals).hasSize(1);
+            transaction.executeWithoutResult(status -> {
+                assertThat(collected()).hasSize(1);
+                assertThat(regionOf(1)).isEqualTo("인천");
+            });
+        } finally {
+            transaction.executeWithoutResult(status -> jobPostingRepository.deleteAll(collected()));
+        }
+    }
+
+    @Test
+    @DisplayName("이미 있는 공고의 마감일과 제목은 목록을 읽을 때마다 고친다")
+    void updatesDeadlineEveryRun() {
+        list(row(1));
+        detail(1, "인천광역시 부평구");
+        crawl();
+
+        list(row(1, "직원 채용 1 (연장)", "2030-05-01"));
+        crawl();
+        assertThat(at(1).getDeadline()).isEqualTo(LocalDate.of(2030, 5, 1));
+        assertThat(at(1).getTitle()).isEqualTo("직원 채용 1 (연장)");
+
+        list(row(1, "직원 채용 1 (연장)", "상시채용"));
+        crawl();
+        assertThat(at(1).getDeadline()).isNull();
+        assertThat(regionOf(1)).isEqualTo("인천");
+    }
+
+    @Test
+    @DisplayName("끝까지 읽었는데 안 보이거나 취소 공고로 바뀐 것은 마감한다")
+    void closesMissing() {
+        list(row(1), row(2), row(3));
+        detail(1, "서울특별시 중구");
+        detail(2, "서울특별시 중구");
+        detail(3, "서울특별시 중구");
+        crawl();
+
+        list(row(1), row(3, "직원 채용 3 취소 공고", LATER));
+        crawl();
+
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at(2).getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(at(3).getStatus()).isEqualTo(PostingStatus.CLOSED);
     }
 }

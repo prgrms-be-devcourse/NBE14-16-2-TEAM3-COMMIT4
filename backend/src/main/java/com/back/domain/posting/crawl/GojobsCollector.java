@@ -1,10 +1,16 @@
 package com.back.domain.posting.crawl;
 
+import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.Region;
+import com.back.domain.reference.repository.RegionRepository;
 import java.net.URI;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -26,14 +32,21 @@ class GojobsCollector implements PostingCollector {
     // searchSdate 를 붙이면 접수 마감이 그날 이후인 공고와 상시채용만 나온다. searchEdate 를 붙이면 상시채용이 빠진다.
     private static final String LIST = "https://" + HOST + "/apmList.do?menuNo=401&selMenuNo=400&searchSdate=";
     private static final String OPEN_ENDED = "상시채용";
+    // 접수 중인 목록은 80쪽 안팎이다(2026-12 확인).
+    private static final int MAX_PAGES = 300;
+    private static final int PAGE_SIZE = 10;
     private static final Pattern VIEW = Pattern.compile("fn_apmView\\('\\w+',\\s*'(\\d+)'\\)");
     // 모집이 아닌 알림. "시행계획 공고"는 모집이라 계획만으로는 거르지 않는다.
     private static final Pattern NOTICE =
             Pattern.compile("합격|취소|(전형|면접|시험)\\s*결과|면접\\s*(시험|전형)?\\s*(일정|계획)");
 
+    private final JobPostingRepository jobPostingRepository;
+    private final RegionRepository regionRepository;
     private final Clock clock;
 
-    GojobsCollector(Clock clock) {
+    GojobsCollector(JobPostingRepository jobPostingRepository, RegionRepository regionRepository, Clock clock) {
+        this.jobPostingRepository = jobPostingRepository;
+        this.regionRepository = regionRepository;
         this.clock = clock;
     }
 
@@ -53,10 +66,23 @@ class GojobsCollector implements PostingCollector {
     }
 
     @Override
+    public int maxPostings() {
+        return MAX_PAGES * PAGE_SIZE;
+    }
+
+    @Override
     public List<PostingTask> list(CrawlSession session) {
-        URI uri = URI.create(LIST + LocalDate.now(clock) + "&pageIndex=1");
-        Document page = session.get(uri).html();
-        return page.select("table:has(caption:contains(모집공고 리스트)) tr:has(td)").stream()
+        String list = LIST + LocalDate.now(clock) + "&pageIndex=";
+        List<Element> rows = new ArrayList<>();
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            Document document = session.get(URI.create(list + page)).html();
+            List<Element> found = document.select("table:has(caption:contains(모집공고 리스트)) tr:has(td)");
+            if (found.isEmpty()) {
+                break;
+            }
+            rows.addAll(found);
+        }
+        return rows.stream()
                 .filter(row -> !NOTICE.matcher(row.select("> td:eq(1)").text()).find())
                 .<PostingTask>map(row -> () -> posting(session, row))
                 .toList();
@@ -73,10 +99,21 @@ class GojobsCollector implements PostingCollector {
         return new CollectedPosting(
                 cells.get(2).text(),
                 cells.get(1).text(),
-                region(session, URI.create(url)),
+                // 새 공고만 상세를 연다. 이미 있는 공고에 지역을 비워 보내면 저장된 지역이 지워진다.
+                jobPostingRepository
+                        .findByOwnerUserIdIsNullAndSourceUrl(url)
+                        .map(this::savedRegion)
+                        .orElseGet(() -> Optional.ofNullable(region(session, URI.create(url))))
+                        .orElse(null),
                 null,
                 deadline.equals(OPEN_ENDED) ? null : LocalDate.parse(deadline),
                 url);
+    }
+
+    private Optional<String> savedRegion(JobPosting posting) {
+        return Optional.ofNullable(posting.getRegion())
+                .flatMap(region -> regionRepository.findById(region.getId()))
+                .map(Region::getName);
     }
 
     /** 근무지마다 첫 낱말(시·도)만 본다. 통째로 보면 "해운대구"가 대구에, "경기도 광주시"가 광주에 걸린다. */
