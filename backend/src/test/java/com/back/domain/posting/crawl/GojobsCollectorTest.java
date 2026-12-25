@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -343,5 +344,157 @@ class GojobsCollectorTest {
         assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
         assertThat(at(2).getStatus()).isEqualTo(PostingStatus.CLOSED);
         assertThat(at(3).getStatus()).isEqualTo(PostingStatus.CLOSED);
+    }
+
+    /** 1, 2번 공고를 담아 둔다. 그 다음 회차에 2번이 안 보여도 마감하면 안 되는 화면을 준다. */
+    private void collectTwo() {
+        list(row(1), row(2));
+        detail(1, "서울특별시 중구");
+        detail(2, "서울특별시 중구");
+        crawl();
+        site.requested.clear();
+    }
+
+    private void assertNothingClosed(String reason) {
+        for (int number : new int[] {1, 2}) {
+            assertThat(at(number).getStatus()).isEqualTo(PostingStatus.OPEN);
+            assertThat(at(number).getSourceRemovedAt()).isNull();
+        }
+        assertThat(registry.counter("crawl.removal.skipped", "collector", "gojobs", "reason", reason)
+                        .count())
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("쪽 하나를 읽지 못하면 마감하지 않는다")
+    void failedPageClosesNothing() {
+        collectTwo();
+        page(1, 2, row(1));
+        site.status(listUrl(2), 500);
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
+
+    @Test
+    @DisplayName("검색 조건이 먹지 않아 지난 마감일이 보이면 마감하지도 담지도 않는다")
+    void pastDeadlineClosesNothing() {
+        collectTwo();
+        list(row(1), row(3, "지난 채용", "2030-03-09"));
+
+        crawl();
+
+        assertNothingClosed("error");
+        assertThat(collected()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("목록이 갑자기 늘면 첫 쪽에서 멈추고 마감하지 않는다")
+    void suddenGrowthClosesNothing() {
+        collectTwo();
+        page(1, 1615, row(1));
+
+        crawl();
+
+        assertNothingClosed("error");
+        assertThat(site.requested).doesNotContain(listUrl(2));
+    }
+
+    @Test
+    @DisplayName("안전 상한까지 읽어도 끝이 안 나오면 마감하지 않는다")
+    void pageCapClosesNothing() {
+        collectTwo();
+        IntStream.rangeClosed(1, 300).forEach(page -> page(page, 300, row(1)));
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
+
+    @Test
+    @DisplayName("마지막 쪽 번호보다 한참 앞에서 빈 쪽이 오면 마감하지 않는다")
+    void earlyEmptyPageClosesNothing() {
+        collectTwo();
+        page(1, 5, row(1));
+        page(2, 5);
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
+
+    @Test
+    @DisplayName("중간 쪽에 목록 표가 없으면 끝으로 보지 않는다")
+    void missingTableClosesNothing() {
+        collectTwo();
+        page(1, 1, row(1));
+        site.html(listUrl(2), "<p>점검 중</p>");
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
+
+    @Test
+    @DisplayName("공고 링크를 읽지 못하는 행이 있으면 마감하지 않는다")
+    void unreadableRowClosesNothing() {
+        collectTwo();
+        list(row(1), "<tr><td>2</td><td>바뀐 모양</td><td>지어낸교육청</td></tr>");
+
+        crawl();
+
+        assertNothingClosed("error");
+    }
+
+    @Test
+    @DisplayName("같은 공고가 두 번 오면 읽는 사이에 목록이 밀린 것이라 마감하지 않는다")
+    void duplicateNumberClosesNothing() {
+        collectTwo();
+        page(1, 2, row(1));
+        page(2, 2, row(1));
+        page(3, 2);
+
+        crawl();
+
+        assertNothingClosed("incomplete");
+    }
+
+    @Test
+    @DisplayName("목록이 통째로 비면 마감하지 않는다")
+    void emptyListClosesNothing() {
+        collectTwo();
+        page(1, 0, "<tr><td colspan=\"6\">데이터가 없습니다.</td></tr>");
+
+        crawl();
+
+        assertNothingClosed("empty_list");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"403", "429"})
+    @DisplayName("막으면 멈춘다")
+    void stopsWhenBlocked(int status) {
+        collectTwo();
+        site.status(listUrl(1), status);
+
+        crawl();
+
+        assertNothingClosed("error");
+        assertThat(site.requested).containsExactly(SITE + "/robots.txt", listUrl(1));
+        assertThat(registry.counter("crawl.runs", "collector", "gojobs", "outcome", "blocked")
+                        .count())
+                .isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("robots.txt 가 막으면 목록을 요청하지 않는다")
+    void respectsRobots() {
+        site.put(SITE + "/robots.txt", 200, "text/plain", null, "User-agent: *\nDisallow: /\n");
+        list(row(1));
+
+        crawl();
+
+        assertThat(site.requested).containsExactly(SITE + "/robots.txt");
     }
 }

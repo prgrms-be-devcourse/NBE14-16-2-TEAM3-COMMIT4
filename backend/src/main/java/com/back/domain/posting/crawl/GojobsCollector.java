@@ -1,5 +1,6 @@
 package com.back.domain.posting.crawl;
 
+import com.back.domain.posting.crawl.CrawlException.Reason;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.reference.entity.Region;
@@ -9,7 +10,10 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -39,6 +43,9 @@ class GojobsCollector implements PostingCollector {
     // 모집이 아닌 알림. "시행계획 공고"는 모집이라 계획만으로는 거르지 않는다.
     private static final Pattern NOTICE =
             Pattern.compile("합격|취소|(전형|면접|시험)\\s*결과|면접\\s*(시험|전형)?\\s*(일정|계획)");
+
+    private static final Pattern PAGE_LINK = Pattern.compile("fn_egov_link_page\\((\\d+)\\)");
+    private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
     private final JobPostingRepository jobPostingRepository;
     private final RegionRepository regionRepository;
@@ -70,30 +77,88 @@ class GojobsCollector implements PostingCollector {
         return MAX_PAGES * PAGE_SIZE;
     }
 
+    /**
+     * 빈 쪽이 나올 때까지 읽는다. 다 읽었는지 믿을 수 없으면 예외를 던져 이번 회차에는 아무것도 저장하거나 마감하지 않는다. 마지막 쪽
+     * 링크는 끝을 정하는 데 쓰지 않고, 검색 조건이 먹지 않았거나 중간 쪽이 빈 것을 알아보는 데만 쓴다.
+     */
     @Override
     public List<PostingTask> list(CrawlSession session) {
-        String list = LIST + LocalDate.now(clock) + "&pageIndex=";
-        List<Element> rows = new ArrayList<>();
+        LocalDate today = LocalDate.now(clock);
+        String list = LIST + today + "&pageIndex=";
+        Map<String, Element> rows = new LinkedHashMap<>();
+        boolean repeated = false;
+        int lastLink = 0;
         for (int page = 1; page <= MAX_PAGES; page++) {
-            Document document = session.get(URI.create(list + page)).html();
-            List<Element> found = document.select("table:has(caption:contains(모집공고 리스트)) tr:has(td)");
-            if (found.isEmpty()) {
-                break;
+            URI uri = URI.create(list + page);
+            Document document = session.get(uri).html();
+            Element table = document.selectFirst("table:has(caption:contains(모집공고 리스트))");
+            if (table == null) {
+                throw unreadable(uri);
             }
-            rows.addAll(found);
+            if (page == 1) {
+                lastLink = lastLink(document);
+                if (lastLink > MAX_PAGES) {
+                    throw unreadable(uri);
+                }
+            }
+            // 칸이 하나뿐인 행은 공고가 없다는 안내다.
+            List<Element> found = table.select("tr:has(td)").stream()
+                    .filter(row -> row.select("> td").size() > 1)
+                    .toList();
+            if (found.isEmpty()) {
+                // 마지막 쪽 링크는 실제 끝보다 한 쪽 클 때가 있다.
+                if (page <= lastLink - 2) {
+                    throw unreadable(uri);
+                }
+                return tasks(session, rows.values(), repeated);
+            }
+            for (Element row : found) {
+                Matcher view = VIEW.matcher(row.select("a[href*=fn_apmView]").attr("href"));
+                if (!view.find() || row.select("> td").size() < 5 || isPast(row.select("> td").get(4).text(), today)) {
+                    throw unreadable(uri);
+                }
+                repeated |= rows.put(view.group(1), row) != null;
+            }
         }
-        return rows.stream()
+        throw unreadable(URI.create(list + MAX_PAGES));
+    }
+
+    private List<PostingTask> tasks(CrawlSession session, Collection<Element> rows, boolean repeated) {
+        List<PostingTask> tasks = new ArrayList<>(rows.stream()
                 .filter(row -> !NOTICE.matcher(row.select("> td:eq(1)").text()).find())
                 .<PostingTask>map(row -> () -> posting(session, row))
-                .toList();
+                .toList());
+        if (repeated) {
+            // 읽는 사이에 목록이 밀렸다. 받은 것은 저장하되 실패 하나를 남겨 사라진 공고를 판단하지 않게 한다.
+            tasks.add(() -> {
+                throw new IllegalStateException("같은 공고가 두 번 옴");
+            });
+        }
+        return tasks;
+    }
+
+    private static int lastLink(Document document) {
+        return document.select("[onclick*=fn_egov_link_page]").stream()
+                .map(link -> PAGE_LINK.matcher(link.attr("onclick")))
+                .filter(Matcher::find)
+                .mapToInt(match -> Integer.parseInt(match.group(1)))
+                .max()
+                .orElse(0);
+    }
+
+    /** 접수 중인 공고만 달라고 했으므로, 지난 마감일이 보이면 조건이 먹지 않은 것이다. */
+    private static boolean isPast(String deadline, LocalDate today) {
+        return DATE.matcher(deadline).matches() && LocalDate.parse(deadline).isBefore(today);
+    }
+
+    private static CrawlException unreadable(URI uri) {
+        return new CrawlException(Reason.REQUEST, uri);
     }
 
     private CollectedPosting posting(CrawlSession session, Element row) {
         List<Element> cells = row.select("> td");
         Matcher view = VIEW.matcher(row.select("a[href*=fn_apmView]").attr("href"));
-        if (!view.find()) {
-            throw new IllegalStateException("공고 번호 없음");
-        }
+        view.find();
         String deadline = cells.get(4).text();
         String url = DETAIL + view.group(1);
         return new CollectedPosting(
