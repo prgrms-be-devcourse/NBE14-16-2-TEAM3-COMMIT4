@@ -50,6 +50,7 @@ public class RecommendationService {
 
     private final ScoreCalculator calculator;
     private final RecommendationWriter writer;
+    private final RecommendationMetrics metrics;
     private final RecommendationScoreRepository scoreRepository;
     private final CareerProfileRepository careerProfileRepository;
     private final BaseDocumentRepository baseDocumentRepository;
@@ -63,6 +64,7 @@ public class RecommendationService {
     public RecommendationService(
             ScoreCalculator calculator,
             RecommendationWriter writer,
+            RecommendationMetrics metrics,
             RecommendationScoreRepository scoreRepository,
             CareerProfileRepository careerProfileRepository,
             BaseDocumentRepository baseDocumentRepository,
@@ -74,6 +76,7 @@ public class RecommendationService {
             PlatformTransactionManager transactionManager) {
         this.calculator = calculator;
         this.writer = writer;
+        this.metrics = metrics;
         this.scoreRepository = scoreRepository;
         this.careerProfileRepository = careerProfileRepository;
         this.baseDocumentRepository = baseDocumentRepository;
@@ -99,19 +102,23 @@ public class RecommendationService {
 
     /** 회원 한 명의 전체 공고. 새로 낼 수 있는 공고와, 마감 공고처럼 이미 줄이 있는 공고를 함께 고친다. */
     public void calculateForUser(long userId) {
+        long started = System.nanoTime();
         Set<Long> ids = new LinkedHashSet<>(jobPostingRepository.findRecommendableIds(userId));
         ids.addAll(scoreRepository.findPostingIds(userId));
         List<Long> all = ids.stream().sorted().toList();
         for (int from = 0; from < all.size(); from += CHUNK) {
             run(userId, all.subList(from, Math.min(from + CHUNK, all.size())));
         }
+        metrics.duration("user", started);
     }
 
     /** 공고 하나의 대상 회원 전체. 여러 회원을 함께 잠그지 않게 회원마다 따로 쓴다. */
     public void calculateForPosting(long postingId) {
+        long started = System.nanoTime();
         scoreRepository
                 .findUserIdsToCalculate(postingId)
                 .forEach(userId -> isolated(userId, () -> run(userId, List.of(postingId))));
+        metrics.duration("posting", started);
     }
 
     /** 대상 회원 전체의 전체 공고. 설정값이 바뀌었거나 놓친 계산을 메운다. */
@@ -129,6 +136,19 @@ public class RecommendationService {
     }
 
     private Map<Long, RecommendationStatus> run(long userId, List<Long> postingIds) {
+        Map<Long, RecommendationStatus> statuses;
+        try {
+            statuses = writeWithRetry(userId, postingIds);
+        } catch (RuntimeException e) {
+            metrics.failed(postingIds.size());
+            throw e;
+        }
+        // 커밋된 결과만 센다
+        statuses.values().forEach(metrics::result);
+        return statuses;
+    }
+
+    private Map<Long, RecommendationStatus> writeWithRetry(long userId, List<Long> postingIds) {
         try {
             return transaction.execute(tx -> write(userId, postingIds));
         } catch (ConcurrencyFailureException | DataIntegrityViolationException e) {

@@ -79,8 +79,15 @@ public class ScoreCalculator {
                 properties.talentWeight(),
                 tags.stream().filter(user.talentTags()::containsKey).count(),
                 tags.size());
-        // 비교할 항목이 없는 배점을 어떻게 할지(0점, 환산, 만점)는 오너 답을 기다린다. 지금은 0점이다.
-        BigDecimal total = requiredScore.add(preferredScore).add(talentScore);
+        // 비교할 항목이 있는 배점만으로 100 점에 맞춘다. 항목 점수는 환산 전 값 그대로 둔다
+        int weights = properties.requiredWeight()
+                + (preferred.isEmpty() ? 0 : properties.preferredWeight())
+                + (tags.isEmpty() ? 0 : properties.talentWeight());
+        BigDecimal total = requiredScore
+                .add(preferredScore)
+                .add(talentScore)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(weights), 2, RoundingMode.HALF_UP);
         boolean recommended = total.compareTo(BigDecimal.valueOf(properties.recommendScore())) >= 0;
         return Optional.of(new Score(requiredScore, preferredScore, talentScore, total, recommended, matches));
     }

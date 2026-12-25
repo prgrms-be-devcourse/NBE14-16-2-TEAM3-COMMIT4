@@ -80,9 +80,9 @@ class RecommendationShownTest {
     @Test
     @DisplayName("점수가 있으면 80점 이상은 HIGH, 60점 이상은 MEDIUM, 그 아래는 LOW 로 준다")
     void fitLevel() throws Exception {
-        long high = posting(5); // 60 + 25 = 85
-        long medium = posting(3); // 36 + 25 = 61
-        long low = posting(2); // 24 + 25 = 49
+        long high = posting(5); // 100
+        long medium = posting(3); // (36 + 25) / 85 = 71.76
+        long low = posting(2); // (24 + 25) / 85 = 57.65
         service.calculateForUser(userId);
 
         assertThat(shown(high)).isEqualTo(Map.of("isRecommended", true, "fitLevel", "HIGH"));

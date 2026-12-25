@@ -17,6 +17,7 @@ import com.back.support.IntegrationTest;
 import com.back.support.RecommendationFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Optional;
@@ -65,6 +66,9 @@ class RecommendationTriggerTest {
     @MockitoSpyBean
     private RecommendationWriter writer;
 
+    @Autowired
+    private MeterRegistry meters;
+
     private RecommendationFixture fixture;
     private long userId;
     private long postingId;
@@ -105,7 +109,7 @@ class RecommendationTriggerTest {
     void userStale() {
         publish(new RecommendationStale.User(userId));
 
-        awaitScore(userId, postingId, "60.00|1|-");
+        awaitScore(userId, postingId, "100.00|1|-");
     }
 
     @Test
@@ -113,7 +117,7 @@ class RecommendationTriggerTest {
     void postingStale() {
         publish(new RecommendationStale.Posting(postingId));
 
-        awaitScore(userId, postingId, "60.00|1|-");
+        awaitScore(userId, postingId, "100.00|1|-");
     }
 
     @Test
@@ -133,7 +137,7 @@ class RecommendationTriggerTest {
 
         organizers.organizer(aiClient, false, bodyReader).organize(postingId);
 
-        awaitScore(userId, postingId, "30.00|0|2026-12-24 09:00:00.000000");
+        awaitScore(userId, postingId, "50.00|0|2026-12-24 09:00:00.000000");
     }
 
     @Test
@@ -155,7 +159,7 @@ class RecommendationTriggerTest {
                 .organizer(new ScriptedAiClient(), false, mock(PostingBodyReader.class))
                 .organize(mine);
 
-        awaitScore(userId, mine, "60.00|1|-");
+        awaitScore(userId, mine, "100.00|1|-");
     }
 
     @Test
@@ -180,12 +184,12 @@ class RecommendationTriggerTest {
         long collectedId = collect(first);
 
         collect(collected("회계 담당자", com.back.domain.reference.entity.JobCategory.ACCOUNTING, first.sourceUrl()));
-        awaitScore(userId, collectedId, "60.00|1|-");
+        awaitScore(userId, collectedId, "100.00|1|-");
 
         jdbc.update("delete from recommendation_scores where posting_id = ?", collectedId);
         jdbc.update("update job_postings set status = 'CLOSED' where id = ?", collectedId);
         collect(collected("회계 담당자", com.back.domain.reference.entity.JobCategory.ACCOUNTING, first.sourceUrl()));
-        awaitScore(userId, collectedId, "60.00|1|-");
+        awaitScore(userId, collectedId, "100.00|1|-");
     }
 
     private CollectedPosting collected(String title, com.back.domain.reference.entity.JobCategory category) {
@@ -232,7 +236,7 @@ class RecommendationTriggerTest {
 
         service.calculate(userId, postingId);
 
-        assertThat(fixture.scores(userId, postingId)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(userId, postingId)).containsExactly("100.00|1|-");
     }
 
     @Test
@@ -242,11 +246,16 @@ class RecommendationTriggerTest {
         fixture.profile(other, 3, "Java");
         fixture.base(other, "RESUME");
         doThrow(new IllegalStateException("boom")).when(writer).upsertScores(eq(userId), any(), any());
+        double failed =
+                meters.counter("recommendation.scores", "result", "failed").count();
 
         service.calculateForPosting(postingId);
 
+        assertThat(meters.counter("recommendation.scores", "result", "failed").count() - failed)
+                .isEqualTo(1);
+
         assertThat(fixture.scores(userId, postingId)).isEmpty();
-        assertThat(fixture.scores(other, postingId)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(other, postingId)).containsExactly("100.00|1|-");
     }
 
     @Test
@@ -255,7 +264,7 @@ class RecommendationTriggerTest {
         redis.delete(redis.keys("recommendation:nightly:*"));
 
         nightlyJob.run();
-        assertThat(fixture.scores(userId, postingId)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(userId, postingId)).containsExactly("100.00|1|-");
 
         jdbc.update("delete from recommendation_scores where user_id = ?", userId);
         nightlyJob.run();

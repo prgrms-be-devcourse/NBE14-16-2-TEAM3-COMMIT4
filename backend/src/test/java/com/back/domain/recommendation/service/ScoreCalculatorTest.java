@@ -72,12 +72,13 @@ class ScoreCalculatorTest {
                         .orElseThrow()
                         .required())
                 .isEqualByComparingTo("40");
-        assertThat(calculator(80, 25, 15, 40, 2)
+        // 비교할 것이 필수뿐이라 40 / 80 을 환산해 50 점이다
+        assertThat(calculator(80, 25, 15, 50, 2)
                         .calculate(user(skill(JAVA)), half)
                         .orElseThrow()
                         .recommended())
                 .isTrue();
-        assertThat(calculator(80, 25, 15, 41, 2)
+        assertThat(calculator(80, 25, 15, 51, 2)
                         .calculate(user(skill(JAVA)), half)
                         .orElseThrow()
                         .recommended())
@@ -176,6 +177,43 @@ class ScoreCalculatorTest {
                         tuple(6L, true),
                         tuple(7L, true),
                         tuple(8L, false));
+    }
+
+    @Test
+    @DisplayName("비교할 우대사항과 인재상이 없으면 있는 배점만으로 환산하고 세 칸에는 원래 점수를 둔다")
+    void scalesByComparableWeights() {
+        List<Requirement> threeOfFour = List.of(
+                requirement(1, REQUIRED, JAVA),
+                requirement(2, REQUIRED, JAVA),
+                requirement(3, REQUIRED, JAVA),
+                requirement(4, REQUIRED, AWS),
+                requirement(5, PREFERRED),
+                talent(6, null));
+
+        Score score = calculator.calculate(user(skill(JAVA)), threeOfFour).orElseThrow();
+
+        assertThat(score.required()).isEqualByComparingTo("45");
+        assertThat(score.preferred()).isEqualByComparingTo("0");
+        assertThat(score.talent()).isEqualByComparingTo("0");
+        assertThat(score.total()).isEqualByComparingTo("75.00");
+        assertThat(score.recommended()).isTrue();
+    }
+
+    @Test
+    @DisplayName("우대사항과 인재상 가운데 하나만 있으면 그 배점까지 더해 환산한다")
+    void scalesWithOneOptionalPart() {
+        Requirement java = requirement(1, REQUIRED, JAVA);
+        Requirement aws = requirement(2, REQUIRED, AWS);
+
+        Score preferred = calculator
+                .calculate(user(skill(JAVA)), List.of(java, aws, requirement(3, PREFERRED, JAVA)))
+                .orElseThrow();
+        Score talent = calculator
+                .calculate(user(skill(JAVA)), List.of(java, aws, talent(3, 1L)))
+                .orElseThrow();
+
+        assertThat(preferred.total()).isEqualByComparingTo("64.71"); // 55 / 85
+        assertThat(talent.total()).isEqualByComparingTo("40.00"); // 30 / 75
     }
 
     @Test

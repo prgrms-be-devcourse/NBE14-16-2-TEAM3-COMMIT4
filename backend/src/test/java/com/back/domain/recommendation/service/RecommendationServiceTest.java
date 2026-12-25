@@ -12,6 +12,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.back.global.exception.BusinessException;
 import com.back.support.IntegrationTest;
 import com.back.support.RecommendationFixture;
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -38,6 +41,9 @@ class RecommendationServiceTest {
     @Autowired
     private TransactionTemplate transaction;
 
+    @Autowired
+    private MeterRegistry meters;
+
     private RecommendationFixture fixture;
     private long userId;
     private long postingId;
@@ -59,6 +65,55 @@ class RecommendationServiceTest {
         fixture.cleanUp();
     }
 
+    private double counted(String result) {
+        return meters.counter("recommendation.scores", "result", result).count();
+    }
+
+    private long timed(String scope) {
+        return meters.timer("recommendation.duration", "scope", scope).count();
+    }
+
+    @Test
+    @DisplayName("계산 수를 결과와 점수 없는 이유별로 센다")
+    void countsResults() {
+        double scored = counted("scored");
+        double noProfile = counted("career_profile_required");
+        double few = counted("not_enough_requirements");
+
+        service.calculate(userId, postingId);
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        service.calculate(userId, postingId);
+        long one = fixture.posting();
+        fixture.requirement(one, "REQUIRED", "Java");
+        service.calculate(userId, one);
+
+        assertThat(counted("career_profile_required") - noProfile).isEqualTo(1);
+        assertThat(counted("scored") - scored).isEqualTo(1);
+        assertThat(counted("not_enough_requirements") - few).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("회원 전체와 공고 전체 계산의 걸린 시간을 재고, 이름표에 회원이나 공고를 넣지 않는다")
+    void timesCalculations() {
+        fixture.profile(userId, 3, "Java");
+        fixture.base(userId, "RESUME");
+        long users = timed("user");
+        long postings = timed("posting");
+
+        service.calculateForUser(userId);
+        service.calculateForPosting(postingId);
+
+        assertThat(timed("user") - users).isEqualTo(1);
+        assertThat(timed("posting") - postings).isEqualTo(1);
+        assertThat(meters.getMeters().stream()
+                        .map(Meter::getId)
+                        .filter(id -> id.getName().startsWith("recommendation."))
+                        .flatMap(id -> id.getTags().stream())
+                        .map(Tag::getKey))
+                .containsOnly("result", "scope");
+    }
+
     @Test
     @DisplayName("프로필과 베이스 문서의 기술을 합쳐 점수와 요건별 결과를 저장한다")
     void storesScoreAndMatches() {
@@ -68,7 +123,7 @@ class RecommendationServiceTest {
 
         assertThat(service.calculate(userId, postingId)).isEqualTo(SCORED);
 
-        assertThat(fixture.scores(userId, postingId)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(userId, postingId)).containsExactly("100.00|1|-");
         assertThat(fixture.matches(userId, postingId)).containsExactly(javaLine + "|1|-", awsLine + "|1|PORTFOLIO");
     }
 
@@ -164,8 +219,8 @@ class RecommendationServiceTest {
 
         service.calculateForPosting(postingId);
 
-        assertThat(fixture.scores(userId, postingId)).containsExactly("30.00|0|-");
-        assertThat(fixture.scores(other, postingId)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(userId, postingId)).containsExactly("50.00|0|-");
+        assertThat(fixture.scores(other, postingId)).containsExactly("100.00|1|-");
         assertThat(fixture.scores(notReady, postingId)).isEmpty();
     }
 
@@ -184,7 +239,7 @@ class RecommendationServiceTest {
         service.calculateForPosting(imported);
         service.calculateForUser(userId);
 
-        assertThat(fixture.scores(owner, imported)).containsExactly("60.00|1|-");
+        assertThat(fixture.scores(owner, imported)).containsExactly("100.00|1|-");
         assertThat(fixture.scores(userId, imported)).isEmpty();
         assertThatThrownBy(() -> service.calculate(userId, imported)).isInstanceOf(BusinessException.class);
     }
@@ -205,7 +260,7 @@ class RecommendationServiceTest {
             }
         }
 
-        assertThat(fixture.scores(userId, postingId)).containsExactly("30.00|0|-");
+        assertThat(fixture.scores(userId, postingId)).containsExactly("50.00|0|-");
         assertThat(fixture.matches(userId, postingId)).hasSize(2);
     }
 
