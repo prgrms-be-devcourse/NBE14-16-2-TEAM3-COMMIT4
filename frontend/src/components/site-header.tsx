@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 
 import { useSession } from "@/lib/auth/session";
+import { useGoToLogin } from "@/lib/auth/use-go-to-login";
 import { toggleTheme } from "@/lib/theme";
 
 import { BellIcon, ThemeIcon } from "./icons";
@@ -21,7 +22,14 @@ const MENU = [
 
 /** 모든 화면 위쪽에 붙는 메뉴. 로그인 전에는 알림 종과 프로필 자리에 로그인, 회원가입을 둔다. */
 export function SiteHeader() {
-  const { user } = useSession();
+  const { status, user } = useSession();
+  const goToLogin = useGoToLogin();
+
+  /** 새 탭으로 열 때는 그대로 두고, 이 탭에서 옮길 때만 보던 주소를 함께 보낸다. */
+  const withNext = (path: "/login" | "/signup") => (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    goToLogin(path);
+  };
 
   return (
     <header className="topbar">
@@ -48,7 +56,7 @@ export function SiteHeader() {
         >
           <ThemeIcon />
         </button>
-        {user ? (
+        {user && (
           // 마이페이지 창은 CM4-32에서 잇는다.
           <button type="button" className="profile-btn" aria-label="마이페이지 열기">
             <span className={`avatar ${styles.avatar}`} aria-hidden="true">
@@ -56,12 +64,13 @@ export function SiteHeader() {
             </span>
             <b>{user.nickname}</b>
           </button>
-        ) : (
+        )}
+        {status === "guest" && (
           <>
-            <Link href="/login" className="btn sm">
+            <Link href="/login" className="btn sm" onNavigate={withNext("/login")}>
               로그인
             </Link>
-            <Link href="/signup" className="btn sm primary">
+            <Link href="/signup" className="btn sm primary" onNavigate={withNext("/signup")}>
               회원가입
             </Link>
           </>

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { type ReactNode, useState } from "react";
+import { Activity, type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SessionProvider, type SessionUser } from "@/lib/auth/session";
+import { SessionProvider, type SessionUser, useSession } from "@/lib/auth/session";
+import { THEME_SCRIPT } from "@/lib/theme";
 
 import { ConfirmDialog } from "./confirm-dialog";
+import { Dialog } from "./dialog";
+import { EnterMotion } from "./enter-motion";
 import { LoginGate } from "./login-gate";
 import { LoginLock, LoginPromptProvider, useRequireLogin } from "./login-prompt";
 import { SiteHeader } from "./site-header";
@@ -35,12 +38,15 @@ function renderShell(children: ReactNode, user: SessionUser | null = null) {
 }
 
 beforeEach(() => {
-  // jsdom에는 창을 여닫는 기능이 없다.
+  // jsdom에는 창을 여닫는 기능이 없다. 브라우저처럼 닫힌 뒤에 `close`를 늦게 알린다.
   HTMLDialogElement.prototype.showModal = function () {
+    if (this.open) throw new DOMException("이미 열린 창", "InvalidStateError");
     this.open = true;
   };
   HTMLDialogElement.prototype.close = function () {
+    if (!this.open) return;
     this.open = false;
+    queueMicrotask(() => act(() => void this.dispatchEvent(new Event("close"))));
   };
 });
 
@@ -128,6 +134,25 @@ describe("로그인이 필요한 버튼", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("안내 창을 띄운 채 뒤로 가면 닫는다", () => {
+    renderShell(<SaveButton onSave={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /담기/ }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.popState(window);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it.each([
+    ["/login?next=%2Fjobs%3Fq%3Da", "/signup?next=%2Fjobs%3Fq%3Da"],
+    ["/login", "/signup"],
+  ])("%s에서 회원가입으로 가면 %s가 된다", (here, expected) => {
+    window.history.replaceState(null, "", here);
+    renderShell(<SaveButton onSave={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /담기/ }));
+    fireEvent.click(screen.getByRole("button", { name: "회원가입" }));
+    expect(nav.push).toHaveBeenCalledWith(expected);
+  });
+
   it("로그인하면 바로 하고 자물쇠가 없다", () => {
     const save = vi.fn();
     renderShell(<SaveButton onSave={save} />, USER);
@@ -177,19 +202,20 @@ describe("확인 창", () => {
     );
   }
 
+  const waysToClose = [
+    () => fireEvent.click(screen.getByRole("button", { name: "취소" })),
+    () => {
+      fireEvent.pointerDown(screen.getByRole("dialog"));
+      fireEvent.click(screen.getByRole("dialog"));
+    },
+    () => fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true })),
+  ];
+
   it("취소, 창 밖, Esc로 닫고 실행하지 않는다", () => {
-    const close = [
-      () => fireEvent.click(screen.getByRole("button", { name: "취소" })),
-      () => {
-        fireEvent.pointerDown(screen.getByRole("dialog"));
-        fireEvent.click(screen.getByRole("dialog"));
-      },
-      () => fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true })),
-    ];
-    for (const act of close) {
+    for (const close of waysToClose) {
       const onDelete = vi.fn();
       render(<Page onDelete={onDelete} />);
-      act();
+      close();
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(onDelete).not.toHaveBeenCalled();
       cleanup();
@@ -203,15 +229,164 @@ describe("확인 창", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("기다리는 동안 실행 버튼을 막는다", () => {
+  it("기다리는 동안 다시 실행하거나 닫지 못한다. 브라우저가 억지로 닫아도 다시 연다", async () => {
     const onDelete = vi.fn();
     render(<Page onDelete={onDelete} pending />);
     fireEvent.click(screen.getByRole("button", { name: "삭제" }));
     expect(onDelete).not.toHaveBeenCalled();
+
+    for (const close of waysToClose) {
+      close();
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    }
+    await closeByBrowser();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
+
+/** Esc를 거듭 누르면 브라우저가 `cancel`을 막아도 창을 닫는다. */
+async function closeByBrowser() {
+  await act(async () => screen.getByRole<HTMLDialogElement>("dialog").close());
+}
+
+describe("가운데 창", () => {
+  it("다른 화면으로 가서 숨겨지면 닫고, 돌아와도 닫혀 있다", async () => {
+    function Page() {
+      const [open, setOpen] = useState(true);
+      return (
+        <Dialog open={open} onClose={() => setOpen(false)} title="일정 추가">
+          내용
+        </Dialog>
+      );
+    }
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Page />
+      </Activity>
+    );
+    const { rerender } = render(page("visible"));
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+
+    await act(async () => rerender(page("hidden")));
+    expect(dialog.open).toBe(false);
+    await act(async () => rerender(page("visible")));
+    expect(dialog.open).toBe(false);
+  });
+
+  it("열린 채 사라져도 닫아서 키보드 위치를 돌려준다", () => {
+    const { unmount } = render(
+      <Dialog open onClose={vi.fn()} title="일정 추가">
+        내용
+      </Dialog>,
+    );
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    unmount();
+    expect(dialog.open).toBe(false);
+  });
+
+  it("브라우저가 닫으면 알리고, 부르는 쪽이 닫지 않으면 다시 연다", async () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} title="일정 추가">
+        내용
+      </Dialog>,
+    );
+    await closeByBrowser();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
+
+describe("로그인했는지 아직 모를 때", () => {
+  it("로그인 안내를 보여 주지 않다가, 알게 되면 화면을 보여 준다", () => {
+    const save = vi.fn();
+    function Page() {
+      const { setUser } = useSession();
+      const requireLogin = useRequireLogin();
+      return (
+        <>
+          <button onClick={() => requireLogin(save)}>담기</button>
+          <button onClick={() => setUser(USER)}>되살림</button>
+        </>
+      );
+    }
+    render(
+      <SessionProvider restoring>
+        <LoginPromptProvider>
+          <SiteHeader />
+          <LoginGate title="내 문서" description="설명" ability="할 수 있는 일" sections={[]}>
+            내 이력서
+          </LoginGate>
+          <Page />
+        </LoginPromptProvider>
+      </SessionProvider>,
+    );
+
+    fireEvent.click(screen.getByText("담기"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("할 수 있는 일")).toBeNull();
+    expect(screen.queryByRole("link", { name: "로그인" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "마이페이지 열기" })).toBeNull();
+
+    fireEvent.click(screen.getByText("되살림"));
+    expect(screen.getByText("내 이력서")).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("처음 그릴 때의 화면", () => {
+  it.each([
+    ["dark", "dark"],
+    ["junk", "light"],
+    [null, "light"],
+  ])("저장한 값이 %s이면 %s로 그린다", (saved, expected) => {
+    if (saved) localStorage.setItem("theme", saved);
+    document.documentElement.dataset.theme = "light";
+    new Function(THEME_SCRIPT)();
+    expect(document.documentElement.dataset.theme).toBe(expected);
+  });
+
+  it("화면을 옮겼을 때만 본문을 움직이고, 끝나면 뗀다", () => {
+    vi.useFakeTimers();
+    const page = () => (
+      <main>
+        <EnterMotion />
+      </main>
+    );
+    const { rerender } = render(page());
+    const main = screen.getByRole("main");
+    expect(main.className).toBe("");
+
+    nav.pathname = "/jobs";
+    rerender(page());
+    expect(main.className).toBe("is-entering");
+    act(() => vi.advanceTimersByTime(1200));
+    expect(main.className).toBe("");
   });
 });
 
 describe("짧은 알림 글", () => {
+  it("창보다 위에 그리고, 창이 떠 있으면 창 안에서도 읽어 준다", () => {
+    const showPopover = vi.fn();
+    HTMLElement.prototype.showPopover = showPopover;
+    function Save() {
+      const toast = useToast();
+      return <button onClick={() => toast("코드가 맞지 않아요")}>확인</button>;
+    }
+    renderShell(
+      <Dialog open onClose={vi.fn()} title="휴대폰 인증">
+        <Save />
+      </Dialog>,
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("status").textContent).toBe("");
+
+    fireEvent.click(dialog.getByText("확인"));
+    expect(dialog.getByRole("status").textContent).toBe("코드가 맞지 않아요");
+    expect(showPopover).toHaveBeenCalledOnce();
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
+
   it("잠깐 보였다가 사라지고, 새 글이 오면 시간을 다시 잰다", () => {
     vi.useFakeTimers();
     let toast: (message: string) => void = () => {};

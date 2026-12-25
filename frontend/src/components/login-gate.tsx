@@ -12,6 +12,8 @@ import { PageHead } from "./page-head";
 
 /**
  * 내 데이터가 필요한 화면을 감싼다. 로그인하면 `children`을, 로그인 전에는 화면의 틀과 로그인 안내를 보여 준다.
+ *
+ * `children`은 클라이언트 컴포넌트로 만든다. 서버 컴포넌트를 넣으면 로그인 전에도 실행되고 내용이 전송된다.
  */
 export function LoginGate({
   title,
@@ -31,12 +33,15 @@ export function LoginGate({
   action?: string;
   children: ReactNode;
 }) {
-  const { user } = useSession();
+  const { status } = useSession();
   const goToLogin = useGoToLogin();
   const requireLogin = useRequireLogin();
 
-  if (user) {
+  if (status === "user") {
     return children;
+  }
+  if (status === "loading") {
+    return <PageHead title={title} description={description} />;
   }
 
   return (

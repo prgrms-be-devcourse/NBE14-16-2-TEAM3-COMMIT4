@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 
 import { useSession } from "@/lib/auth/session";
 import { useGoToLogin } from "@/lib/auth/use-go-to-login";
@@ -17,6 +17,14 @@ export function LoginPromptProvider({ children }: { children: ReactNode }) {
   const goToLogin = useGoToLogin();
   const show = useCallback(() => setOpen(true), []);
   const close = () => setOpen(false);
+
+  // 이 창은 모든 화면이 함께 쓰므로 뒤로 가도 남는다. 앞 화면에 뜬 채로 있지 않게 닫는다.
+  useEffect(() => {
+    if (!open) return;
+    const closeOnBack = () => setOpen(false);
+    window.addEventListener("popstate", closeOnBack);
+    return () => window.removeEventListener("popstate", closeOnBack);
+  }, [open]);
 
   function go(path: "/login" | "/signup") {
     close();
@@ -46,20 +54,24 @@ export function LoginPromptProvider({ children }: { children: ReactNode }) {
 
 /**
  * 로그인해야 쓰는 일을 감싼다. 로그인 전이면 그 일을 하지 않고 로그인 안내 창을 띄운다.
+ * 로그인했는지 아직 모르면(`loading`) 아무 일도 하지 않는다.
  *
  * 예: `onClick={() => requireLogin(() => save(posting.id))}`
  */
 export function useRequireLogin() {
   const show = useContext(LoginPromptContext);
-  const { user } = useSession();
+  const { status } = useSession();
   if (!show) {
     throw new Error("useRequireLogin은 LoginPromptProvider 안에서만 쓸 수 있다");
   }
-  return (action: () => void) => (user ? action() : show());
+  return (action: () => void) => {
+    if (status === "user") action();
+    if (status === "guest") show();
+  };
 }
 
 /** 로그인 전에만 보이는 자물쇠. 로그인이 필요한 버튼의 글 뒤에 넣는다. */
 export function LoginLock() {
-  const { user } = useSession();
-  return user ? null : <Lock />;
+  const { status } = useSession();
+  return status === "guest" ? <Lock /> : null;
 }

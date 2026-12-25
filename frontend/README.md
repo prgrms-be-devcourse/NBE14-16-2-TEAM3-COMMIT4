@@ -52,18 +52,20 @@ pnpm dev                     # http://localhost:3000
 
 ```tsx
 <LoginGate title="내 문서" description="…" ability="…" sections={["이력서"]} action="문서 추가">
-  <DocumentList /> {/* 로그인한 뒤에만 그려집니다 */}
+  <DocumentList /> {/* "use client". 로그인한 뒤에만 그려집니다 */}
 </LoginGate>
 ```
 
-| 필요한 것              | 쓰는 법                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------ |
-| 화면 머리              | `<PageHead title="공고" description="…">오른쪽 버튼</PageHead>`                |
-| 로그인해야 보는 화면   | `<LoginGate …>`. 로그인 전에는 화면의 틀과 로그인 안내를 보여 줍니다           |
-| 로그인해야 누르는 버튼 | `const requireLogin = useRequireLogin()` → `requireLogin(() => save(id))`      |
-| 그 버튼의 자물쇠       | 버튼 글 뒤에 `<LoginLock />`. 로그인하면 사라집니다                            |
-| 로그인한 회원          | `const { user } = useSession()`. 로그인 전이면 `null`                          |
-| 가운데 창              | `<Dialog open={open} onClose={close} title="일정 추가">`. 넓은 창은 `wide`     |
-| 삭제 전 확인           | `<ConfirmDialog … confirmLabel="삭제" onConfirm={remove} pending={isPending}>` |
-| 짧은 알림 글           | `const toast = useToast()` → `toast("저장했어요")`                             |
-| 빈 화면 안내           | `<EmptyState title="…" description="…">바로 가는 버튼</EmptyState>`            |
+`LoginGate` 안쪽은 클라이언트 컴포넌트로 만들고, 내 데이터는 거기서 부릅니다. 서버 컴포넌트를 넣으면 로그인 전에도 실행되고 내용이 브라우저로 전송됩니다.
+
+| 필요한 것              | 쓰는 법                                                                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 화면 머리              | `<PageHead title="공고" description="…">오른쪽 버튼</PageHead>`                                                                                          |
+| 로그인해야 보는 화면   | `<LoginGate …>`. 로그인 전에는 화면의 틀과 로그인 안내를 보여 줍니다                                                                                     |
+| 로그인해야 누르는 버튼 | `const requireLogin = useRequireLogin()` → `requireLogin(() => save(id))`                                                                                |
+| 그 버튼의 자물쇠       | 버튼 글 뒤에 `<LoginLock />`. 로그인하면 사라집니다                                                                                                      |
+| 로그인한 회원          | `const { status, user } = useSession()`. `status`는 `loading`(아직 모름), `guest`, `user`. 로그인 전인지는 `user`가 아니라 `status === "guest"`로 봅니다 |
+| 가운데 창              | `<Dialog open={open} onClose={close} title="일정 추가">`. 넓은 창은 `wide`, 기다리는 동안 닫히지 않게 하려면 `dismissible={false}`                       |
+| 삭제 전 확인           | `<ConfirmDialog … confirmLabel="삭제" onConfirm={remove} pending={isPending}>`. `pending` 동안에는 닫히지 않습니다                                       |
+| 짧은 알림 글           | `const toast = useToast()` → `toast("저장했어요")`                                                                                                       |
+| 빈 화면 안내           | `<EmptyState title="…" description="…">바로 가는 버튼</EmptyState>`                                                                                      |

@@ -3,4 +3,7 @@
   top: auto;
   right: auto;
   border: 0;
+  /* 왼쪽 절반만 쓰지 않고 공용 .toast 의 max-width 까지 넓어지게 한다. */
+  width: max-content;
+  overflow-wrap: break-word;
 }

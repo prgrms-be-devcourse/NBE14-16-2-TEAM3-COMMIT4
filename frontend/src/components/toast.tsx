@@ -15,6 +15,7 @@ import styles from "./toast.module.css";
 const VISIBLE_MS = 2600;
 
 const ToastContext = createContext<((message: string) => void) | null>(null);
+const VisibleToastContext = createContext("");
 
 /** 짧은 알림 글을 한 번만 그려 두고 `useToast`로 띄운다. */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -37,7 +38,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext value={show}>
-      {children}
+      <VisibleToastContext value={visible ? message : ""}>{children}</VisibleToastContext>
       <div
         ref={ref}
         popover="manual"
@@ -48,6 +49,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       </div>
     </ToastContext>
   );
+}
+
+/** 지금 보이는 알림 글. 없으면 빈 글. 창(`Dialog`)이 화면 낭독기에 읽어 줄 때 쓴다. */
+export function useVisibleToast() {
+  return useContext(VisibleToastContext);
 }
 
 /** 저장, 삭제, 오류 같은 결과를 화면 아래에 잠깐 알린다. 예: `toast("저장했어요")` */
