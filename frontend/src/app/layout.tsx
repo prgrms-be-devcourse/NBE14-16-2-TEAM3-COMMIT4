@@ -1,3 +1,5 @@
+// 애플 기기가 아니면 쓰는 글꼴. 잘게 나뉘어 있어 화면에 나온 글자의 조각만 받는다.
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 // 순서가 중요하다: 값(tokens)을 먼저, 그 값을 쓰는 부품(components)을 다음에 불러온다.
 import "@/styles/tokens.css";
 import "@/styles/components.css";
