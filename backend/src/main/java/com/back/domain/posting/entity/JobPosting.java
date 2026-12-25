@@ -199,6 +199,21 @@ public class JobPosting {
         return true;
     }
 
+    /** 접수 중인지. 목록 조회의 조건(PostingQueryRepository.stillOpen)과 같아야 한다. */
+    public boolean isOpen(LocalDate today) {
+        return status == PostingStatus.OPEN && (deadline == null || !deadline.isBefore(today));
+    }
+
+    /** 마감된 공고의 마감된 날. 목록 조회의 정렬(PostingQueryRepository.closedOn)과 같아야 한다. */
+    public LocalDate closedOn(LocalDate today) {
+        LocalDate expiredOn = deadline != null && deadline.isBefore(today) ? deadline : null;
+        LocalDate removedOn = sourceRemovedAt == null ? null : sourceRemovedAt.toLocalDate();
+        if (expiredOn != null && (removedOn == null || !removedOn.isBefore(expiredOn))) {
+            return expiredOn;
+        }
+        return removedOn;
+    }
+
     /**
      * 요건 정리를 마쳤다. 연차 구간은 비어 있을 때만 정리한 값으로 채운다. 수집이 경력 원문에서 읽은 값이 우선이다. 상한만 있으면 하한을 0
      * 으로 하고, DB 가 받지 않는 값은 버린다. 직무도 비어 있을 때만 채운다.
