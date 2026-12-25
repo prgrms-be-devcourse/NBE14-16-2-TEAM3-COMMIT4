@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -211,6 +213,112 @@ class AnalysisRequestTest {
         start(body).andExpect(status().isAccepted());
         assertThat(awaitFinished().path("analysisId").asLong())
                 .isNotEqualTo(current.path("analysisId").asLong());
+    }
+
+    @Test
+    @DisplayName("문서를 고르지 않았거나 동의, 횟수, 상한, 요건이 안 되면 AI 를 부르지 않고 잠금을 남기지 않는다")
+    void rejectsWithoutConsentLimitCapOrRequirements() throws Exception {
+        start("{\"postingId\": %d, \"documents\": {\"RESUME\": null}}".formatted(postingId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("NO_DOCUMENT_SELECTED"));
+        start("{\"postingId\": %d}".formatted(postingId))
+                .andExpect(jsonPath("$.error.code").value("NO_DOCUMENT_SELECTED"));
+
+        jdbc.update("update users set ai_consent_at = null where id = ?", userId);
+        rejected(409, "AI_CONSENT_REQUIRED");
+        jdbc.update("update users set ai_consent_at = now() where id = ?", userId);
+
+        insertLogs("ANALYSIS", "SUCCESS", true, 5);
+        rejected(429, "DAILY_LIMIT_EXCEEDED");
+        jdbc.update("delete from ai_call_logs where user_id = ?", userId);
+
+        insertLogs("BASE_REVIEW", "FAILED", false, 20);
+        rejected(429, "DAILY_AI_CALL_LIMIT_EXCEEDED");
+        jdbc.update("delete from ai_call_logs where user_id = ?", userId);
+
+        jdbc.update("update job_postings set requirement_status = 'PENDING' where id = ?", postingId);
+        rejected(409, "REQUIREMENTS_NOT_READY");
+
+        assertThat(prompts).isEmpty();
+        assertThat(current().isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("남의 문서, 남의 공고, 다른 공고의 공고 안 버전은 404 이고 칸과 종류가 다르면 400 이다")
+    void othersDocumentOrPostingIs404() throws Exception {
+        Long stranger = user();
+        Long others = version(stranger, "RESUME", RESUME_TEXT);
+        start(body(others, false)).andExpect(status().isNotFound());
+
+        Long otherPosting = fixture.addPosting(null, "당근", "Backend");
+        Long attached = fixture.attach(fixture.addApplication(userId, otherPosting), "RESUME", resumeVersionId);
+        Long applicationVersion = fixture.addApplicationVersion(attached, 2, fixture.fileIdOf(resumeVersionId));
+        start(body(applicationVersion, false).replace("DOCUMENT_VERSION", "APPLICATION_VERSION"))
+                .andExpect(status().isNotFound());
+
+        start(body(version(userId, "PORTFOLIO", "글"), false)).andExpect(status().isBadRequest());
+
+        jdbc.update(
+                "update job_postings set owner_user_id = ?, source_type = 'USER' where id = ?", stranger, postingId);
+        start(body(resumeVersionId, false)).andExpect(status().isNotFound());
+        assertThat(prompts).isEmpty();
+    }
+
+    @Test
+    @DisplayName("분석 중에는 PENDING 이고 두 번째 요청은 409 다. 끝나면 잠금이 풀려 다시 요청할 수 있다")
+    void secondConcurrentRequestGets409() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        aiAnswers(prompt -> {
+            await(release);
+            return answer(
+                    item(0, "NOT_FOUND", null, null, null),
+                    item(1, "NOT_FOUND", null, null, null),
+                    item(2, "NOT_FOUND", null, null, null));
+        });
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        JsonNode current = current();
+        assertThat(current.path("status").asString()).isEqualTo("PENDING");
+        assertThat(current.path("postingId").asLong()).isEqualTo(postingId);
+        assertThat(current.path("analysisId").isNull()).isTrue();
+        assertThat(current.path("finishedAt").isNull()).isTrue();
+        start(body(resumeVersionId, true))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("ANALYSIS_IN_PROGRESS"))
+                .andExpect(jsonPath("$.error.details.postingId").value(postingId.intValue()))
+                .andExpect(jsonPath("$.error.details.startedAt").exists());
+
+        release.countDown();
+        assertThat(awaitFinished().path("status").asString()).isEqualTo("DONE");
+        start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+        awaitFinished();
+        assertThat(prompts).hasSize(2);
+    }
+
+    private void rejected(int status, String code) throws Exception {
+        start(body(resumeVersionId, false))
+                .andExpect(status().is(status))
+                .andExpect(jsonPath("$.error.code").value(code));
+    }
+
+    private void insertLogs(String type, String result, boolean counted, int count) {
+        for (int i = 0; i < count; i++) {
+            jdbc.update(
+                    "insert into ai_call_logs (user_id, call_type, result, counted, started_at, finished_at)"
+                            + " values (?, ?, ?, ?, now(6), now(6))",
+                    userId,
+                    type,
+                    result,
+                    counted);
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(20, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private void aiAnswersNothingFound() {

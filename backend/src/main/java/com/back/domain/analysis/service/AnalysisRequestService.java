@@ -4,6 +4,7 @@ import com.back.domain.ai.entity.AiCallType;
 import com.back.domain.ai.service.AiCallRequest;
 import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
+import com.back.domain.ai.service.AiUsageService;
 import com.back.domain.analysis.dto.AnalysisStartRequest;
 import com.back.domain.analysis.dto.AnalysisStartResponse;
 import com.back.domain.analysis.entity.AnalysisItemResult;
@@ -42,6 +43,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -81,6 +83,7 @@ public class AnalysisRequestService {
     private final TailoredAnalysisDocumentRepository documentRepository;
     private final AnalysisLockRepository lockRepository;
     private final AiCallService aiCallService;
+    private final AiUsageService aiUsageService;
     private final TransactionOperations transaction;
     private final Clock clock;
 
@@ -91,14 +94,26 @@ public class AnalysisRequestService {
     public record Started(AnalysisStartResponse accepted, Long reusedAnalysisId) {}
 
     public Started start(Long userId, AnalysisStartRequest request) {
+        AnalysisStartRequest.Documents selected = request.documents();
+        if (selected == null
+                || (selected.RESUME() == null && selected.PORTFOLIO() == null && selected.COVER_LETTER() == null)) {
+            throw new BusinessException(ErrorCode.NO_DOCUMENT_SELECTED);
+        }
         Input input = transaction.execute(status -> read(userId, request));
         // DB 는 마이크로초까지만 담는다
         AnalysisLock lock =
                 AnalysisLock.of(input.postingId(), LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
-        lockRepository.acquire(userId, lock);
+        lockRepository.acquire(userId, lock).ifPresent(current -> {
+            throw new BusinessException(
+                    ErrorCode.ANALYSIS_IN_PROGRESS,
+                    Map.of("postingId", current.postingId(), "startedAt", offset(current.startedAt())));
+        });
         boolean started = false;
         try {
-            Optional<TailoredAnalysis> done = request.forceNew()
+            if (input.requirementStatus() == RequirementStatus.PENDING) {
+                throw new BusinessException(ErrorCode.REQUIREMENTS_NOT_READY);
+            }
+            Optional<TailoredAnalysis> done = Boolean.TRUE.equals(request.forceNew())
                     ? Optional.empty()
                     : analysisRepository.findFirstByUserIdAndBundleKeyAndStatusOrderByIdDesc(
                             userId, input.bundleKey(), AnalysisStatus.DONE);
@@ -111,6 +126,7 @@ public class AnalysisRequestService {
                 transaction.executeWithoutResult(status -> saveUnavailable(userId, input, unavailable.get()));
                 return new Started(accepted(input, lock), null);
             }
+            aiUsageService.checkAvailable(AiCallType.ANALYSIS, userId);
             executor.execute(() -> run(userId, input, lock));
             started = true;
         } finally {
@@ -122,8 +138,11 @@ public class AnalysisRequestService {
     }
 
     private AnalysisStartResponse accepted(Input input, AnalysisLock lock) {
-        return AnalysisStartResponse.pending(
-                input.postingId(), lock.startedAt().atZone(clock.getZone()).toOffsetDateTime());
+        return AnalysisStartResponse.pending(input.postingId(), offset(lock.startedAt()));
+    }
+
+    private OffsetDateTime offset(LocalDateTime time) {
+        return time.atZone(clock.getZone()).toOffsetDateTime();
     }
 
     /** 분석에 쓸 것을 한 번에 읽는다. 뒤의 일은 이 값만 본다. */
