@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 /**
  * 목록의 조건을 둔 주소를 읽고 바꾼다.
@@ -37,7 +38,8 @@ export function useAddress() {
     if (next === new URLSearchParams(current).toString()) {
       return;
     }
-    setState(({ seen, sent }) => ({ seen, sent: [...sent, next] }));
+    // 곧바로 다시 그린다. 그려지기 전에 더 치거나 누르면, 화면이 보내기 전의 값으로 움직인다.
+    flushSync(() => setState(({ seen, sent }) => ({ seen, sent: [...sent, next] })));
     router.replace(next ? `/jobs?${next}` : "/jobs", { scroll: false });
   }
 
