@@ -350,6 +350,8 @@ class PostingImportTest extends PostingImportTestBase {
         Long other = newUser();
         add(other, url("/jobs/1")).andExpect(status().isCreated());
         Long source = (Long) posting(other).get("id");
+        // 필수 요건이 두 개는 있어야 점수를 만든다
+        organized(source);
         organized(source);
         // 기준이 하나도 없으면 점수를 만들지 않는다
         jdbc.update("update posting_requirements set match_mode = 'ANY' where posting_id = ?", source);

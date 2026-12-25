@@ -1,6 +1,5 @@
 package com.back.domain.posting.service;
 
-import com.back.domain.posting.crawl.AsciiAddress;
 import com.back.domain.posting.crawl.PostingSaver;
 import com.back.domain.posting.crawl.PublicAddress;
 import com.back.global.exception.BusinessException;
@@ -21,29 +20,19 @@ import java.util.Optional;
 record ImportAddress(URI fetch, String stored, List<String> candidates) {
 
     static ImportAddress parse(String url) {
-        String normalized = AsciiAddress.of(url)
-                .flatMap(ImportAddress::normalize)
-                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_URL));
+        String normalized = normalize(url).orElseThrow(() -> new BusinessException(ErrorCode.INVALID_URL));
         URI uri = URI.create(normalized);
         if (!PublicAddress.isAllowedForm(uri)) {
             throw new BusinessException(ErrorCode.INVALID_URL);
         }
         String stored = withoutSlash(hasAnchor(normalized) ? withoutFragment(normalized) : normalized);
-        return new ImportAddress(uri, stored, allCandidates(url));
+        return new ImportAddress(uri, stored, candidatesOf(normalized));
     }
 
     /** 넘김을 따라간 주소까지 더한 후보. 저장할 수 없는 모양의 마지막 주소는 뺀다. */
     List<String> candidatesWith(URI finalUri) {
         LinkedHashSet<String> all = new LinkedHashSet<>(candidates);
-        all.addAll(allCandidates(finalUri.toString()));
-        return List.copyOf(all);
-    }
-
-    // 수집기는 한글을 바꾸지 않고 저장할 수 있어 넣은 모양 그대로도 찾는다.
-    private static List<String> allCandidates(String url) {
-        LinkedHashSet<String> all = new LinkedHashSet<>();
-        AsciiAddress.of(url).flatMap(ImportAddress::normalize).ifPresent(ascii -> all.addAll(candidatesOf(ascii)));
-        normalize(url).ifPresent(raw -> all.addAll(candidatesOf(raw)));
+        normalize(finalUri.toString()).ifPresent(url -> all.addAll(candidatesOf(url)));
         return List.copyOf(all);
     }
 

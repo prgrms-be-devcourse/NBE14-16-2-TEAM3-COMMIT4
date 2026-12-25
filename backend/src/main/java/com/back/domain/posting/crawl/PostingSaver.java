@@ -141,8 +141,13 @@ public class PostingSaver {
         if (url == null) {
             return Optional.empty();
         }
+        // 한글을 먼저 바꿔, 수집한 것과 사용자가 넣은 것이 한 모양이 되고 길이도 바꾼 뒤에 잰다.
+        Optional<String> ascii = AsciiAddress.of(url);
+        if (ascii.isEmpty()) {
+            return Optional.empty();
+        }
         try {
-            URI uri = new URI(url.strip());
+            URI uri = new URI(ascii.get());
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
                 return Optional.empty();
             }

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.back.domain.posting.crawl.PostingSaver;
 import com.back.global.security.LoginUser;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -188,11 +189,12 @@ class PostingImportPreviewTest extends PostingImportTestBase {
     }
 
     @Test
-    @DisplayName("한글이 그대로 저장된 수집 공고도 찾는다")
+    @DisplayName("한글 주소의 수집 공고는 그대로 넣어도, 바꿔 넣어도 찾는다")
     void koreanCollected() throws Exception {
-        Long collected = collected(url("/채용/1"));
+        // 수집기가 저장하는 모양으로 넣는다.
+        Long collected = collected(PostingSaver.normalize(url("/채용/1")).orElseThrow());
 
-        for (String entered : new String[] {url("/채용/1"), url("/채용/1/")}) {
+        for (String entered : new String[] {url("/채용/1"), url("/채용/1/"), url("/%EC%B1%84%EC%9A%A9/1")}) {
             preview(userId, entered)
                     .andExpect(jsonPath("$.data.existingPostingId").value(collected));
         }
@@ -228,6 +230,18 @@ class PostingImportPreviewTest extends PostingImportTestBase {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("INVALID_URL"));
         }
+        assertThat(requested).isEmpty();
+    }
+
+    @Test
+    @DisplayName("아주 긴 한글 호스트는 500 이 아니라 INVALID_URL")
+    void tooLongHost() throws Exception {
+        String entered = "https://" + "한".repeat(1900) + "/1";
+
+        preview(userId, entered)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_URL"));
+        add(userId, entered).andExpect(jsonPath("$.error.code").value("INVALID_URL"));
         assertThat(requested).isEmpty();
     }
 

@@ -38,6 +38,10 @@ public final class AsciiAddress {
         int colon = authority.lastIndexOf(':');
         String host = colon < 0 ? authority : authority.substring(0, colon);
         String port = colon < 0 ? "" : authority.substring(colon);
+        // 도메인은 253자까지다. 아주 긴 이름에는 IDN 이 IllegalArgumentException 이 아닌 예외를 던진다.
+        if (host.length() > 253) {
+            throw new IllegalArgumentException("호스트가 너무 길다");
+        }
         StringBuilder result = new StringBuilder(uri.getScheme())
                 .append("://")
                 .append(IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES))
