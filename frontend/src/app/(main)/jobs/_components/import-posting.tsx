@@ -11,6 +11,8 @@ import { useToast } from "@/components/toast";
 import { useCloseOnBack } from "@/components/use-close-on-back";
 import { ApiError } from "@/lib/api/client";
 import { isTimeout } from "@/lib/api/request";
+import { useSession } from "@/lib/auth/session";
+import { requireSameUser } from "@/lib/auth/token";
 
 import { addPosting, previewPosting } from "../_lib/api";
 import type { PostingImportPreview, PostingImportRequest } from "../_lib/types";
@@ -18,23 +20,42 @@ import type { PostingImportPreview, PostingImportRequest } from "../_lib/types";
 /** '공고 가져오기' 버튼과 창. */
 export function ImportPosting() {
   const requireLogin = useRequireLogin();
-  const [open, setOpen] = useState(false);
-  const close = () => setOpen(false);
-  useCloseOnBack(open, close);
+  const { user } = useSession();
+  // 창을 연 회원. 닫혀 있으면 null 이다.
+  const [owner, setOwner] = useState<number | null>(null);
+  const close = () => setOwner(null);
+  useCloseOnBack(owner !== null, close);
+
+  // 회원이 바뀌거나 로그인이 풀리면 닫는다. 앞사람이 넣은 값을 남기지 않는다.
+  if (owner !== null && user?.id !== owner) close();
 
   return (
     <>
-      <button type="button" className="btn" onClick={() => requireLogin(() => setOpen(true))}>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => requireLogin(() => setOwner(user?.id ?? null))}
+      >
         공고 가져오기
         <LoginLock />
       </button>
       {/* 열 때마다 새로 만들어 빈 창에서 시작한다. */}
-      {open && <ImportDialog onClose={close} />}
+      {owner !== null && <ImportDialog userId={owner} onClose={close} />}
     </>
   );
 }
 
-function ImportDialog({ onClose }: { onClose: () => void }) {
+/** 화면이 새 회원을 그리기 전에도 알 수 있게 로그인 쪽에 묻는다. */
+function isStillUser(userId: number) {
+  try {
+    requireSameUser(userId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ImportDialog({ userId, onClose }: { userId: number; onClose: () => void }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -65,14 +86,16 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
     try {
       const found = await previewPosting(address, controller.signal);
       if (controller.signal.aborted) return;
-      if (found.existingPostingId === null) {
+      // 추가 요청은 회사와 제목이 있어야 한다. 비었으면 있는 공고라도 채우게 한다.
+      const complete = found.companyName?.trim() && found.title?.trim();
+      if (found.existingPostingId === null || !complete) {
         setPreview(found);
       } else {
         // 이미 있는 공고는 고칠 것이 없어 바로 담는다.
         await add({
           url: address,
-          companyName: found.companyName ?? "",
-          title: found.title ?? "",
+          companyName: found.companyName!,
+          title: found.title!,
           deadline: found.deadline,
         });
         return;
@@ -86,9 +109,12 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function add(request: PostingImportRequest) {
+    // 앞사람이 하려던 일을 새 회원으로 하지 않고, 그 결과도 알리지 않는다.
+    if (!isStillUser(userId)) return;
     setBusy("adding");
     try {
       const { postingId, created } = await addPosting(request);
+      if (!isStillUser(userId)) return;
       void queryClient.invalidateQueries({ queryKey: ["postings"] });
       void queryClient.invalidateQueries({ queryKey: ["posting", String(postingId)] });
       toast(
@@ -102,6 +128,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
         router.push(`/jobs/${postingId}`);
       }
     } catch (error) {
+      if (!isStillUser(userId)) return;
       if (isTimeout(error)) {
         // 답만 늦었으면 담겼을 수 있다.
         void queryClient.invalidateQueries({ queryKey: ["postings"] });
@@ -146,9 +173,11 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
       title={preview ? "읽어 온 내용을 확인해 주세요" : "공고 가져오기"}
     >
       <p className={`text-sub ${dialogStyles.description}`}>
-        {preview
-          ? "틀린 곳은 고친 뒤 '추가'를 눌러 주세요. 추가하면 바로 담겨요."
-          : "채용 공고 주소를 붙여 넣어 주세요. 가져온 공고는 나에게만 보이고, 바로 담겨요."}
+        {!preview
+          ? "채용 공고 주소를 붙여 넣어 주세요. 가져온 공고는 나에게만 보이고, 바로 담겨요."
+          : preview.existingPostingId === null
+            ? "틀린 곳은 고친 뒤 '추가'를 눌러 주세요. 추가하면 바로 담겨요."
+            : "이미 있는 공고예요. 빈 칸을 채우고 '추가'를 누르면 담을게요."}
       </p>
       <form className="col" onSubmit={submit}>
         {preview ? (

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
 import { ToastProvider } from "@/components/toast";
-import type { SessionUser } from "@/lib/auth/session";
+import { type SessionUser, useSession } from "@/lib/auth/session";
+import { endSession, onSessionChange, startSession } from "@/lib/auth/token";
 
 import { posting } from "../_lib/fixture";
 import { fail, ok, renderPage } from "../_lib/test-page";
@@ -65,9 +67,22 @@ function later() {
   return { response, answer: (value: Response) => act(async () => answer(value)) };
 }
 
+const other: SessionUser = { ...member, id: 2, email: "b@example.com" };
+
+const login = (user: SessionUser) => startSession({ accessToken: `token-${user.id}`, user });
+
+/** `SessionKeeper` 처럼 로그인한 회원이 바뀌면 화면에 알린다. 새로고침 되살리기는 하지 않는다. */
+function SessionWire() {
+  const { setUser } = useSession();
+  useLayoutEffect(() => onSessionChange(setUser), [setUser]);
+  return null;
+}
+
 function show(user: SessionUser | null = member) {
+  if (!user) endSession();
   return renderPage(
     <ToastProvider>
+      <SessionWire />
       <LoginPromptProvider>
         <ImportPosting />
       </LoginPromptProvider>
@@ -99,6 +114,7 @@ async function confirmStep() {
 }
 
 beforeEach(() => {
+  login(member);
   router.pushed = [];
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -342,6 +358,89 @@ describe("공고 가져오기: 기다리기", () => {
     await hold.answer(fail(422, "POSTING_UNREADABLE", "이 주소는 읽지 못했어요."));
     await toasted(/이 주소는 읽지 못했어요/);
     expect(dialog()).toBeNull();
+  });
+});
+
+describe("공고 가져오기: 회원이 바뀜", () => {
+  const changes = [
+    ["다른 회원이 로그인하면", () => login(other)],
+    ["로그인이 풀리면", () => endSession()],
+  ] as const;
+
+  it.each(changes)("%s 창을 닫고 읽기를 끊고, 늦은 응답으로 담지 않는다", async (_name, change) => {
+    const hold = later();
+    const calls = server(() => hold.response);
+    show();
+    fetchPosting();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    act(change);
+    expect(dialog()).toBeNull();
+    expect(calls[0].signal?.aborted).toBe(true);
+
+    await hold.answer(read({ existingPostingId: 301 }));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("확인 단계에서 다른 회원이 로그인하면 창이 닫히고 다시 로그인해도 열리지 않는다", async () => {
+    const calls = answers(read);
+    show();
+    fetchPosting();
+    await confirmStep();
+    act(() => login(other));
+    expect(dialog()).toBeNull();
+    act(() => login(member));
+    expect(dialog()).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("화면이 새 회원을 그리기 전에 읽기 응답이 와도 그 회원으로 담지 않는다", async () => {
+    const hold = later();
+    const calls = server(() => hold.response);
+    show();
+    fetchPosting();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      login(other);
+      await hold.answer(read({ existingPostingId: 301 }));
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["성공", () => added()],
+    ["실패", () => fail(422, "POSTING_UNREADABLE", "이 주소는 읽지 못했어요.")],
+  ])("추가 중에 회원이 바뀌면 %s 결과를 알리거나 화면을 옮기지 않는다", async (_name, result) => {
+    const hold = later();
+    const calls = server((path) => (path === "import/preview" ? read() : hold.response));
+    show();
+    fetchPosting();
+    await confirmStep();
+    submit();
+    await waitFor(() => expect(calls).toHaveLength(2));
+    act(() => login(other));
+
+    await hold.answer(result());
+    expect(screen.queryByText(/담았어요|읽지 못했어요/)).toBeNull();
+    expect(router.pushed).toEqual([]);
+  });
+});
+
+describe("공고 가져오기: 이미 있는 공고의 빈 값", () => {
+  it.each([
+    ["회사", { companyName: null }, /회사/],
+    ["제목", { title: " " }, /공고 제목/],
+  ])("%s이 비면 바로 담지 않고 고치게 한다", async (_name, blank, label) => {
+    const calls = answers(() => read({ existingPostingId: 301, ...blank }));
+    show();
+    fetchPosting();
+    await confirmStep();
+    expect(screen.getByText(/이미 있는 공고예요/)).toBeTruthy();
+    expect(calls).toHaveLength(1);
+
+    type(label, "채운 값");
+    submit();
+    await waitFor(() => expect(router.pushed).toEqual(["/jobs/301"]));
+    expect(calls).toHaveLength(2);
   });
 });
 
