@@ -29,6 +29,9 @@ class ContactRemoverTest {
     @ValueSource(
             strings = {
                 "Contact:\nExcel required",
+                "회계 담당자\n전산회계",
+                "○ 시설 담당자\n- 전기기사",
+                "총무 담당자\n정규직",
                 "customer contact\nJava Spring",
                 "문의:\n지원 자격: 엑셀 사용",
                 "문의:\n신입 가능",
