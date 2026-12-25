@@ -9,7 +9,7 @@ export type Provider = "kakao" | "naver" | "google";
 // NEXT_PUBLIC_ 값은 빌드할 때 글자 그대로 바뀌므로 이름을 하나씩 적어야 한다.
 export const PROVIDERS: Record<
   Provider,
-  { name: string; url: string; clientId: string | undefined; scope?: string }
+  { name: string; url: string; clientId: string | undefined; extra?: Record<string, string> }
 > = {
   kakao: {
     name: "카카오",
@@ -25,7 +25,8 @@ export const PROVIDERS: Record<
     name: "구글",
     url: "https://accounts.google.com/o/oauth2/v2/auth",
     clientId: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID,
-    scope: "openid email profile",
+    // 고르게 하지 않으면 구글은 앞서 쓴 계정으로 바로 넘어가, 잘못 고른 계정을 바꿀 수 없다.
+    extra: { scope: "openid email profile", prompt: "select_account" },
   },
 };
 
@@ -43,7 +44,7 @@ const redirectUri = (provider: Provider) => `${window.location.origin}/oauth/${p
  * (남이 자기 계정의 코드를 담은 링크로 나를 그 계정에 로그인시키는 일을 막는다.)
  */
 export function beginSocialLogin(provider: Provider): string | null {
-  const { url, clientId, scope } = PROVIDERS[provider];
+  const { url, clientId, extra } = PROVIDERS[provider];
   if (!clientId) return null;
   const state = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, "0"),
@@ -54,7 +55,7 @@ export function beginSocialLogin(provider: Provider): string | null {
     client_id: clientId,
     redirect_uri: redirectUri(provider),
     state,
-    ...(scope && { scope }),
+    ...extra,
   });
   return `${url}?${query}`;
 }
