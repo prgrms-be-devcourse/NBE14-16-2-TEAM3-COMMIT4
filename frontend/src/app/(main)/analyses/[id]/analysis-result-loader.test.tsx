@@ -84,9 +84,7 @@ describe("분석 결과", () => {
     server(result({ createdAt: "2026-12-20T06:58:00Z" }));
     renderPage(<AnalysisResultLoader id="31" />);
 
-    expect(
-      await screen.findByText("채움소프트 · 백엔드 개발자 · 12.20 15:58에 분석"),
-    ).toBeTruthy();
+    expect(await screen.findByText("채움소프트 · 백엔드 개발자 · 12.20 15:58에 분석")).toBeTruthy();
     expect(screen.getByRole("link", { name: "지난 분석" }).getAttribute("href")).toBe("/analyses");
   });
 

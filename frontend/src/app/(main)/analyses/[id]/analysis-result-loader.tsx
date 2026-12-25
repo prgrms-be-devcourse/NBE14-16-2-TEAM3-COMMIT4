@@ -40,8 +40,7 @@ export function AnalysisResultLoader({ id }: { id: string }) {
     );
   }
 
-  const notFound =
-    !valid || (analysis.error instanceof ApiError && analysis.error.status === 404);
+  const notFound = !valid || (analysis.error instanceof ApiError && analysis.error.status === 404);
   return (
     <>
       <PageHead title="분석 결과" />

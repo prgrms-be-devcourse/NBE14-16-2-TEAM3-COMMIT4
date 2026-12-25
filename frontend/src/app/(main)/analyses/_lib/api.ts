@@ -1,5 +1,4 @@
 import { apiFetch } from "@/lib/api/client";
-
 import type { CursorPageResponse } from "@/lib/api/types";
 
 import type { AiUsage, AnalysisCurrent, AnalysisResult, AnalysisSummary } from "./types";
