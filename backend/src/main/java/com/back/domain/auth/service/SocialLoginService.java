@@ -52,6 +52,7 @@ public class SocialLoginService {
     private final SocialSignupTokenRepository signupTokenRepository;
     private final UserRegistrar userRegistrar;
     private final AuthService authService;
+    private final SignupService signupService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     /** 소셜 로그인 결과. */
@@ -60,8 +61,12 @@ public class SocialLoginService {
         /** 이미 가입한 사용자라 로그인했다. */
         record LoggedIn(LoginResult login) implements SocialLoginResult {}
 
-        /** 처음 온 사용자라 가입을 마쳐야 한다. suggestedNickname 은 규칙에 맞는 것이 없으면 null. */
-        record SignupRequired(String signupToken, String email, String suggestedNickname)
+        /**
+         * 처음 온 사용자라 가입을 마쳐야 한다. suggestedNickname 은 규칙에 맞는 것이 없으면 null. emailVerificationRequired 면 이메일 코드도
+         * 받아야 한다.
+         */
+        record SignupRequired(
+                String signupToken, String email, String suggestedNickname, boolean emailVerificationRequired)
                 implements SocialLoginResult {}
     }
 
@@ -87,14 +92,17 @@ public class SocialLoginService {
                 signupToken,
                 new PendingSignup(provider, profile.providerUserId(), email, profile.emailVerified()),
                 SIGNUP_TOKEN_TTL);
-        return new SocialLoginResult.SignupRequired(signupToken, email, suggestNickname(profile.nickname()));
+        return new SocialLoginResult.SignupRequired(
+                signupToken, email, suggestNickname(profile.nickname()), !profile.emailVerified());
     }
 
     /**
      * 약관과 닉네임을 받아 가입을 끝내고 바로 로그인시킨다.
      *
      * @throws BusinessException 필수 약관에 동의하지 않았으면 {@link ErrorCode#REQUIRED_TERMS_NOT_AGREED}, 가입 토큰이 없거나 만료됐으면 {@link
-     *     ErrorCode#INVALID_SIGNUP_TOKEN}, 그사이 같은 이메일이나 소셜 계정으로 가입했으면 {@link ErrorCode#EMAIL_ALREADY_EXISTS}
+     *     ErrorCode#INVALID_SIGNUP_TOKEN}, 그사이 같은 이메일이나 소셜 계정으로 가입했으면 {@link ErrorCode#EMAIL_ALREADY_EXISTS}, 인증되지 않은
+     *     이메일인데 코드가 없거나 틀리면 {@link ErrorCode#INVALID_VERIFICATION_CODE}, 만료됐으면 {@link
+     *     ErrorCode#VERIFICATION_CODE_EXPIRED}
      */
     @Transactional
     public LoginResult signup(SocialSignupRequest request) {
@@ -110,11 +118,14 @@ public class SocialLoginService {
             throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
         }
 
+        // 제공자가 인증해 주지 않은 이메일은 본인 것인지 코드로 확인한다. 남의 이메일로 가입해 주인이 가입하지 못하는 일을 막는다.
+        if (!pending.emailVerified()) {
+            requireEmailCode(pending.email(), request.emailCode());
+        }
+
         LocalDateTime now = LocalDateTime.now(KOREA);
         User newUser = User.social(pending.email(), request.nickname());
-        if (pending.emailVerified()) {
-            newUser.verifyEmail(now);
-        }
+        newUser.verifyEmail(now);
         User user = userRegistrar.register(newUser, request.agreements(), now);
         try {
             socialAccountRepository.saveAndFlush(
@@ -129,7 +140,17 @@ public class SocialLoginService {
 
         // 저장이 모두 끝난 뒤에 지운다. 저장에 실패하면 같은 토큰으로 다시 가입할 수 있다.
         signupTokenRepository.delete(signupToken);
+        if (!pending.emailVerified()) {
+            signupService.discardEmailCode(pending.email());
+        }
         return new LoginResult(authService.issueTokens(user), user);
+    }
+
+    private void requireEmailCode(String email, String emailCode) {
+        if (emailCode == null || emailCode.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_VERIFICATION_CODE);
+        }
+        signupService.verifyEmailCode(email, emailCode);
     }
 
     /**

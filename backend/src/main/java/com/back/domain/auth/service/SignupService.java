@@ -93,7 +93,7 @@ public class SignupService {
         if (userRepository.existsByEmail(email)) {
             throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
         }
-        verifyCode(email, request.emailCode().strip());
+        verifyEmailCode(email, request.emailCode());
 
         LocalDateTime now = LocalDateTime.now(KOREA);
         User newUser = User.withPassword(email, request.nickname(), passwordEncoder.encode(request.password()));
@@ -101,17 +101,26 @@ public class SignupService {
         User user = userRegistrar.register(newUser, agreements, now);
 
         // 저장이 모두 끝난 뒤에 코드를 지운다. 저장에 실패하면 같은 코드로 다시 가입할 수 있다.
-        emailCodeRepository.delete(email);
+        discardEmailCode(email);
         IssuedTokens tokens = authService.issueTokens(user);
         return new LoginResult(tokens, user);
     }
 
-    /** 코드가 맞는지 본다. 틀리면 횟수를 올리고, 너무 많이 틀리면 코드를 무효로 한다. 맞힌 코드는 가입이 끝난 뒤 지운다. */
-    private void verifyCode(String email, String code) {
-        switch (emailCodeRepository.verify(email, code, MAX_ATTEMPTS)) {
+    /**
+     * 코드가 맞는지 본다. 틀리면 횟수를 올리고, 너무 많이 틀리면 코드를 무효로 한다. 맞힌 코드는 가입이 끝난 뒤 {@link #discardEmailCode}로 지운다.
+     *
+     * <p>소셜 가입 (명세 1-7) 에서도 제공자가 인증해 주지 않은 이메일을 확인할 때 쓴다.
+     */
+    public void verifyEmailCode(String email, String code) {
+        switch (emailCodeRepository.verify(email, code.strip(), MAX_ATTEMPTS)) {
             case MATCH -> {}
             case MISMATCH -> throw new BusinessException(ErrorCode.INVALID_VERIFICATION_CODE);
             case EXPIRED -> throw new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED);
         }
+    }
+
+    /** 다 쓴 코드를 지운다. */
+    public void discardEmailCode(String email) {
+        emailCodeRepository.delete(email);
     }
 }

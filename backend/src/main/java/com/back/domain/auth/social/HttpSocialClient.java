@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -131,7 +132,12 @@ public class HttpSocialClient implements SocialClient {
                 return jsonMapper.readTree(bytes);
             });
         } catch (RestClientException | JacksonException e) {
-            log.error("소셜 쪽 응답을 받지 못했습니다. provider={}, step={}", provider, step, e);
+            // 예외 메시지에 응답 원문 (토큰, 프로필) 이 섞일 수 있어 종류만 남긴다.
+            log.error(
+                    "소셜 쪽 응답을 받지 못했습니다. provider={}, step={}, cause={}",
+                    provider,
+                    step,
+                    NestedExceptionUtils.getMostSpecificCause(e).getClass().getName());
             throw failed();
         }
     }

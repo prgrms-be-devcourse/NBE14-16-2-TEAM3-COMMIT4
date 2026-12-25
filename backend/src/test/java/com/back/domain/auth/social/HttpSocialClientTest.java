@@ -200,6 +200,18 @@ class HttpSocialClientTest {
                 .doesNotContain("code+/=1", "token-123", "secret-1", "jiwon@kakao.com");
     }
 
+    @Test
+    @DisplayName("응답이 깨진 JSON 이면 그 안의 값을 로그에 남기지 않고 예외 종류만 남긴다")
+    void noResponseTextInLog(CapturedOutput output) {
+        tokenBody = "{\"access_token\": leaked-token}";
+        assertFailed(SocialProvider.KAKAO);
+        tokenBody = TOKEN_OK;
+        userBody = "{\"id\": leaked-profile}";
+        assertFailed(SocialProvider.KAKAO);
+
+        assertThat(output).contains("cause=", "KAKAO").doesNotContain("leaked");
+    }
+
     private void assertFailed(SocialProvider provider) {
         assertThatThrownBy(() -> fetch(provider))
                 .isInstanceOfSatisfying(

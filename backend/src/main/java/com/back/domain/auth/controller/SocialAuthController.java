@@ -47,8 +47,13 @@ public class SocialAuthController {
                         .body(ApiResponse.ok(SocialLoginResponse.LoggedIn.of(toBody(
                                 login,
                                 careerProfileService.isFilled(login.user().getId())))));
-            case SocialLoginResult.SignupRequired(String token, String email, String nickname) ->
-                ResponseEntity.ok(ApiResponse.ok(new SocialLoginResponse.SignupRequired(token, email, nickname)));
+            case SocialLoginResult.SignupRequired(
+                    String token,
+                    String email,
+                    String nickname,
+                    boolean emailVerificationRequired) ->
+                ResponseEntity.ok(ApiResponse.ok(
+                        new SocialLoginResponse.SignupRequired(token, email, nickname, emailVerificationRequired)));
         };
     }
 

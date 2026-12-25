@@ -22,12 +22,19 @@ public sealed interface SocialLoginResponse {
      *
      * @param signupToken 가입 마치기에 보낼 토큰. 10분 동안 쓸 수 있다
      * @param suggestedNickname 소셜 닉네임을 우리 규칙에 맞춘 것. 맞출 수 없으면 null
+     * @param emailVerificationRequired true 면 가입 이메일 코드 (명세 1-1) 를 받아 가입 마치기에 함께 보내야 한다. 네이버가 그렇다
      */
-    record SignupRequired(boolean signupRequired, String signupToken, String email, String suggestedNickname)
+    record SignupRequired(
+            boolean signupRequired,
+            String signupToken,
+            String email,
+            String suggestedNickname,
+            boolean emailVerificationRequired)
             implements SocialLoginResponse {
 
-        public SignupRequired(String signupToken, String email, String suggestedNickname) {
-            this(true, signupToken, email, suggestedNickname);
+        public SignupRequired(
+                String signupToken, String email, String suggestedNickname, boolean emailVerificationRequired) {
+            this(true, signupToken, email, suggestedNickname, emailVerificationRequired);
         }
     }
 }

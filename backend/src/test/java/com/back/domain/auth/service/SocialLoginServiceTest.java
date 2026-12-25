@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.back.domain.auth.controller.RefreshTokenCookie;
 import com.back.domain.auth.controller.SocialAuthController;
+import com.back.domain.auth.repository.EmailCodeRepository;
 import com.back.domain.auth.repository.SocialSignupTokenRepository;
 import com.back.domain.auth.social.SocialProfile;
 import com.back.domain.career.service.CareerProfileService;
@@ -78,6 +79,12 @@ class SocialLoginServiceTest {
     private AuthService authService;
 
     @Autowired
+    private SignupService signupService;
+
+    @Autowired
+    private EmailCodeRepository emailCodeRepository;
+
+    @Autowired
     private RefreshTokenCookie refreshTokenCookie;
 
     @Autowired
@@ -117,7 +124,8 @@ class SocialLoginServiceTest {
                 userRepository,
                 signupTokenRepository,
                 userRegistrar,
-                authService);
+                authService,
+                signupService);
         social = MockMvcBuilders.standaloneSetup(
                         new SocialAuthController(service, refreshTokenCookie, careerProfileService))
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -182,6 +190,7 @@ class SocialLoginServiceTest {
                 .andExpect(jsonPath("$.data.signupToken").isNotEmpty())
                 .andExpect(jsonPath("$.data.email").value(email))
                 .andExpect(jsonPath("$.data.suggestedNickname").value("김지원"))
+                .andExpect(jsonPath("$.data.emailVerificationRequired").value(false))
                 .andExpect(jsonPath("$.data.accessToken").doesNotExist());
 
         assertThat(userRepository.existsByEmail(email)).isFalse();
@@ -223,14 +232,38 @@ class SocialLoginServiceTest {
     }
 
     @Test
-    @DisplayName("제공자가 인증된 이메일인지 알려 주지 않으면 인증 표시를 하지 않는다")
+    @DisplayName("제공자가 이메일을 인증해 주지 않으면 이메일 코드가 맞아야 가입된다. 쓴 코드는 지운다")
     void unverifiedEmail() throws Exception {
         profile = new SocialProfile("id-" + unique, email, false, "지원");
+        login("naver").andExpect(jsonPath("$.data.emailVerificationRequired").value(true));
+        String token = startSignup("naver");
 
-        signup(startSignup("naver"), "지원", true, true, false).andExpect(status().isCreated());
+        expectError(signup(token, null), 400, "INVALID_VERIFICATION_CODE");
+        expectError(signup(token, " "), 400, "INVALID_VERIFICATION_CODE");
+        expectError(signup(token, "123456"), 400, "VERIFICATION_CODE_EXPIRED");
+        emailCodeRepository.save(email, "123456", SignupService.CODE_TTL);
+        expectError(signup(token, "000000"), 400, "INVALID_VERIFICATION_CODE");
+        assertThat(userRepository.existsByEmail(email)).isFalse();
+
+        signup(token, "123456").andExpect(status().isCreated());
 
         assertThat(userRepository.findByEmail(email).orElseThrow().isEmailVerified())
-                .isFalse();
+                .isTrue();
+        assertThat(emailCodeRepository.verify(email, "123456", SignupService.MAX_ATTEMPTS))
+                .isEqualTo(EmailCodeRepository.VerifyResult.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("소셜 로그인과 가입 마치기만 로그인 없이 부른다. 같은 깊이의 다른 주소와 다른 메서드는 막는다")
+    void onlyKnownPathsArePublic() throws Exception {
+        for (String name : List.of("kakao", "naver", "google", "signup")) {
+            app.perform(post("/api/v1/auth/social/" + name)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isBadRequest());
+            app.perform(get("/api/v1/auth/social/" + name)).andExpect(status().isUnauthorized());
+        }
+        app.perform(post("/api/v1/auth/social/link")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -392,6 +425,15 @@ class SocialLoginServiceTest {
                 .content("""
                         {"authorizationCode": "abc", "redirectUri": "http://localhost:3000/oauth/kakao", "state": "xyz"}
                         """));
+    }
+
+    private ResultActions signup(String token, String emailCode) throws Exception {
+        return app.perform(post("/api/v1/auth/social/signup")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"signupToken": "%s", "emailCode": %s, "nickname": "지원",
+                         "agreements": {"service": true, "privacy": true, "recommendNotification": false}}
+                        """.formatted(token, emailCode == null ? "null" : "\"" + emailCode + "\"")));
     }
 
     private ResultActions signup(String token, String nickname, boolean service, boolean privacy, boolean recommend)

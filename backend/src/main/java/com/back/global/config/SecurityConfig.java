@@ -49,8 +49,6 @@ public class SecurityConfig {
         // 비밀번호 재설정 메일 보내기와 새 비밀번호 정하기 (명세 1-8, 1-9)
         "/api/v1/auth/password-reset",
         "/api/v1/auth/password-reset/confirm",
-        // 소셜 로그인과 소셜 가입 마치기 (명세 1-6, 1-7)
-        "/api/v1/auth/social/*",
         // 화면에서 고를 보기 (기준 데이터)
         "/api/v1/skills",
         "/api/v1/regions",
@@ -58,6 +56,10 @@ public class SecurityConfig {
         // 개발용 토큰 받기. 컨트롤러가 local 프로필에만 있어서 다른 환경에서는 404 다.
         "/api/v1/dev/token"
     };
+
+    /** 소셜 로그인과 소셜 가입 마치기 (명세 1-6, 1-7). 같은 깊이에 API 가 늘어도 저절로 공개되지 않게 하나씩 적는다. */
+    private static final RequestMatcher SOCIAL_LOGIN = PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.POST, "/api/v1/auth/social/{name:kakao|naver|google|signup}");
 
     private static final RequestMatcher POSTING_LIST =
             PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/v1/postings");
@@ -77,6 +79,8 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.requestMatchers(PUBLIC_PATHS)
+                        .permitAll()
+                        .requestMatchers(SOCIAL_LOGIN)
                         .permitAll()
                         // 공고 목록은 로그인 없이 본다. 내 것을 보는 view(SAVED, RECOMMENDED)는 열지 않는다.
                         .requestMatchers(SecurityConfig::isPublicPostingList)
