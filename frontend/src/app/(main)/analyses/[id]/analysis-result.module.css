@@ -7,7 +7,7 @@
   font-weight: var(--weight-bold);
 }
 
-/* 66.67% 처럼 긴 값이 원 안에 들어가게 한다. */
+/* 100%, 66.67% 처럼 긴 값이 원 안에 들어가게 한다. */
 .longRate {
   font-size: var(--text-h2);
   font-weight: var(--weight-bold);

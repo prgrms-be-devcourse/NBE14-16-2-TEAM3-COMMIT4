@@ -2,7 +2,6 @@
   max-width: 860px;
 }
 
-/* 확대 효과가 있는 카드 안의 제목과 목록 사이 */
 .title {
   margin-bottom: var(--space-5);
 }

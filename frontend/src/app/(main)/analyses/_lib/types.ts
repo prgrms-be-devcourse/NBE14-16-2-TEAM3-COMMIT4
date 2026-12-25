@@ -44,7 +44,8 @@ export type AnalysisSummary = {
 
 /** 지금 돌고 있거나 가장 최근에 끝난 분석. 분석한 적이 없으면 null 이다. */
 export type AnalysisCurrent = {
-  postingId: number;
+  /** 공고가 지워지면 null 이다. */
+  postingId: number | null;
   status: "PENDING" | "DONE" | "UNAVAILABLE" | "FAILED";
 } | null;
 

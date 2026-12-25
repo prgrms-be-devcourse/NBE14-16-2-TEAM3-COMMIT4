@@ -212,4 +212,28 @@ describe("분석 결과", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(FAILED)).toBeNull();
   });
+
+  it("추가 확인 필요는 문장이 있어도 찾았다고 적지 않는다", async () => {
+    server(
+      result({
+        items: [
+          {
+            requirementId: 501,
+            kind: "REQUIRED",
+            result: "NEEDS_CHECK",
+            postingQuote: "Kubernetes 운영 경험",
+            evidence: { docType: "RESUME", quote: "Docker 로 배포했습니다." },
+            suggestion: null,
+          },
+        ],
+      }),
+    );
+    renderPage(<AnalysisResultLoader id="31" />);
+
+    expect(await screen.findByText("추가 확인 필요")).toBeTruthy();
+    expect(screen.queryByText(/에서 찾았어요/)).toBeNull();
+    expect(screen.getByText("근거 보기").closest("details")?.textContent).toContain(
+      "Docker 로 배포했습니다.",
+    );
+  });
 });

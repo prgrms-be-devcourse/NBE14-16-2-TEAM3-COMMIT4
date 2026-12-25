@@ -133,4 +133,12 @@ describe("지난 분석", () => {
     expect(link.getAttribute("href")).toBe("/jobs/8");
     expect(link.closest("p")?.textContent).toContain("마지막 분석을 마치지 못했어요.");
   });
+
+  it("실패한 분석의 공고가 지워졌으면 링크 없이 알린다", async () => {
+    server({ "/analyses/current": () => ok({ postingId: null, status: "FAILED" }) });
+    renderPage(<AnalysisList />);
+
+    expect(await screen.findByText("마지막 분석을 마치지 못했어요.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "공고 보기" })).toBeNull();
+  });
 });

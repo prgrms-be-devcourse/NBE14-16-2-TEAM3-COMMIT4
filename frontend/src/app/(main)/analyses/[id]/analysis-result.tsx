@@ -45,7 +45,7 @@ export function AnalysisResultView({ result }: { result: AnalysisResult }) {
           {preferred.length > 0 && (
             <section className="card">
               <h2>우대사항</h2>
-              <p className="text-sub">일치율에는 넣지 않아요.</p>
+              <p className={`text-sub ${styles.listTitle}`}>일치율에는 넣지 않아요.</p>
               <Items items={preferred} docName={docName} />
             </section>
           )}
@@ -115,7 +115,7 @@ function Summary({ result, required }: { result: AnalysisResult; required: Analy
           y="67"
           textAnchor="middle"
           fill="currentColor"
-          className={String(rate).length > 3 ? styles.longRate : styles.rate}
+          className={String(rate).length > 2 ? styles.longRate : styles.rate}
         >
           {rate}%
         </text>
@@ -144,7 +144,7 @@ function Items({ items, docName }: { items: AnalysisItem[]; docName: DocName }) 
         <span className={`status ${tone}`}>{name}</span>
         <div className={`grow ${styles.text}`}>
           <b>{postingQuote ?? "공고 요건"}</b>
-          {item.kind === "REQUIRED" && (source || missing) && (
+          {item.kind === "REQUIRED" && ((source && item.result === "CONFIRMED") || missing) && (
             <div className="text-sub">
               {source ? `${source}에서 찾았어요.` : "고른 문서에서 찾지 못했어요."}
             </div>

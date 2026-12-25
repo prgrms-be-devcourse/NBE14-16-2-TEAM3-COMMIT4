@@ -41,10 +41,15 @@ export function AnalysisList() {
       </p>
       {current?.status === "FAILED" && (
         <p className="note" role="status">
-          마지막 분석을 마치지 못했어요.{" "}
-          <Link href={`/jobs/${current.postingId}`} className={styles.link}>
-            공고 보기
-          </Link>
+          마지막 분석을 마치지 못했어요.
+          {current.postingId !== null && (
+            <>
+              {" "}
+              <Link href={`/jobs/${current.postingId}`} className={styles.link}>
+                공고 보기
+              </Link>
+            </>
+          )}
         </p>
       )}
       <section className={`card ${styles.card}`}>
