@@ -30,10 +30,10 @@ public record ReviewUpdateRequest(
         @NotNull(message = "경험 목록이 필요해요.") @Size(max = MAX_EXPERIENCES, message = "경험은 100개까지 넣을 수 있어요.")
         List<@NotNull(message = "빈 값을 넣을 수 없어요.") @Valid ExperienceItem> experiences) {
 
-    static final int MAX_EXPERIENCES = 100;
+    public static final int MAX_EXPERIENCES = 100;
 
     /** DB 칸(TEXT, 65,535바이트)에 한글로 채워도 들어가는 길이. 넘으면 저장하다 500 이 난다. */
-    static final int MAX_EXPERIENCE_LENGTH = 20_000;
+    public static final int MAX_EXPERIENCE_LENGTH = 20_000;
 
     /**
      * 경험 하나.

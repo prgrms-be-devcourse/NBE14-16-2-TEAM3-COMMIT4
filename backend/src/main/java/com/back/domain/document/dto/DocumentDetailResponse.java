@@ -1,6 +1,8 @@
 package com.back.domain.document.dto;
 
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.entity.ReviewMethod;
+import com.back.domain.document.entity.ReviewStatus;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -28,8 +30,8 @@ public record DocumentDetailResponse(
             boolean deletable,
             Review review) {}
 
-    /** 버전의 검토. 저장된 결과가 없으면(진행 중, 실패) id 는 null 이다. */
-    public record Review(Long id, String method, String status) {}
+    /** 버전의 검토. 저장된 결과가 없으면(진행 중, 실패) id 와 method 는 null 이다. */
+    public record Review(Long id, ReviewMethod method, ReviewStatus status) {}
 
     /**
      * 이 문서를 붙인 지원.

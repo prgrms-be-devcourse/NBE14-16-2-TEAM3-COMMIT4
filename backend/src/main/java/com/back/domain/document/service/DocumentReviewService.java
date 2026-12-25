@@ -4,6 +4,7 @@ import com.back.domain.career.dto.CareerProfileSaveRequest.SkillScore;
 import com.back.domain.career.entity.CareerProfileSkill;
 import com.back.domain.career.service.CareerProfileService;
 import com.back.domain.document.dto.DocumentReviewResponse;
+import com.back.domain.document.dto.DocumentReviewResponse.AiResultVersion;
 import com.back.domain.document.dto.ManualReviewRequest;
 import com.back.domain.document.dto.ReviewUpdateRequest;
 import com.back.domain.document.dto.ReviewUpdateRequest.ExperienceItem;
@@ -18,6 +19,7 @@ import com.back.domain.document.entity.NormalizedDocumentRegion;
 import com.back.domain.document.entity.NormalizedDocumentSkill;
 import com.back.domain.document.entity.NormalizedDocumentTalentTag;
 import com.back.domain.document.entity.ReviewMethod;
+import com.back.domain.document.entity.ReviewStatus;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.NormalizedDocumentRepository;
@@ -57,14 +59,22 @@ public class DocumentReviewService {
     private final StoredFileRepository storedFileRepository;
     private final TalentTagRepository talentTagRepository;
     private final CareerProfileService careerProfileService;
+    private final ReviewStatusReader reviewStatusReader;
     private final Clock clock;
 
     public DocumentReviewResponse get(Long userId, Long versionId) {
-        findVersion(userId, versionId);
-        return normalizedDocumentRepository
-                .findByDocumentVersionId(versionId)
-                .map(this::toResponse)
-                .orElseThrow(() -> new BusinessException(ErrorCode.REVIEW_NOT_FOUND));
+        // 상태를 결과보다 먼저 읽는다 (find 설명 참고)
+        ReviewStatus status = reviewStatusReader.find(List.of(versionId)).get(versionId);
+        DocumentVersion version = findVersion(userId, versionId);
+        NormalizedDocument review =
+                normalizedDocumentRepository.findByDocumentVersionId(versionId).orElse(null);
+        if (review != null) {
+            return toResponse(review, status == null ? ReviewStatus.DONE : status);
+        }
+        if (status == null) {
+            throw new BusinessException(ErrorCode.REVIEW_NOT_FOUND);
+        }
+        return DocumentReviewResponse.withoutResult(version, status, isBase(version));
     }
 
     /** 사용자가 직접 쓴 결과를 저장한다. 글자를 뽑지 못한 파일도 된다. */
@@ -92,7 +102,7 @@ public class DocumentReviewService {
                 request.skills(),
                 request.talentTagIds());
         request.experiences().forEach(content -> review.addExperience(content, ItemOrigin.USER));
-        return toResponse(normalizedDocumentRepository.save(review));
+        return toResponse(normalizedDocumentRepository.save(review), ReviewStatus.DONE);
     }
 
     /**
@@ -122,7 +132,9 @@ public class DocumentReviewService {
                 .filter(item -> item.id() == null)
                 .forEach(item -> review.addExperience(item.content(), ItemOrigin.USER));
         normalizedDocumentRepository.flush(); // 새 경험의 id 가 응답에 들어가야 한다
-        return toResponse(review);
+        Long versionId = review.getDocumentVersion().getId();
+        return toResponse(
+                review, reviewStatusReader.find(List.of(versionId)).getOrDefault(versionId, ReviewStatus.DONE));
     }
 
     private void lockUser(Long userId) {
@@ -214,13 +226,22 @@ public class DocumentReviewService {
         return kept;
     }
 
-    private DocumentReviewResponse toResponse(NormalizedDocument review) {
+    private DocumentReviewResponse toResponse(NormalizedDocument review, ReviewStatus status) {
         DocumentVersion version = review.getDocumentVersion();
+        AiResultVersion aiResultVersion = review.getMethod() == ReviewMethod.AI
+                ? null
+                : normalizedDocumentRepository
+                        .findAiVersionOfSameFile(version.getId())
+                        .map(found -> new AiResultVersion(found.getId(), found.getVersionNo()))
+                        .orElse(null);
+        return DocumentReviewResponse.of(review, status, isBase(version), aiResultVersion);
+    }
+
+    private boolean isBase(DocumentVersion version) {
         Document document = version.getDocument();
-        boolean isBase = baseDocumentRepository
+        return baseDocumentRepository
                 .findVersionId(document.getUserId(), document.getDocType())
                 .filter(version.getId()::equals)
                 .isPresent();
-        return DocumentReviewResponse.of(review, isBase);
     }
 }
