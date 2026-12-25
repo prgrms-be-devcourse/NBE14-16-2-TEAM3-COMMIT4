@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import {
+  act as reactAct,
   Activity,
   createContext,
   type ReactNode,
   startTransition,
   use,
   useContext,
+  useEffect,
   useLayoutEffect,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { startNavigation } from "@/lib/navigation-start";
@@ -27,40 +30,45 @@ const address = vi.hoisted(() => ({
   delayed: false,
   waiting: [] as string[],
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  set: (_route: string | Promise<string>) => {},
+  set: (_route: Route) => {},
+  /** 라우터가 새 주소를 화면에 반영하면 부른다. */
+  shown: () => {},
   replace(href: string) {
     if (this.delayed) {
       this.waiting.push(href);
-      this.set(new Promise<string>(() => {}));
+      this.set(new Promise<never>(() => {}));
       return;
     }
-    this.apply(href);
+    return this.apply(href);
   },
   /** 모아 둔 것 가운데 가장 오래된 것이 도착한다. 뒤에 보낸 것이 있으면 버려진 것이라 아무 일도 없다. */
   arrive() {
     const href = this.waiting.shift()!;
-    if (this.waiting.length === 0) {
-      this.apply(href);
-    }
+    return this.waiting.length === 0 ? this.apply(href) : undefined;
   },
   apply(href: string) {
     this.waiting = [];
     this.query = href.split("?")[1] ?? "";
-    startTransition(() => this.set(this.query));
+    const shown = new Promise<void>((resolve) => (this.shown = resolve));
+    // 같은 주소로 옮겨도 반영을 알 수 있게 매번 새 객체를 넣는다.
+    startTransition(() => this.set({ query: this.query }));
+    return shown;
   },
 }));
+
+type Route = { query: string } | Promise<never>;
 
 const Query = createContext("");
 
 /**
- * `act` 대신 쓴다. 대기 중인 transition 은 `act` 안에서 새 이동을 반영하지 못해,
- * 브라우저처럼 React 의 스케줄러가 돌게 둔다. 아래 beforeEach 에서 act 환경을 끈다.
+ * `act` 대신 쓴다. 대기 중인 transition 은 `act` 안에서 새 이동을 반영하지 못해 beforeEach 에서 act 환경을 끈다.
+ *
+ * 누르기와 입력의 갱신은 React 가 마이크로태스크에서 처리하므로 그것만 비운다. 주소 이동은 `address.apply` 가
+ * 화면에 반영될 때 끝나는 약속을 돌려준다.
  */
 async function act(run: () => unknown) {
   await run();
-  for (let turn = 0; turn < 5; turn++) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
+  await Promise.resolve();
 }
 
 vi.mock("next/navigation", () => ({
@@ -69,11 +77,12 @@ vi.mock("next/navigation", () => ({
 }));
 
 function Router({ children }: { children: ReactNode }) {
-  const [route, setRoute] = useState<string | Promise<string>>(address.query);
+  const [route, setRoute] = useState<Route>({ query: address.query });
   useLayoutEffect(() => {
     address.set = setRoute;
   }, []);
-  const query = typeof route === "string" ? route : use(route);
+  const { query } = route instanceof Promise ? use(route) : route;
+  useEffect(() => address.shown(), [route]);
   return <Query value={query}>{children}</Query>;
 }
 
@@ -89,8 +98,8 @@ function Hideable({ children }: { children: ReactNode }) {
   return <Activity mode={hidden ? "hidden" : "visible"}>{children}</Activity>;
 }
 
-const hide = () => act(() => setHidden(true));
-const comeBack = () => act(() => setHidden(false));
+const hide = () => act(() => flushSync(() => setHidden(true)));
+const comeBack = () => act(() => flushSync(() => setHidden(false)));
 
 function show(page: ReactNode) {
   renderPage(<Router>{page}</Router>);
@@ -285,9 +294,11 @@ describe("공고 목록: 조건", () => {
       fireEvent.change(search, { target: { value } });
     }
 
-    await act(async () => void vi.advanceTimersByTime(299));
+    // 대기 중인 transition 이 없어 React 의 act 를 쓴다. 남은 갱신을 모두 처리한 뒤에 봐야 0번이 뜻이 있다.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    reactAct(() => void vi.advanceTimersByTime(299));
     expect(searched()).toEqual([]);
-    await act(async () => void vi.advanceTimersByTime(1));
+    reactAct(() => void vi.advanceTimersByTime(1));
     expect(searched()).toEqual(["/skills?query=Kot"]);
   });
 
@@ -455,7 +466,7 @@ describe("공고 목록: 주소가 늦게 반영될 때", () => {
 
     await act(async () => {
       startNavigation("traverse");
-      address.apply("/jobs?career=NEW");
+      return address.apply("/jobs?career=NEW");
     });
 
     expect(checked("신입")).toBe(true);
@@ -490,7 +501,7 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
   function travel(href: string) {
     return act(async () => {
       startTransition(() => startNavigation("traverse"));
-      address.apply(href);
+      return address.apply(href);
     });
   }
 
@@ -499,7 +510,7 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     act(() =>
       startTransition(() => {
         startNavigation("push");
-        address.set(new Promise<string>(() => {}));
+        address.set(new Promise<never>(() => {}));
       }),
     );
 
@@ -638,7 +649,8 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await type("개발");
 
-    await act(() => startTransition(() => startNavigation("traverse")));
+    // 뒤로 가면 다른 화면이 되고 목록은 숨는다.
+    await travel("/calendar");
     await hide();
     await comeBack();
     await act(async () => void vi.advanceTimersByTime(300));
@@ -660,7 +672,7 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     await act(async () => address.apply("/calendar"));
     await comeBack();
 
-    expect(box().value).toBe("");
+    await vi.waitFor(() => expect(box().value).toBe(""));
   });
 });
 
