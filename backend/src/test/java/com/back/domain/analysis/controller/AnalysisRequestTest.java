@@ -679,6 +679,16 @@ class AnalysisRequestTest {
         assertThat(logs()).containsExactly(expected);
     }
 
+    @Test
+    @DisplayName("고른 문서에 source 나 versionId 가 없으면 400 이다")
+    void selectionNeedsSourceAndVersionId() throws Exception {
+        for (String selection : List.of("{\"versionId\": 1}", "{\"source\": \"DOCUMENT_VERSION\"}")) {
+            start("{\"postingId\": %d, \"documents\": {\"RESUME\": %s}}".formatted(postingId, selection))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+    }
+
     private int analysisCount() {
         return jdbc.queryForObject("select count(*) from tailored_analyses where user_id = ?", Integer.class, userId);
     }
