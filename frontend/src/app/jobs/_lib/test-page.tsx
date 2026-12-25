@@ -6,11 +6,7 @@ import { vi } from "vitest";
 
 export function renderPage(page: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
-  const wrap = (node: ReactNode) => (
-    <QueryClientProvider client={client}>{node}</QueryClientProvider>
-  );
-  const view = render(wrap(page));
-  return { ...view, rerenderPage: (next: ReactNode) => view.rerender(wrap(next)) };
+  return render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
 }
 
 export const ok = (data: unknown) => Response.json({ success: true, data });

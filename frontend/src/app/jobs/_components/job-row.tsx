@@ -1,7 +1,6 @@
 import Link from "next/link";
 
 import { metaLine } from "../_lib/format";
-import { markOpenedFromList } from "../_lib/from-list";
 import type { PostingSummary } from "../_lib/types";
 import { DdayBadge } from "./dday-badge";
 import { BookmarkIcon, Lock } from "./icons";
@@ -27,8 +26,7 @@ export function JobRow({ posting, now }: { posting: PostingSummary; now: Date })
           {company.name} {isNew && <span className="tag is-outline">새 공고</span>}{" "}
           {myApplication?.status === "PREPARING" && <MyStatus status="PREPARING" />}
         </div>
-        {/* onNavigate 는 같은 창에서 옮길 때만 불려, 새 탭으로 열 때는 표시하지 않는다. */}
-        <Link href={`/jobs/${id}`} className="job-link" onNavigate={() => markOpenedFromList(id)}>
+        <Link href={`/jobs/${id}`} className="job-link">
           <h3>{title}</h3>
         </Link>
         <div className="meta">{metaLine(posting)}</div>
