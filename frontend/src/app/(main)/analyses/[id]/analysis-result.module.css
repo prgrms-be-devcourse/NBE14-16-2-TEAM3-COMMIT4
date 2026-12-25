@@ -1,0 +1,32 @@
+.summary {
+  gap: var(--space-8);
+}
+
+.rate {
+  font-size: var(--text-stat);
+  font-weight: var(--weight-bold);
+}
+
+/* 66.67% 처럼 긴 값이 원 안에 들어가게 한다. */
+.longRate {
+  font-size: var(--text-h2);
+  font-weight: var(--weight-bold);
+}
+
+.listTitle {
+  margin-bottom: var(--space-3);
+}
+
+.item {
+  align-items: flex-start;
+}
+
+/* 긴 문장과 주소가 휴대폰 화면을 옆으로 밀지 않게 한다. */
+.text {
+  min-width: 180px;
+  overflow-wrap: anywhere;
+}
+
+.foot {
+  margin-top: var(--space-6);
+}
