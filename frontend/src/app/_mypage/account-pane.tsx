@@ -8,6 +8,7 @@ import { errorMessage } from "@/app/(auth)/_lib/error-message";
 import { newPasswordProblem, nicknameProblem } from "@/app/(auth)/_lib/rules";
 import { useSubmit } from "@/app/(auth)/_lib/use-submit";
 import { useToast } from "@/components/toast";
+import { isTimeout } from "@/lib/api/request";
 import { accountQuery, changePassword, type MyAccount, updateAccount } from "@/lib/auth/account";
 import { useSession } from "@/lib/auth/session";
 
@@ -73,6 +74,8 @@ function NicknameForm({ account }: { account: MyAccount }) {
   const queryClient = useQueryClient();
   const { updateUser } = useSession();
   const toast = useToast();
+  // 고친 글자만 따로 둔다. 저장이 끝나기 전에 창을 닫았다 열어도 칸에 옛 닉네임이 남지 않는다.
+  const [draft, setDraft] = useState<string | null>(null);
   const { submit, busy } = useSubmit({
     send: (nickname: string) => updateAccount({ nickname }),
     onSuccess: async (saved) => {
@@ -81,6 +84,8 @@ function NicknameForm({ account }: { account: MyAccount }) {
       await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData(queryKey, saved);
       updateUser(saved);
+      // 기다리는 사이에 더 고쳤으면 그대로 둔다.
+      setDraft((current) => (current === saved.nickname ? null : current));
       toast("닉네임을 저장했어요");
     },
     onError: (error) => toast(errorMessage(error)),
@@ -96,7 +101,10 @@ function NicknameForm({ account }: { account: MyAccount }) {
 
   return (
     <form className="col" onSubmit={save}>
-      <NicknameField defaultValue={account.nickname} />
+      <NicknameField
+        value={draft ?? account.nickname}
+        onChange={(event) => setDraft(event.target.value)}
+      />
       <div className={styles.start}>
         <SubmitButton busy={busy}>저장</SubmitButton>
       </div>
@@ -135,7 +143,12 @@ function PasswordForm() {
       setChanged((count) => count + 1);
       toast("비밀번호를 바꿨어요. 다른 기기에서는 다시 로그인해야 해요.");
     },
-    onError: (error) => toast(errorMessage(error)),
+    onError: (error) =>
+      toast(
+        isTimeout(error)
+          ? "서버가 답하지 않아요. 비밀번호가 바뀌었을 수 있어요. 새 비밀번호로 로그인해 확인해 주세요."
+          : errorMessage(error),
+      ),
   });
 
   function change(event: FormEvent<HTMLFormElement>) {

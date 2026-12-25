@@ -1,4 +1,10 @@
-import { ApiError, sendRequest } from "@/lib/api/request";
+import {
+  ApiError,
+  isNotSent,
+  notSentError,
+  QUICK_TIMEOUT_MS,
+  sendRequest,
+} from "@/lib/api/request";
 
 import type { SessionUser } from "./session";
 
@@ -51,14 +57,11 @@ export async function signOut() {
   await changeCookie(() =>
     sendRequest<void>("/auth/logout", {
       method: "POST",
-      // 서버가 답하지 않아도 끝없이 기다리지 않는다.
-      signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS),
+      timeoutMs: QUICK_TIMEOUT_MS,
     }),
   );
   endSession();
 }
-
-const SIGN_OUT_TIMEOUT_MS = 10_000;
 
 /**
  * Refresh 쿠키를 바꾸거나 지우는 요청을 토큰 새로 받기와 겹치지 않게 보낸다.
@@ -67,8 +70,11 @@ const SIGN_OUT_TIMEOUT_MS = 10_000;
  * `send`에서 `apiFetch`를 쓰면 서로 기다려 멈추므로 `sendRequest`를 쓴다.
  */
 export async function changeCookie<T>(send: () => Promise<T>): Promise<T> {
+  const before = changingCookie;
   const change = (async () => {
-    await renewing?.catch(() => {});
+    await before?.catch(() => {});
+    // 답이 없는데 그냥 보내면 늦게 온 쿠키가 덮을 수 있으므로, 오래 걸리면 실패로 알린다.
+    if (refreshing) await within(refreshing.catch(() => {}));
     return send();
   })();
   changingCookie = change;
@@ -78,6 +84,23 @@ export async function changeCookie<T>(send: () => Promise<T>): Promise<T> {
     if (changingCookie === change) changingCookie = null;
   }
 }
+
+/**
+ * 로그인이나 가입 요청을 보낸다. 새 Refresh 쿠키를 받으므로 앞선 로그인을 되살리는 일을 먼저 끝낸다.
+ * 두면 늦게 온 앞사람의 응답이 방금 로그인한 사람을 앞사람으로 바꾼다.
+ */
+export async function requestLogin<T>(path: string, init: RequestInit): Promise<T> {
+  if (!refreshLate) await restoring;
+  while (refreshing) {
+    cancelRefresh();
+    await refreshing.catch(() => {});
+    await restoring;
+  }
+  return changeCookie(() => sendRequest<T>(path, { ...init, timeoutMs: LOGIN_LIMIT_MS }));
+}
+
+/** 소셜 로그인은 서버가 그 회사의 서버까지 다녀온다. */
+const LOGIN_LIMIT_MS = 30_000;
 
 /** 새로 받지 않고 지금 있는 그대로의 토큰. `changeCookie` 안에서만 쓴다. 그 밖에는 `getAccessToken`. */
 export const currentAccessToken = () => accessToken;
@@ -222,15 +245,59 @@ function isSignedOut(error: unknown) {
   return error instanceof ApiError && error.status === 401;
 }
 
-async function requestAccessToken() {
+/** `QUICK_TIMEOUT_MS`까지만 기다린다. 요청 자체는 끊지 않는다. */
+function within<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(notSentError()), QUICK_TIMEOUT_MS);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
+/** 보내 둔 토큰 새로 받기 */
+let refreshing: Promise<string> | null = null;
+let cancelRefresh = () => {};
+/** 기다리기를 이미 한 번 그만두었다. */
+let refreshLate = false;
+const REFRESH_LIMIT_MS = 30_000;
+
+// 다른 모든 요청이 이 둘을 기다린다. 답이 없으면 로그인 없이 보는 화면까지 멈추므로 시간을 정해 둔다.
+//
+// 토큰 새로 받기는 기다리기만 그만두고 끊지는 않는다. 서버는 이미 토큰을 바꿨을 수 있어서, 끊으면 새 쿠키를
+// 잃고 옛 쿠키는 10초 뒤 못 쓰게 되어 로그아웃된다. 다시 부르면 보내 둔 요청을 이어서 기다린다.
+async function requestAccessToken(): Promise<string> {
+  while (changingCookie) await changingCookie.catch(() => {});
+  if (!refreshing) {
+    const controller = new AbortController();
+    const request = refresh(controller.signal).finally(() => {
+      if (refreshing === request) refreshing = null;
+    });
+    request.catch(() => {}); // 기다리는 곳이 없을 때 실패해도 된다.
+    refreshing = request;
+    refreshLate = false;
+    cancelRefresh = () => controller.abort();
+  }
+  try {
+    return await within(refreshing);
+  } catch (error) {
+    if (isNotSent(error)) refreshLate = true;
+    throw error;
+  }
+}
+
+async function refresh(signal: AbortSignal) {
   const data = await sendRequest<{ accessToken: string }>("/auth/token/refresh", {
     method: "POST",
+    timeoutMs: REFRESH_LIMIT_MS,
+    signal,
   });
   return data.accessToken;
 }
 
 async function requestUser(token: string) {
-  return toSessionUser(await sendRequest<SessionUser>("/users/me", {}, token));
+  return toSessionUser(
+    await sendRequest<SessionUser>("/users/me", { timeoutMs: QUICK_TIMEOUT_MS }, token),
+  );
 }
 
 /** 내 계정 응답(명세 1-10)에는 휴대폰 번호 같은 값도 있어서 필요한 것만 고른다. */

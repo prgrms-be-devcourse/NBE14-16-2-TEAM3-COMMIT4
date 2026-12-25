@@ -61,7 +61,12 @@ beforeEach(() => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
     calls.push({ method, path, body });
     const key = `${method} ${path}`;
-    await holds[key];
+    await Promise.race([
+      holds[key],
+      new Promise((_, reject) =>
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      ),
+    ]);
     const failure = failures[key];
     if (failure) {
       const { status, code } = failure;
@@ -141,6 +146,35 @@ describe("내 계정", () => {
     expect(sent("PATCH", "/users/me").map(({ body }) => body)).toEqual([{ nickname: "새이름" }]);
     expect(screen.getByRole("button", { name: "마이페이지 열기" }).textContent).toBe("새새이름");
     expect(screen.getByRole("heading", { name: "새이름" })).toBeTruthy();
+  });
+
+  it("저장하는 사이에 창을 닫았다 열어도 새 닉네임이 칸에 보인다", async () => {
+    await openMyPage();
+    await screen.findByText("이메일 인증됨");
+    let respond = () => {};
+    holds["PATCH /users/me"] = new Promise((resolve) => (respond = resolve));
+    type(/닉네임/, "새이름");
+    press("저장");
+    press("닫기");
+    press("마이페이지 열기");
+    respond();
+    await notified(/저장했어요/);
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>(/닉네임/).value).toBe("새이름"),
+    );
+  });
+
+  it("저장하는 사이에 이어서 친 글자를 지우지 않는다", async () => {
+    await openMyPage();
+    await screen.findByText("이메일 인증됨");
+    let respond = () => {};
+    holds["PATCH /users/me"] = new Promise((resolve) => (respond = resolve));
+    type(/닉네임/, "새이름");
+    press("저장");
+    type(/닉네임/, "새이름둘");
+    respond();
+    await notified(/저장했어요/);
+    expect(screen.getByLabelText<HTMLInputElement>(/닉네임/).value).toBe("새이름둘");
   });
 
   it("비밀번호를 바꾸면 칸을 비우고, 틀리면 그대로 둔다", async () => {
@@ -232,6 +266,26 @@ describe("알림 설정", () => {
     await waitFor(() => expect(settings.scheduleAlertDays).toEqual([1, 7]));
   });
 
+  it("저장하는 사이에 다른 탭에 다녀와도 고른 값이 남는다", async () => {
+    await openMyPage("알림 설정");
+    const day = async (name: string) =>
+      fireEvent.click(
+        within(await screen.findByRole("group", { name: "일정 알림 시점" })).getByRole("button", {
+          name,
+        }),
+      );
+    let respond = () => {};
+    holds[`PUT ${SETTINGS}`] = new Promise((resolve) => (respond = resolve));
+    await day("당일");
+    await waitFor(() => expect(sent("PUT", SETTINGS)).toHaveLength(1));
+    press("화면 설정");
+    press("알림 설정");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    await day("3일 전");
+    respond();
+    await waitFor(() => expect(settings.scheduleAlertDays).toEqual([0, 1, 3, 7]));
+  });
+
   it("다른 기기에서 바꾼 칸을 옛 값으로 덮지 않는다", async () => {
     await openMyPage("알림 설정");
     await screen.findByRole("switch", { name: "웹 알림" });
@@ -247,16 +301,19 @@ describe("알림 설정", () => {
     await screen.findByRole("switch", { name: "웹 알림" });
     let respond = () => {};
     holds[`PUT ${SETTINGS}`] = new Promise((resolve) => (respond = resolve));
+    holds["PATCH /users/me"] = holds[`PUT ${SETTINGS}`];
     flip("웹 알림");
     flip("추천 공고 알림");
     act(() => toggleTheme());
     act(() => toggleTheme());
     await waitFor(() => expect(sent("PUT", SETTINGS)).toHaveLength(1));
+    await waitFor(() => expect(sent("PATCH", "/users/me")).toHaveLength(1));
     act(() => endSession());
     await signIn({ ...USER, id: 2 });
     respond();
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(sent("PUT", SETTINGS)).toHaveLength(1);
+    expect(sent("PATCH", "/users/me")).toHaveLength(1);
     expect(screen.getAllByRole("status").every((status) => !status.textContent)).toBe(true);
   });
 
@@ -271,6 +328,66 @@ describe("알림 설정", () => {
     respond();
     await notified(/저장하지 못했어요/);
     await waitFor(() => expect(isOn("웹 알림")).toBe(true));
+  });
+});
+
+describe("서버가 답하지 않을 때", () => {
+  const never = new Promise<void>(() => {});
+  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => void vi.useRealTimers());
+  /** 기다리기를 그만두는 10초를 조금 넘긴다. 알림 글은 몇 초 뒤 사라지므로 더 넘기지 않는다. */
+  const waitLong = () => act(() => vi.advanceTimersByTimeAsync(10_500));
+
+  it.each([
+    ["내 계정", "GET /users/me"],
+    ["알림 설정", `GET ${SETTINGS}`],
+  ])("%s 탭은 끝없이 기다리지 않고 다시 시도할 수 있다", async (tab, key) => {
+    holds[key] = never;
+    await openMyPage(tab);
+    await waitLong();
+    expect(screen.getByText(/서버가 답하지 않아요/)).toBeTruthy();
+    delete holds[key];
+    press("다시 시도");
+    await waitFor(() => expect(screen.queryByText("불러오지 못했어요")).toBeNull());
+  });
+
+  it("알림 설정은 저장된 것처럼 두지 않는다", async () => {
+    await openMyPage("알림 설정");
+    await screen.findByRole("switch", { name: "웹 알림" });
+    holds[`PUT ${SETTINGS}`] = never;
+    flip("웹 알림");
+    await waitFor(() => expect(isOn("웹 알림")).toBe(false));
+    await waitLong();
+    await waitFor(() => expect(isOn("웹 알림")).toBe(true));
+  });
+
+  it("닉네임과 비밀번호 버튼을 다시 누를 수 있다", async () => {
+    holds["PATCH /users/me"] = never;
+    holds["PATCH /users/me/password"] = never;
+    await openMyPage();
+    await screen.findByText("이메일 인증됨");
+    press("저장");
+    type(/현재 비밀번호/, "Old1234!");
+    type(/^새 비밀번호(?! 확인)/, "New1234!");
+    type(/새 비밀번호 확인/, "New1234!");
+    press("변경");
+    await waitLong();
+    expect(screen.getByRole("button", { name: "저장" }).ariaDisabled).toBe("false");
+    expect(screen.getByRole("button", { name: "변경" }).ariaDisabled).toBe("false");
+    // 서버에서는 바뀌었을 수 있다. 그냥 다시 하라고 하면 "현재 비밀번호가 틀렸다"고 나온다.
+    await notified(/비밀번호가 바뀌었을 수 있어요/);
+  });
+
+  it("탈퇴 확인 창에 갇히지 않는다", async () => {
+    holds["DELETE /users/me"] = never;
+    await openMyPage();
+    fireEvent.click(await screen.findByRole("button", { name: "탈퇴" }));
+    const confirm = screen.getByRole("dialog", { name: "정말 탈퇴할까요?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "탈퇴" }));
+    await waitLong();
+    await notified(/탈퇴가 처리됐을 수 있어요/);
+    fireEvent.click(within(confirm).getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog", { name: "정말 탈퇴할까요?" })).toBeNull();
   });
 });
 
@@ -331,7 +448,8 @@ describe("로그아웃", () => {
   });
 
   it("서버가 답하지 않아도 창을 닫을 수 있다", async () => {
-    holds["POST /auth/logout"] = new Promise(() => {});
+    let respond = () => {};
+    holds["POST /auth/logout"] = new Promise((resolve) => (respond = resolve));
     await openMyPage();
     press("로그아웃");
     await waitFor(() =>
@@ -339,6 +457,8 @@ describe("로그아웃", () => {
     );
     press("닫기");
     expect(screen.queryByRole("dialog")).toBeNull();
+    respond();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/jobs"));
   });
 
   it("서버에 닿지 못하면 로그인한 채로 두고 알린다", async () => {

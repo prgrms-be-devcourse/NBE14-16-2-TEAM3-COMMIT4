@@ -1,6 +1,6 @@
 import { getAccessToken, renewAccessToken } from "@/lib/auth/token";
 
-import { ApiError, sendRequest } from "./request";
+import { ApiError, type RequestOptions, sendRequest } from "./request";
 
 export { ApiError };
 
@@ -10,8 +10,9 @@ export { ApiError };
  * - 성공하면 `data`만, 본문이 없는 성공(204)은 `undefined`를 돌려준다. 실패하면 `ApiError`를 던진다.
  * - 로그인했으면 Access 토큰을 붙인다. 만료됐으면 한 번만 다시 받아 같은 요청을 다시 보낸다.
  * - 새로고침 직후에는 로그인을 되살릴 때까지 기다렸다가 보낸다. 로그인 전의 응답을 받지 않으려는 것이다.
+ * - 서버가 답하지 않을 때 그만두려면 `timeoutMs`를 넘긴다.
  */
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const accessToken = await getAccessToken();
   try {
     return await sendRequest<T>(path, init, accessToken);

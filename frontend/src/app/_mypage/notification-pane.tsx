@@ -3,6 +3,8 @@ import { type ComponentProps, useId } from "react";
 
 import { useToast } from "@/components/toast";
 import { apiFetch } from "@/lib/api/client";
+import { QUICK_TIMEOUT_MS } from "@/lib/api/request";
+import { retryUnlessTimeout } from "@/lib/auth/account";
 import { isSessionChanged, requireSameUser } from "@/lib/auth/token";
 
 import styles from "./my-page.module.css";
@@ -19,14 +21,18 @@ type Settings = {
 export type AlertDays = Pick<Settings, "scheduleAlertDays" | "deadlineAlertDays">;
 
 const PATH = "/users/me/notification-settings";
+const timeoutMs = QUICK_TIMEOUT_MS;
 
 const settingsQuery = (userId: number) =>
   queryOptions({
     queryKey: ["notification-settings", userId],
-    queryFn: ({ signal }) => apiFetch<Settings>(PATH, { signal }),
+    queryFn: ({ signal }) => apiFetch<Settings>(PATH, { signal, timeoutMs }),
+    retry: retryUnlessTimeout,
     // 다른 기기에서 바꿨을 수 있어 열 때마다 다시 읽는다.
     staleTime: 0,
   });
+
+const saveKey = (userId: number) => ["notification-settings", userId, "save"];
 
 const DAYS = [
   { value: 0, label: "당일" },
@@ -47,7 +53,16 @@ export function NotificationPane({
   daysBeforeOff: AlertDays;
   onAlertsOff: (days: AlertDays) => void;
 }) {
-  const { data: settings, error, refetch } = useQuery(settingsQuery(userId));
+  const queryClient = useQueryClient();
+  const {
+    data: settings,
+    error,
+    refetch,
+  } = useQuery({
+    ...settingsQuery(userId),
+    // 저장이 끝나기 전에 읽으면 먼저 보여 준 새 값을 옛 값으로 덮는다. 끝나면 서버의 값이 들어온다.
+    refetchOnMount: () => queryClient.isMutating({ mutationKey: saveKey(userId) }) === 0,
+  });
   return (
     <>
       <h2>알림 설정</h2>
@@ -176,24 +191,25 @@ function useSaveSettings(userId: number) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const { queryKey } = settingsQuery(userId);
-  const saveKey = ["notification-settings", userId, "save"];
   /** 뒤에 저장할 것이 더 있으면 서버의 값을 아직 화면에 쓰지 않는다. */
-  const isLast = () => queryClient.isMutating({ mutationKey: saveKey }) === 1;
+  const isLast = () => queryClient.isMutating({ mutationKey: saveKey(userId) }) === 1;
   const { mutate } = useMutation({
-    mutationKey: saveKey,
+    mutationKey: saveKey(userId),
     mutationFn: async (changed: Partial<Settings>) => {
       requireSameUser(userId);
-      const latest = await apiFetch<Settings>(PATH);
+      const latest = await apiFetch<Settings>(PATH, { timeoutMs });
       requireSameUser(userId);
       return apiFetch<Settings>(PATH, {
         method: "PUT",
+        timeoutMs,
         body: JSON.stringify({ ...latest, ...changed }),
       });
     },
     // 빠르게 여러 번 눌러도 누른 순서대로 하나씩 저장한다.
     scope: { id: `notification-settings-${userId}` },
     networkMode: "always",
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      await queryClient.cancelQueries({ queryKey });
       if (isLast()) queryClient.setQueryData(queryKey, saved);
     },
     onError: (error) => {

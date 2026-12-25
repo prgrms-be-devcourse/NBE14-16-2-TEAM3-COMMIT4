@@ -4,6 +4,7 @@ import { errorMessage } from "@/app/(auth)/_lib/error-message";
 import { useSubmit } from "@/app/(auth)/_lib/use-submit";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast";
+import { isTimeout } from "@/lib/api/request";
 import { withdraw } from "@/lib/auth/account";
 import { endSession } from "@/lib/auth/token";
 
@@ -20,7 +21,12 @@ export function WithdrawDialog({ open, onClose }: { open: boolean; onClose: () =
       router.push("/jobs");
       toast("탈퇴했어요");
     },
-    onError: (error) => toast(errorMessage(error)),
+    onError: (error) =>
+      toast(
+        isTimeout(error)
+          ? "서버가 답하지 않아요. 탈퇴가 처리됐을 수 있어요. 다시 눌러 확인해 주세요."
+          : errorMessage(error),
+      ),
   });
 
   return (

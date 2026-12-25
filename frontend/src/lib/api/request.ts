@@ -22,6 +22,30 @@ export class ApiError extends Error {
   }
 }
 
+/** 화면이 기다릴 수 있는 시간. 파일 올리기나 AI 분석처럼 오래 걸리는 요청에는 쓰지 않는다. */
+export const QUICK_TIMEOUT_MS = 10_000;
+
+export type RequestOptions = RequestInit & {
+  /** 이 시간 안에 응답을 다 받지 못하면 그만두고 `TIMEOUT` 에러를 던진다. 없으면 끝까지 기다린다. */
+  timeoutMs?: number;
+};
+
+export const timeoutError = () =>
+  new ApiError(0, "TIMEOUT", "서버가 답하지 않아요. 잠시 뒤에 다시 시도해 주세요.");
+
+/** 앞선 요청을 기다리다 그만두어 이 요청은 보내지도 않았다. */
+export const notSentError = () =>
+  new ApiError(0, "NOT_SENT", "서버가 답하지 않아요. 잠시 뒤에 다시 시도해 주세요.");
+
+export function isNotSent(error: unknown) {
+  return error instanceof ApiError && error.code === "NOT_SENT";
+}
+
+/** 보낸 뒤 답을 기다리다 그만둔 것인지. 서버에서는 처리됐을 수도 있다. */
+export function isTimeout(error: unknown) {
+  return error instanceof ApiError && error.code === "TIMEOUT";
+}
+
 /**
  * 요청을 한 번 보내고 공통 응답 형식을 읽는다. 화면에서는 로그인까지 챙기는 `apiFetch`(client.ts)를 쓴다.
  *
@@ -31,9 +55,34 @@ export class ApiError extends Error {
  */
 export async function sendRequest<T>(
   path: string,
-  init: RequestInit = {},
+  { timeoutMs, ...init }: RequestOptions = {},
   accessToken: string | null = null,
 ): Promise<T> {
+  if (timeoutMs === undefined) return send<T>(path, init, accessToken);
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort(init.signal?.reason);
+  if (init.signal?.aborted) cancel();
+  init.signal?.addEventListener("abort", cancel);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await send<T>(path, { ...init, signal: controller.signal }, accessToken);
+  } catch (error) {
+    if (timedOut && !init.signal?.aborted) {
+      throw timeoutError();
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    init.signal?.removeEventListener("abort", cancel);
+  }
+}
+
+async function send<T>(path: string, init: RequestInit, accessToken: string | null): Promise<T> {
   const headers = new Headers(init.headers);
   if (accessToken) {
     headers.set("Authorization", `Bearer ${accessToken}`);
