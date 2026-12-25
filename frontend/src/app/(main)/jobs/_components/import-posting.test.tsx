@@ -7,14 +7,17 @@ import { LoginPromptProvider } from "@/components/login-prompt";
 import { ToastProvider } from "@/components/toast";
 import type { SessionUser } from "@/lib/auth/session";
 
+import { posting } from "../_lib/fixture";
 import { fail, ok, renderPage } from "../_lib/test-page";
 import { ImportPosting } from "./import-posting";
+import { JobList } from "./job-list";
 
 const router = vi.hoisted(() => ({ pushed: [] as string[] }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: (href: string) => router.pushed.push(href), replace: () => {} }),
   usePathname: () => "/jobs",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 const member: SessionUser = {
@@ -285,6 +288,8 @@ describe("공고 가져오기: 기다리기", () => {
       submit();
     });
     await screen.findByText("닫아도 계속 추가돼요");
+    expect(screen.getByText("공고를 추가하고 있어요")).toBeTruthy();
+    expect(document.querySelector("dialog[open] .spinner")).not.toBeNull();
     await waitFor(() => expect(calls).toHaveLength(2));
     await hold.answer(added());
     await waitFor(() => expect(dialog()).toBeNull());
@@ -410,5 +415,45 @@ describe("공고 가져오기: 오류", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("공고 가져오기: 목록에서", () => {
+  it("추가하면 다시 부른 목록에 '준비 중'으로 나온다", async () => {
+    let saved = false;
+    const hold = later();
+    vi.stubGlobal("fetch", async (input: string) => {
+      const path = new URL(input).pathname.replace("/api/v1", "");
+      if (path === "/postings/import/preview") return read();
+      if (path === "/postings/import") {
+        const response = await hold.response;
+        saved = true;
+        return response;
+      }
+      const items = saved
+        ? [posting({ id: 301, myApplication: { id: 45, status: "PREPARING" } })]
+        : [];
+      return path === "/postings"
+        ? ok({ items, nextCursor: null, hasNext: false, totalCount: items.length })
+        : ok([]);
+    });
+    renderPage(
+      <ToastProvider>
+        <LoginPromptProvider>
+          <JobList />
+        </LoginPromptProvider>
+      </ToastProvider>,
+      member,
+    );
+    await screen.findByText("조건에 맞는 공고가 없어요");
+
+    fetchPosting();
+    await confirmStep();
+    submit();
+    fireEvent.click(button("취소"));
+    await hold.answer(added());
+
+    expect(await screen.findByText("준비 중", { selector: ".job-list *" })).toBeTruthy();
+    expect(router.pushed).toEqual([]);
   });
 });

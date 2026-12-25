@@ -174,16 +174,14 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
             </p>
           </div>
         )}
-        {busy === "reading" && (
+        {busy && (
           <div role="status">
             <div className="spinner" aria-hidden="true" />
-            <p className="text-sub">공고를 읽고 있어요. 20초쯤 걸릴 수 있어요</p>
-          </div>
-        )}
-        {adding && (
-          <div role="status">
-            {!preview && <p>이미 있는 공고예요. 담을게요</p>}
-            <p className="text-sub">닫아도 계속 추가돼요</p>
+            {adding && !preview && <p>이미 있는 공고예요. 담을게요</p>}
+            <p className="text-sub">
+              {adding ? "공고를 추가하고 있어요" : "공고를 읽고 있어요. 20초쯤 걸릴 수 있어요"}
+            </p>
+            {adding && <p className="text-sub">닫아도 계속 추가돼요</p>}
           </div>
         )}
         <div className={`row ${dialogStyles.actions}`}>
