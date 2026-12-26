@@ -1,0 +1,10 @@
+.list {
+  max-width: 760px;
+  overflow-wrap: anywhere;
+}
+
+/* 기다리는 동안 `disabled`로 막으면 키보드 위치를 잃는다. */
+.waiting {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
