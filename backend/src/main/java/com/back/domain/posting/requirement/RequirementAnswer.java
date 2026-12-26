@@ -55,12 +55,14 @@ record RequirementAnswer(
      * 답의 문장을 남겨도 되는지. 요건은 다른 사람에게도 보일 수 있어, 문장이 길거나 원문을 그대로 옮겼거나 연락처가 들어 있으면 안 된다.
      * 여러 항목에 나눠 옮긴 것도 원문에서 이어지는 자리를 덮으면 옮긴 것으로 본다. 다만 원문에서 나열한 짧은 항목 하나와 똑같은 문장은 세지 않는다. 사람 이름은
      * 여기서 거르지 못한다.
+     *
+     * @param everyLineListed 수집한 공고의 자격 글은 표시 없이 줄만 나눠 오기도 해, 줄마다 나열한 항목으로 본다
      */
-    boolean isRewrittenFrom(String source) {
+    boolean isRewrittenFrom(String source, boolean everyLineListed) {
         String compactSource = compact(source);
         boolean[] copied = new boolean[compactSource.length()];
         Set<String> listed = source.lines()
-                .filter(line -> LIST_LINE.matcher(line).find())
+                .filter(line -> everyLineListed || LIST_LINE.matcher(line).find())
                 .flatMap(SEGMENT::splitAsStream)
                 .map(segment -> compact(NUMBERING.matcher(segment).replaceFirst("")))
                 .filter(segment -> segment.length() <= MAX_LISTED)

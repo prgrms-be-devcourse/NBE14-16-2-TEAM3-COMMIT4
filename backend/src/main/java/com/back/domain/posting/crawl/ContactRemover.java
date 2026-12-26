@@ -73,7 +73,8 @@ public final class ContactRemover {
     // 전화번호나 메일 바로 뒤의 이름. 연락처는 남겨 두고(1번 묶음) 이름만 지운다.
     private static final Pattern NAME_AFTER_CONTACT = Pattern.compile(
             "((?:" + PHONE + "|" + EMAIL
-                    + ")[ )\\]]{0,2}[,/(\\[\\-:|]? ?)" + FULL_NAME + "(?: ?(?:" + TITLE + "|연구원|책임|선임|교수|사원|실장|담당자?))?"
+                    + ")[ )\\]]{0,2}[,/(\\[\\-:|]? ?)(?:담당자? ?)?" + FULL_NAME + "(?: ?(?:" + TITLE
+                    + "|연구원|책임|선임|교수|사원|실장|담당자?))?"
                     + "(?= ?(?:$|[,.)\\]/|(]))",
             Pattern.MULTILINE);
 
@@ -97,7 +98,8 @@ public final class ContactRemover {
             Pattern.compile("(?:" + FULL_NAME
                     + "(?: ?[가-힣]{2,5}){0,2}\\s?[(\\[,:/|\\-]?\\s?☎?\\s?(?:(?:(?i:tel)|전화|연락처) ?[.:]? ?)?"
                     + "|" + NAME + "(?:\\s?" + TITLE + ")?\\s*[(\\[,:/]?\\s*☎?\\s*)(?=" + PHONE + "|" + EMAIL + ")"),
-            Pattern.compile(NAME + "\\s?주무관"),
+            // '행정 주무관' 같은 직무 이름을 남기려고 성 뒤 두 글자만 본다.
+            Pattern.compile("(?<![가-힣])" + SURNAME + "[가-힣]{2}\\s?주무관"),
             // 전화번호와 바로 뒤 괄호 속 말
             Pattern.compile(PHONE + "\\s*\\(\\s*" + NAME + "(?:\\s?" + TITLE + ")?\\s*\\)"),
             Pattern.compile(EMAIL),

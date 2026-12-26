@@ -231,6 +231,25 @@ class RecommendationTriggerTest {
                         .endsWith("2026-12-24 09:00:00.000000"));
     }
 
+    @Test
+    @DisplayName("학력을 주지 않는 수집처의 공고는 다시 수집해도 학력 줄을 찾지 않는다")
+    void skipsEducationForCollectorsWithoutIt() {
+        CollectedPosting first = collected("회계 담당자", null);
+        long id = collect(first);
+        jdbc.update(
+                "insert into posting_requirements (posting_id, kind, content, min_education, sort_order)"
+                        + " values (?, 'REQUIRED', '학사 이상', 'BACHELOR', -1)",
+                id);
+
+        saver.save(first);
+
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from posting_requirements where posting_id = ? and sort_order = -1",
+                        Integer.class,
+                        id))
+                .isEqualTo(1);
+    }
+
     private CollectedPosting collected(String title, com.back.domain.reference.entity.JobCategory category) {
         return collected(title, category, "https://example.com/collected/" + UUID.randomUUID());
     }

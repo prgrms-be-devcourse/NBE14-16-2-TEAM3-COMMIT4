@@ -130,6 +130,10 @@ public class PostingSaver {
 
     /** 수집처가 알려 준 학력은 AI 없이 필수 요건 한 줄로 둔다. 달라졌으면 그 줄을 바꾼다. */
     private void syncEducation(JobPosting posting, Education education) {
+        // 학력은 공공기관 수집기만 알려 준다. 다른 수집처의 공고는 잠그고 요건을 읽지 않는다.
+        if (education == null && !posting.getSourceUrl().startsWith(PostingCollector.PUBLIC_JOBS_PREFIX)) {
+            return;
+        }
         List<PostingRequirement> rows = requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId());
         List<PostingRequirement> current = rows.stream()
                 .filter(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER)

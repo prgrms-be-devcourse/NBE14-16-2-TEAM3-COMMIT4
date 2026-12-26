@@ -75,6 +75,9 @@ class ContactRemoverTest {
                 "hong [AT] inst.or.kr; hong",
                 "hong＠inst.or.kr; hong",
                 "0505-123-4567; 123",
+                "02-123-4567 담당 홍길동; 홍길동",
+                "02-123-4567(담당 최민수); 최민수",
+                "02-123-4567 담당자 홍길동; 홍길동",
                 "０２－１２３－４５６７; 4567",
                 "０２－１２３－４５６７; ４５６７"
             })
@@ -103,7 +106,11 @@ class ContactRemoverTest {
                 "02-123-4567 장애인 우대",
                 "Kubernetes (at) scale",
                 "채용담당: Java Spring 개발 경력 3년 이상",
-                "채용 담당: 회계 결산 경력자 우대"
+                "채용 담당: 회계 결산 경력자 우대",
+                "행정 주무관 경력 우대",
+                "전산 주무관 경력 우대",
+                "보안 주무관 경력 우대",
+                "02-123-4567 담당 업무 안내"
             })
     @DisplayName("담당 업무 같은 요건 문장은 지우지 않는다")
     void requirementsThatLookSimilarStay(String text) {

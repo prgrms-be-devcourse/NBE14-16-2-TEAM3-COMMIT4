@@ -746,6 +746,30 @@ class RequirementOrganizerTest {
         assertThat(fixture.requirements(postingId)).isEmpty();
     }
 
+    @Test
+    @DisplayName("수집한 공고의 자격 글은 표시 없이 줄만 나뉘어도 항목을 그대로 답할 수 있다")
+    void keepsCollectedLinesWithoutMarks() {
+        Long postingId = fixture.crawled("https://example.com/jobs/plain-lines");
+        String body = "지원 자격:\n운전면허 1종 보통 소지자\n관련 분야 경력 3년 이상\n컴퓨터활용능력 2급 이상";
+        aiClient.reply(requirements("운전면허 1종 보통 소지자", "관련 분야 경력 3년 이상", "컴퓨터활용능력 2급 이상"));
+
+        assertThat(reading(postingId, body).organize(postingId)).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId)).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("수집한 공고라도 긴 줄을 그대로 옮긴 답은 버린다")
+    void rejectsCopiedLongCollectedLines() {
+        Long postingId = fixture.crawled("https://example.com/jobs/long-lines");
+        String body = "지원 자격:\n전국 지점의 비품 구매 계획을 세우고 협력 업체와 단가를\n조정하며 분기마다 재고를 점검하고 결과를 보고해 본";
+        aiClient.reply(requirements("전국 지점의 비품 구매 계획을 세우고 협력 업체와 단가를", "조정하며 분기마다 재고를 점검하고 결과를 보고해 본"));
+
+        assertThat(reading(postingId, body).organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
