@@ -1,7 +1,13 @@
 import { apiFetch } from "@/lib/api/client";
 import type { CursorPageResponse } from "@/lib/api/types";
 
-import type { AiUsage, AnalysisCurrent, AnalysisResult, AnalysisSummary } from "./types";
+import type {
+  AiUsage,
+  AnalysisCurrent,
+  AnalysisOptions,
+  AnalysisResult,
+  AnalysisSummary,
+} from "./types";
 
 export function fetchAnalysis(id: string, signal: AbortSignal) {
   return apiFetch<AnalysisResult>(`/analyses/${id}`, { signal });
@@ -19,4 +25,15 @@ export function fetchAnalyses(cursor: string, signal: AbortSignal) {
 /** 오늘 남은 AI 횟수 (API 명세 4-3). */
 export function fetchAiUsage(signal: AbortSignal) {
   return apiFetch<{ ANALYSIS: AiUsage }>("/ai-usage", { signal });
+}
+
+/** 분석 창의 처음 값 (API 명세 4-2). */
+export function fetchAnalysisOptions(
+  postingId: number,
+  applicationId: number | undefined,
+  signal: AbortSignal,
+) {
+  const search = new URLSearchParams({ postingId: String(postingId) });
+  if (applicationId !== undefined) search.set("applicationId", String(applicationId));
+  return apiFetch<AnalysisOptions>(`/analyses/options?${search}`, { signal });
 }

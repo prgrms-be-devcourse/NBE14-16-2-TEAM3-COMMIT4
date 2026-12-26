@@ -1,4 +1,4 @@
-// 지난 분석 목록(`GET /analyses`), 결과(`GET /analyses/{id}`), 진행 상태(`GET /analyses/current`)의 응답 타입.
+// 분석 API 의 응답 타입. 목록(`GET /analyses`), 결과, 진행 상태, 분석 창 처음 값, 분석 요청.
 
 export type AnalysisStatus = "DONE" | "UNAVAILABLE";
 export type AnalysisVerdict = "GOOD" | "ALMOST" | "NEEDS_WORK";
@@ -47,6 +47,42 @@ export type AnalysisCurrent = {
   /** 공고가 지워지면 null 이다. */
   postingId: number | null;
   status: "PENDING" | "DONE" | "UNAVAILABLE" | "FAILED";
+  /** DONE, UNAVAILABLE 일 때만 있다. */
+  analysisId: number | null;
+  /** PENDING 이면 null */
+  finishedAt: string | null;
+  /** 시간으로 어림한 값. FAILED 면 null */
+  progressPercent: number | null;
 } | null;
 
 export type AiUsage = { limit: number; remaining: number };
+
+/** id 는 `source` 안에서만 겹치지 않아 둘을 함께 쓴다. */
+export type DocumentSelection = {
+  source: "DOCUMENT_VERSION" | "APPLICATION_VERSION";
+  versionId: number;
+};
+
+export type DocumentOption = DocumentSelection & {
+  label: string;
+  /** 글자를 못 읽은 파일이면 false. 분석 대상으로 고를 수 없다. */
+  readable: boolean;
+};
+
+export type AnalysisOptions = {
+  postingId: number;
+  defaults: Record<DocType, DocumentOption | null>;
+  choices: Record<DocType, DocumentOption[]>;
+  usage: AiUsage;
+  aiConsentRequired: boolean;
+};
+
+export type AnalysisStart = {
+  postingId: number;
+  /** 종류의 값이 null 이면 보내지 않는다. */
+  documents: Record<DocType, DocumentSelection | null>;
+};
+
+/** 저장된 결과를 다시 쓰면 그 결과가, 새로 시작하면 진행 상태가 온다. */
+export type AnalysisStarted =
+  { reused: true; id: number } | { reused: false; postingId: number; startedAt: string };

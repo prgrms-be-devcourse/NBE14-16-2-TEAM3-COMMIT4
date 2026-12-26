@@ -601,7 +601,11 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     await clickLink();
     await hide();
     await act(async () => address.apply("/jobs/7"));
-    renderPage(<JobDetail posting={posting()} now={new Date()} />);
+    renderPage(
+      <LoginPromptProvider>
+        <JobDetail posting={posting()} now={new Date()} />
+      </LoginPromptProvider>,
+    );
 
     expect(screen.getByRole("link", { name: "목록" }).getAttribute("href")).toBe(
       "/jobs?career=NEW",
@@ -821,7 +825,11 @@ describe("공고 상세의 '목록'", () => {
     await screen.findByText("공고 1");
     cleanup();
 
-    renderPage(<JobDetail posting={posting()} now={new Date()} />);
+    renderPage(
+      <LoginPromptProvider>
+        <JobDetail posting={posting()} now={new Date()} />
+      </LoginPromptProvider>,
+    );
 
     expect(listLink()).toBe(href);
   });

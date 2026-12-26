@@ -1,5 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { LoginPromptProvider } from "@/components/login-prompt";
+import { SessionProvider } from "@/lib/auth/session";
 
 import { posting } from "../_lib/fixture";
 import type { PostingDetail } from "../_lib/types";
@@ -7,7 +10,16 @@ import { JobDetail } from "./job-detail";
 
 const NOW = new Date("2027-01-01T00:00:00+09:00");
 const html = (over: Partial<PostingDetail> = {}) =>
-  renderToStaticMarkup(<JobDetail posting={posting(over)} now={NOW} />);
+  renderToStaticMarkup(
+    <SessionProvider>
+      <LoginPromptProvider>
+        <JobDetail posting={posting(over)} now={NOW} />
+      </LoginPromptProvider>
+    </SessionProvider>,
+  );
+
+// 로그인 안내 창이 쓴다. 앱 밖에서는 라우터가 없다.
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
 const GUIDE = "자세한 내용은 회사 채용 페이지에서 볼 수 있어요";
 const SOURCE = "출처: 공공데이터포털(재정경제부)";
@@ -30,10 +42,11 @@ describe("공고 상세", () => {
     expect(page).toContain('href="/jobs"');
   });
 
-  it("담기와 분석 버튼은 잠긴 자리다", () => {
+  it("담기 버튼은 잠긴 자리고, 분석 버튼은 누를 수 있다", () => {
     const page = html();
     expect(page).toMatch(/<button[^>]*disabled=""[^>]*>담기/);
-    expect(page).toMatch(/<button[^>]*disabled=""[^>]*>맞춤 서류 분석하기/);
+    expect(page).toContain(">맞춤 서류 분석하기<");
+    expect(page).not.toMatch(/<button[^>]*disabled=""[^>]*>맞춤 서류 분석하기/);
   });
 
   it("본문이 없으면 정리 중이어도 원문 안내를 보여 준다", () => {

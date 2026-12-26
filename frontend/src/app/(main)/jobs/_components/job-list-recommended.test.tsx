@@ -212,7 +212,12 @@ describe("추천 표시", () => {
   });
 
   it("상세에도 붙인다", () => {
-    renderPage(<JobDetail posting={recommended} now={new Date()} />, member);
+    renderPage(
+      <LoginPromptProvider>
+        <JobDetail posting={recommended} now={new Date()} />
+      </LoginPromptProvider>,
+      member,
+    );
 
     expect(screen.getByText("추천 · 맞는 정도 높음")).toBeTruthy();
   });
