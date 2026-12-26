@@ -1,5 +1,6 @@
 package com.back.domain.analysis.repository;
 
+import com.back.domain.analysis.entity.AnalysisStatus;
 import com.back.domain.analysis.entity.TailoredAnalysis;
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +25,11 @@ public interface TailoredAnalysisRepository extends JpaRepository<TailoredAnalys
     List<TailoredAnalysis> findPage(Long userId, Long postingId, Long applicationPostingId, Long cursor, Limit limit);
 
     Optional<TailoredAnalysis> findByIdAndUserId(Long id, Long userId);
+
+    Optional<TailoredAnalysis> findFirstByUserIdOrderByIdDesc(Long userId);
+
+    Optional<TailoredAnalysis> findFirstByUserIdAndBundleKeyAndStatusOrderByIdDesc(
+            Long userId, String bundleKey, AnalysisStatus status);
 
     List<TailoredAnalysis> findByApplicationIdOrderByIdDesc(Long applicationId);
 

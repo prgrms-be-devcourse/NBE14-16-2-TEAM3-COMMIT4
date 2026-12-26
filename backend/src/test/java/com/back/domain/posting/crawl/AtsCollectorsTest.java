@@ -115,7 +115,13 @@ class AtsCollectorsTest {
                         site,
                         new RequestThrottle(() -> 0L, duration -> {}),
                         // 내린 회사는 저장기가 거른다.
-                        new PostingSaver(jobPostingRepository, companyRepository, regionRepository, properties, clock),
+                        new PostingSaver(
+                                jobPostingRepository,
+                                companyRepository,
+                                regionRepository,
+                                properties,
+                                clock,
+                                event -> {}),
                         closer,
                         notifier,
                         new CrawlMetrics(new SimpleMeterRegistry()))

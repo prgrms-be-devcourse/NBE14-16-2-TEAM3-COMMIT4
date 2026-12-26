@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 
+import { MyPage } from "@/app/_mypage/my-page";
 import { useSession } from "@/lib/auth/session";
 import { useGoToLogin } from "@/lib/auth/use-go-to-login";
 import { toggleTheme } from "@/lib/theme";
 
-import { BellIcon, ThemeIcon } from "./icons";
+import { ThemeIcon } from "./icons";
+import { NotificationBell } from "./notification-bell";
 import styles from "./site-header.module.css";
 
 const MENU = [
@@ -24,6 +26,7 @@ const MENU = [
 export function SiteHeader() {
   const { status, user } = useSession();
   const goToLogin = useGoToLogin();
+  const [myPageOpen, setMyPageOpen] = useState(false);
 
   /** 새 탭으로 열 때는 그대로 두고, 이 탭에서 옮길 때만 보던 주소를 함께 보낸다. */
   const withNext = (path: "/login" | "/signup") => (event: { preventDefault: () => void }) => {
@@ -31,52 +34,60 @@ export function SiteHeader() {
     goToLogin(path);
   };
 
+  // 로그인이 끝나면 닫는다. 두면 다시 로그인했을 때 저절로 열린다.
+  if (!user && myPageOpen) setMyPageOpen(false);
+
   return (
-    <header className="topbar">
-      <div className="topbar-inner">
-        <Link href={user ? "/" : "/jobs"} className="logo">
-          <i aria-hidden="true">최</i>최최종
-        </Link>
-        {/* `/jobs/[id]`처럼 요청이 와야 정해지는 주소에서는 강조 없는 메뉴를 먼저 보여 준다. */}
-        <Suspense fallback={<Menu pathname={null} />}>
-          <CurrentMenu />
-        </Suspense>
-        <span className="grow" />
-        {user && (
-          // 안 읽은 개수(count-badge)는 알림 화면(CM4-33)에서 붙인다.
-          <Link href="/notifications" className="icon-btn" aria-label="알림">
-            <BellIcon />
+    <>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link href={user ? "/" : "/jobs"} className="logo">
+            <i aria-hidden="true">최</i>최최종
           </Link>
-        )}
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="밝은·어두운 화면 바꾸기"
-          onClick={toggleTheme}
-        >
-          <ThemeIcon />
-        </button>
-        {user && (
-          // 마이페이지 창은 CM4-32에서 잇는다.
-          <button type="button" className="profile-btn" aria-label="마이페이지 열기">
-            <span className={`avatar ${styles.avatar}`} aria-hidden="true">
-              {Array.from(user.nickname)[0]}
-            </span>
-            <b>{user.nickname}</b>
+          {/* `/jobs/[id]`처럼 요청이 와야 정해지는 주소에서는 강조 없는 메뉴를 먼저 보여 준다. */}
+          <Suspense fallback={<Menu pathname={null} />}>
+            <CurrentMenu />
+          </Suspense>
+          <span className="grow" />
+          {user && <NotificationBell key={user.id} userId={user.id} />}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="밝은·어두운 화면 바꾸기"
+            onClick={toggleTheme}
+          >
+            <ThemeIcon />
           </button>
-        )}
-        {status === "guest" && (
-          <>
-            <Link href="/login" className="btn sm" onNavigate={withNext("/login")}>
-              로그인
-            </Link>
-            <Link href="/signup" className="btn sm primary" onNavigate={withNext("/signup")}>
-              회원가입
-            </Link>
-          </>
-        )}
-      </div>
-    </header>
+          {user && (
+            <button
+              type="button"
+              className="profile-btn"
+              aria-label="마이페이지 열기"
+              onClick={() => setMyPageOpen(true)}
+            >
+              <span className={`avatar ${styles.avatar}`} aria-hidden="true">
+                {Array.from(user.nickname)[0]}
+              </span>
+              <b>{user.nickname}</b>
+            </button>
+          )}
+          {status === "guest" && (
+            <>
+              <Link href="/login" className="btn sm" onNavigate={withNext("/login")}>
+                로그인
+              </Link>
+              <Link href="/signup" className="btn sm primary" onNavigate={withNext("/signup")}>
+                회원가입
+              </Link>
+            </>
+          )}
+        </div>
+      </header>
+      {/* 위쪽 메뉴의 모양(`.topbar nav`)이 창 안에 섞이지 않게 밖에 둔다. */}
+      {user && (
+        <MyPage key={user.id} user={user} open={myPageOpen} onClose={() => setMyPageOpen(false)} />
+      )}
+    </>
   );
 }
 

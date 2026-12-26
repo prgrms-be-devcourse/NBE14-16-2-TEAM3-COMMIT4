@@ -54,8 +54,8 @@ class AiDashboardTest {
 
     private static final Path DASHBOARD = Path.of("../monitoring/grafana/dashboards/ai-status.json");
 
-    /** 분석 요청(CM4-78)이 남길 숫자. 아직 없어서 비어 있어야 한다. */
-    private static final Set<String> NOT_YET =
+    /** 분석 요청이 남기는 숫자(CM4-78). AI 를 부르지 않아 호출 기록에 없다. */
+    private static final Set<String> ANALYSIS =
             Set.of("ai_analysis_reused_total", "ai_analysis_unavailable_total", "ai_analysis_blocked_total");
 
     private static final Set<String> LABELS = Set.of("job", "type", "result", "reason", "model");
@@ -119,7 +119,7 @@ class AiDashboardTest {
     }
 
     @Test
-    @DisplayName("상황판은 실제로 나오는 숫자와 CM4-78 의 3가지만 그리고, 정해진 이름표만 쓴다")
+    @DisplayName("상황판은 실제로 나오는 숫자와 분석의 숫자 3가지만 그리고, 정해진 이름표만 쓴다")
     void dashboardUsesExistingNumbers() throws Exception {
         List<String> expressions = new ArrayList<>();
         JsonNode dashboard = objectMapper.readTree(Files.readString(DASHBOARD));
@@ -143,10 +143,8 @@ class AiDashboardTest {
             }
         }
 
-        assertThat(used).containsAll(NOT_YET).contains("ai_call_duration_seconds_count");
-        assertThat(used)
-                .filteredOn(name -> !NOT_YET.contains(name))
-                .allSatisfy(name -> assertThat(scrape).contains("\n" + name + "{"));
+        assertThat(used).containsAll(ANALYSIS).contains("ai_call_duration_seconds_count");
+        assertThat(used).allSatisfy(name -> assertThat(scrape).containsPattern("\n" + name + "[{ ]"));
     }
 
     @Test

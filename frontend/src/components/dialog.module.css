@@ -2,6 +2,10 @@
   margin: var(--space-3) 0 var(--space-8);
 }
 
+.tag {
+  margin-bottom: 10px;
+}
+
 .actions {
   justify-content: flex-end;
 }
@@ -14,13 +18,4 @@
 .waiting {
   opacity: 0.35;
   cursor: not-allowed;
-}
-
-/* 화면에는 보이지 않고 화면 낭독기만 읽는다. */
-.announce {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }

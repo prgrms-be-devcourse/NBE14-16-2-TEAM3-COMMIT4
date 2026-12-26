@@ -1,96 +1,32 @@
-import type { FieldError } from "./types";
+import { getAccessToken, renewAccessToken } from "@/lib/auth/token";
 
-// 서버 주소. 빌드할 때 값이 박히므로 배포 환경마다 빌드 전에 넣는다.
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
-const API_PREFIX = "/api/v1";
+import { ApiError, type RequestOptions, sendRequest } from "./request";
 
-/**
- * 서버가 실패 응답을 주었거나, 응답 모양이 이상하거나, 서버에 닿지 못했을 때 던지는 에러.
- *
- * `code`로 분기하고 `message`는 화면에 그대로 띄워도 된다(API 명세 0-4).
- */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly fieldErrors: FieldError[] = [],
-    readonly details: Record<string, unknown> = {},
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
+export { ApiError };
 
 /**
  * 서버를 부르는 공통 함수. 경로는 `/api/v1` 뒤쪽만 넘긴다. 예: `apiFetch("/health")`
  *
- * - 성공하면 `data`만 돌려주고, 본문이 없는 성공(204)은 `undefined`를 돌려준다.
- * - 본문이 JSON 문자열이면 `Content-Type: application/json`을 붙인다. FormData, Blob 등은 fetch에 맡긴다.
- * - 요청을 취소하면(AbortSignal) 원래의 취소 예외를 그대로 던진다.
+ * - 성공하면 `data`만, 본문이 없는 성공(204)은 `undefined`를 돌려준다. 실패하면 `ApiError`를 던진다.
+ * - 로그인했으면 Access 토큰을 붙인다. 만료됐으면 한 번만 다시 받아 같은 요청을 다시 보낸다.
+ * - 새로고침 직후에는 로그인을 되살릴 때까지 기다렸다가 보낸다. 로그인 전의 응답을 받지 않으려는 것이다.
+ * - 서버가 답하지 않을 때 그만두려면 `timeoutMs`를 넘긴다.
  */
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  if (typeof init.body === "string" && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  let response: Response;
+export async function apiFetch<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const accessToken = await getAccessToken();
   try {
-    response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, {
-      ...init,
-      headers,
-      credentials: "include",
-    });
+    return await sendRequest<T>(path, init, accessToken);
   } catch (error) {
-    if (init.signal?.aborted) {
-      throw error;
-    }
-    throw new ApiError(0, "NETWORK_ERROR", "서버에 연결할 수 없습니다.");
-  }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  let body: unknown = null;
-  try {
-    body = await response.json();
-  } catch (error) {
-    if (init.signal?.aborted) {
+    if (!accessToken || !isTokenRejected(error)) {
       throw error;
     }
   }
-
-  if (!response.ok) {
-    // 실패 응답: { error: { code, message, details?, fieldErrors? } }
-    const error = isObject(body) && isObject(body.error) ? body.error : null;
-    throw new ApiError(
-      response.status,
-      typeof error?.code === "string" ? error.code : "UNKNOWN_ERROR",
-      typeof error?.message === "string" ? error.message : "요청을 처리하지 못했습니다.",
-      toFieldErrors(error?.fieldErrors),
-      isObject(error?.details) ? error.details : {},
-    );
-  }
-
-  if (!isObject(body) || body.success !== true || !("data" in body)) {
-    throw new ApiError(response.status, "INVALID_RESPONSE", "서버 응답을 읽을 수 없습니다.");
-  }
-
-  return body.data as T;
+  const renewed = await renewAccessToken(accessToken);
+  return sendRequest<T>(path, init, renewed);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function toFieldErrors(value: unknown): FieldError[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter(
-    (item): item is FieldError =>
-      isObject(item) && typeof item.field === "string" && typeof item.reason === "string",
+function isTokenRejected(error: unknown) {
+  return (
+    error instanceof ApiError && (error.code === "TOKEN_EXPIRED" || error.code === "INVALID_TOKEN")
   );
 }

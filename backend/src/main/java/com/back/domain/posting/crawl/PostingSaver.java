@@ -5,6 +5,7 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingContent;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
@@ -23,6 +24,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +58,7 @@ public class PostingSaver {
     private final RegionRepository regionRepository;
     private final CrawlProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     public Saved save(CollectedPosting collected) {
@@ -79,15 +82,22 @@ public class PostingSaver {
                 // 고치기 전의 값과 비교한다.
                 changedPostingId = isVisiblyChanged(posting, content) ? posting.getId() : null;
                 posting.recollect(content);
+                // 요건을 다시 정리할 때까지 추천에서 뺀다
+                jobPostingRepository.clearRecommendations(posting.getId());
                 result = Result.UPDATED;
             } else if (posting.recategorize(content.jobCategory())) {
                 result = Result.UPDATED;
+                events.publishEvent(new RecommendationStale.Posting(posting.getId()));
             }
             // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
-            return new Saved(result, posting.seenAgain(LocalDate.now(clock)), changedPostingId);
+            boolean reopened = posting.seenAgain(LocalDate.now(clock));
+            if (reopened) {
+                events.publishEvent(new RecommendationStale.Posting(posting.getId()));
+            }
+            return new Saved(result, reopened, changedPostingId);
         }
         Company company = companyRepository
-                .findFirstByNameOrderById(companyName)
+                .findByExactName(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
         jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
         return new Saved(Result.CREATED, false, null);
@@ -127,12 +137,17 @@ public class PostingSaver {
      * 추적용 값을 뺀 주소. https 주소가 아니거나 너무 길면 비어 있다. 상세 페이지가 없는 수집처가 공고를 구분하려고 붙인 '#' 뒤는
      * 남긴다.
      */
-    static Optional<String> normalize(String url) {
+    public static Optional<String> normalize(String url) {
         if (url == null) {
             return Optional.empty();
         }
+        // 한글을 먼저 바꿔, 수집한 것과 사용자가 넣은 것이 한 모양이 되고 길이도 바꾼 뒤에 잰다.
+        Optional<String> ascii = AsciiAddress.of(url);
+        if (ascii.isEmpty()) {
+            return Optional.empty();
+        }
         try {
-            URI uri = new URI(url.strip());
+            URI uri = new URI(ascii.get());
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
                 return Optional.empty();
             }

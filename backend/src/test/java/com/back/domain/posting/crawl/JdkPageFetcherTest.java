@@ -55,7 +55,7 @@ class JdkPageFetcherTest {
     @Test
     @DisplayName("크기가 넘으면 실패한다")
     void tooBig() {
-        assertThatThrownBy(() -> fetcher.fetch(uri("/big"), "test")).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> fetcher.fetch(uri("/big"), "test")).isInstanceOf(PageTooLargeException.class);
     }
 
     @Test

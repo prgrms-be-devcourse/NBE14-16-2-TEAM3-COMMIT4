@@ -9,6 +9,7 @@ import static com.back.domain.reference.entity.QRegion.region;
 import static com.back.domain.reference.entity.QSkill.skill;
 
 import com.back.domain.application.entity.Application;
+import com.back.domain.career.repository.CareerProfileRepository;
 import com.back.domain.posting.dto.CareerRange;
 import com.back.domain.posting.dto.PostingCursor;
 import com.back.domain.posting.dto.PostingSearchRequest;
@@ -37,6 +38,7 @@ import org.springframework.stereotype.Repository;
 public class PostingQueryRepository {
 
     private final JPAQueryFactory queryFactory;
+    private final CareerProfileRepository careerProfileRepository;
 
     public List<JobPosting> findPage(
             Long userId, PostingSearchRequest search, LocalDate today, PostingCursor cursor, int limit) {
@@ -67,8 +69,12 @@ public class PostingQueryRepository {
                     .otherwise(Expressions.nullExpression())
                     .asc()
                     .nullsLast(),
-            // MySQL 은 DESC 에서 NULL 이 뒤다.
-            closedOn(today).desc(),
+            // 접수 중이면 NULL 이라 커서처럼 id 만 본다. MySQL 은 DESC 에서 NULL 이 뒤다.
+            new CaseBuilder()
+                    .when(open.not())
+                    .then(closedOn(today))
+                    .otherwise(Expressions.nullExpression())
+                    .desc(),
             jobPosting.id.asc()
         };
     }
@@ -120,6 +126,10 @@ public class PostingQueryRepository {
         DateExpression<LocalDate> removedOn =
                 Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);
         BooleanExpression listed = notTakenDown().and(removedOn.isNull().or(removedOn.goe(jobPosting.deadline)));
+        // 추천은 직무, 연차, 기술을 다 채운 회원에게만 보인다. 아니면 점수 줄을 잇지 않는다(user_id 는 null 이 없다)
+        BooleanExpression ownScore = careerProfileRepository.isFilled(userId)
+                ? recommendationScore.userId.eq(userId)
+                : recommendationScore.userId.isNull();
         return queryFactory
                 .select(Projections.constructor(
                         PostingDeadline.class,
@@ -135,7 +145,7 @@ public class PostingQueryRepository {
                 .leftJoin(application)
                 .on(application.posting.eq(jobPosting), application.userId.eq(userId))
                 .leftJoin(recommendationScore)
-                .on(recommendationScore.posting.eq(jobPosting), recommendationScore.userId.eq(userId))
+                .on(recommendationScore.posting.eq(jobPosting), ownScore)
                 .where(
                         visibleTo(userId),
                         jobPosting.deadline.between(from, to),

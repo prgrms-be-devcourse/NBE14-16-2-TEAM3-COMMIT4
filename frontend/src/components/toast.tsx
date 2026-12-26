@@ -38,11 +38,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext value={show}>
-      <VisibleToastContext value={visible ? message : ""}>{children}</VisibleToastContext>
+      <VisibleToastContext value={visible ? message : ""}>
+        {children}
+        <ToastAnnouncement />
+      </VisibleToastContext>
+      {/* 서서히 사라지는 동안 글이 남아 있어야 해서, 화면 낭독기가 읽는 곳을 따로 둔다. */}
       <div
         ref={ref}
         popover="manual"
-        role="status"
+        aria-hidden="true"
         className={`toast ${styles.layer} ${visible ? "is-on" : ""}`}
       >
         {message}
@@ -51,9 +55,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** 지금 보이는 알림 글. 없으면 빈 글. 창(`Dialog`)이 화면 낭독기에 읽어 줄 때 쓴다. */
-export function useVisibleToast() {
-  return useContext(VisibleToastContext);
+/**
+ * 화면 낭독기에 알림 글을 읽어 준다. 알림이 사라지면 비운다.
+ *
+ * 창이 떠 있으면 화면 낭독기는 창 밖을 읽지 못하므로 `Dialog` 안에도 하나 둔다.
+ */
+export function ToastAnnouncement() {
+  return (
+    <div role="status" className={styles.announce}>
+      {useContext(VisibleToastContext)}
+    </div>
+  );
 }
 
 /** 저장, 삭제, 오류 같은 결과를 화면 아래에 잠깐 알린다. 예: `toast("저장했어요")` */

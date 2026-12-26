@@ -17,6 +17,31 @@ export function BellIcon() {
   );
 }
 
+export function PersonIcon() {
+  return (
+    <Icon>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c1-4.5 4-6 8-6s7 1.5 8 6" />
+    </Icon>
+  );
+}
+
+export function BriefcaseIcon() {
+  return (
+    <Icon>
+      <path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16" />
+    </Icon>
+  );
+}
+
+export function LogoutIcon() {
+  return (
+    <Icon>
+      <path d="M10 4H5v16h5M15 8l4 4-4 4M9 12h10" />
+    </Icon>
+  );
+}
+
 export function ThemeIcon() {
   return (
     <Icon>

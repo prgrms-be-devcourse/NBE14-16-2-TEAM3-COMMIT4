@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useState } from "react";
 
 import { useSession } from "@/lib/auth/session";
 import { useGoToLogin } from "@/lib/auth/use-go-to-login";
@@ -8,6 +8,7 @@ import { useGoToLogin } from "@/lib/auth/use-go-to-login";
 import { Dialog } from "./dialog";
 import styles from "./dialog.module.css";
 import { Lock } from "./icons";
+import { useCloseOnBack } from "./use-close-on-back";
 
 const LoginPromptContext = createContext<(() => void) | null>(null);
 
@@ -18,13 +19,7 @@ export function LoginPromptProvider({ children }: { children: ReactNode }) {
   const show = useCallback(() => setOpen(true), []);
   const close = () => setOpen(false);
 
-  // 이 창은 모든 화면이 함께 쓰므로 뒤로 가도 남는다. 앞 화면에 뜬 채로 있지 않게 닫는다.
-  useEffect(() => {
-    if (!open) return;
-    const closeOnBack = () => setOpen(false);
-    window.addEventListener("popstate", closeOnBack);
-    return () => window.removeEventListener("popstate", closeOnBack);
-  }, [open]);
+  useCloseOnBack(open, close);
 
   function go(path: "/login" | "/signup") {
     close();

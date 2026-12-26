@@ -1,0 +1,16 @@
+.card {
+  max-width: 860px;
+}
+
+.title {
+  margin-bottom: var(--space-5);
+}
+
+/* 긴 회사 이름과 공고 제목이 휴대폰 화면을 옆으로 밀지 않게 한다. */
+.text {
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--color-link);
+}
