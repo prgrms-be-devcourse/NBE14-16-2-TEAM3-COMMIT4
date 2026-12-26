@@ -15,6 +15,7 @@ import {
 import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LoginPromptProvider } from "@/components/login-prompt";
 import { startNavigation } from "@/lib/navigation-start";
 
 import { posting } from "../_lib/fixture";
@@ -102,7 +103,11 @@ const hide = () => act(() => flushSync(() => setHidden(true)));
 const comeBack = () => act(() => flushSync(() => setHidden(false)));
 
 function show(page: ReactNode) {
-  renderPage(<Router>{page}</Router>);
+  renderPage(
+    <LoginPromptProvider>
+      <Router>{page}</Router>
+    </LoginPromptProvider>,
+  );
 }
 
 const page = (ids: number[], totalCount = ids.length, nextCursor: string | null = null) => ({

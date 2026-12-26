@@ -91,3 +91,28 @@ export type PostingDetail = PostingSummary & {
   };
   updatedAt: string | null;
 };
+
+export type PostingImportPreview = {
+  url: string;
+  /** 못 읽은 칸은 null */
+  companyName: string | null;
+  title: string | null;
+  deadline: string | null;
+  /** 같은 주소의 수집 공고나 내 공고 */
+  existingPostingId: number | null;
+};
+
+export type PostingImportRequest = {
+  url: string;
+  companyName: string;
+  title: string;
+  /** 없으면 상시 채용 */
+  deadline: string | null;
+};
+
+export type PostingImport = {
+  postingId: number;
+  applicationId: number;
+  created: boolean;
+  reused: boolean;
+};
