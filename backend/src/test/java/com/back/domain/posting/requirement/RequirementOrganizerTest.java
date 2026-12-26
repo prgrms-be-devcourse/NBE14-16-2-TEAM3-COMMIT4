@@ -289,7 +289,8 @@ class RequirementOrganizerTest {
                 "접수 1588-1234",
                 "접수 02\u20111234\u20115678",
                 "홍길동 팀장: 채용 관련 안내",
-                "채용문의: 홍길동"
+                "채용문의: 홍길동",
+                "담당: 홍길동에게 자격증 제출"
             })
     @DisplayName("답에 이름이나 전화번호가 있으면 저장하지 않는다")
     void rejectsContactsInAnswer(String content) {
@@ -310,7 +311,8 @@ class RequirementOrganizerTest {
                 "고객 문의 응대",
                 "유사 업무 담당자 우대",
                 "전문의: 내과 필수",
-                "내과 전문의 자격"
+                "내과 전문의 자격",
+                "담당 업무: 회계 결산"
             })
     @DisplayName("이름이나 연락처가 아닌 요건은 저장한다")
     void keepsOrdinaryAnswer(String content) {

@@ -1,12 +1,13 @@
 package com.back.domain.posting.crawl;
 
+import java.text.Normalizer;
 import java.util.List;
 import java.util.regex.Pattern;
 
 /**
  * 담당자 이름, 전화번호, 이메일을 지운다. AI 에 보내는 글과 AI 가 낸 답에 같이 쓴다.
  *
- * <p>사람 이름은 글자만으로 알 수 없어 '담당자', '문의', '연락처' 뒤, 줄 처음의 직급 앞, '주무관' 앞, 연락처 바로 옆에 있는 것만 지운다. 영어 이름은 'Recruiter:', 'Hiring Manager:', 'Contact:' 뒤에 있는 것만 지운다. 그 밖의
+ * <p>사람 이름은 글자만으로 알 수 없어 '담당자', '채용담당', '성명', '문의', '연락처' 뒤, '담당:' 뒤의 세 글자 이름, 줄 처음의 직급 앞, '주무관' 앞, 연락처 바로 옆에 있는 것만 지운다. 영어 이름은 'Recruiter:', 'Hiring Manager:', 'Contact:' 뒤에 있는 것만 지운다. 그 밖의
  * 곳에 적힌 이름은 남는다.
  */
 public final class ContactRemover {
@@ -14,16 +15,27 @@ public final class ContactRemover {
     // 여러 가지 붙임표와 빼기표
     private static final Pattern DASHES = Pattern.compile("[\\u2010-\\u2015\\u2212\\uFE63\\uFF0D]");
 
-    private static final String EMAIL = "[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+";
-    private static final String PHONE = "(?:\\+\\d[\\d\\-. ()]{7,}\\d" // 국제
-            + "|(?<!\\d)\\(?0\\d{1,2}[-. )]{0,3}\\d{3,4}[-. ]{0,3}\\d{4}(?!\\d)" // 국내
+    // 지우기 전에 이어진 공백과 빈 줄을 하나로 줄인다. 그대로 두면 길이의 제곱, 세제곱으로 느려지는 패턴이 있다.
+    private static final Pattern SPACES = Pattern.compile("[^\\S\\n]+");
+    private static final Pattern LINE_BREAKS = Pattern.compile(" ?\\n[ \\n]*");
+
+    // 긴 글에서 느려지지 않게 길이를 묶는다. "(at)", "[at]" 로 적은 것도 본다.
+    private static final String EMAIL = "[\\w.+-]{1,64}(?:@| ?[(\\[](?i:at)[)\\]] ?)[\\w-]+(?:\\.[\\w-]+)+";
+    private static final String PHONE = "(?:\\+\\d[\\d\\-. ()]{7,25}\\d" // 국제
+            + "|(?<!\\d)\\(?(?:050\\d|0\\d{1,2})[-. )]{0,3}\\d{3,4}[-. ]{0,3}\\d{4}(?!\\d)" // 국내
             + "|(?<!\\d)1[568]\\d{2}[-. ]?\\d{4}(?!\\d))"; // 대표 번호
     private static final String TITLE = "(?:주무관|주임|대리|과장|차장|팀장|부장|계장|선생님|님)";
     private static final String NAME = "(?<![가-힣])[가-힣]{2,4}";
+    private static final String SURNAME =
+            "(?:남궁|선우|황보|제갈|[김이박최정강조윤장임한오서신권황안송전류유홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위왕금옥육맹모탁국은편])";
     // 요건에 흔한 '개발 팀장', '응대' 같은 말을 지우지 않게, 직급이나 연락처가 따르지 않을 수 있는 자리에서는 성으로 시작하는 것만 본다.
-    private static final String PERSON =
-            "(?<![가-힣])(?!(?:우대|이상|채용|모집|지원|안내|전화)(?![가-힣]))(?:남궁|선우|황보|제갈|[김이박최정강조윤장임한오서신권황안송전류유홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위왕금옥육맹모탁국은편])[가-힣]{1,3}";
-    private static final String CONTACT_WORD = "(?:담당자|(?<!전)문의처|(?<!전)문의사항|(?<!전)문의|연락처)";
+    private static final String PERSON = "(?<![가-힣])(?!(?:우대|이상|채용|모집|지원|안내|전화)(?![가-힣]))" + SURNAME + "[가-힣]{1,3}";
+    // 표지가 약하거나 없는 자리에서는 성 뒤에 두 글자인 것만 본다. '홍보', '회계' 같은 업무 이름을 남기려는 것이다.
+    private static final String FULL_NAME = "(?<![가-힣])"
+            + "(?!(?:전공자|우수자|우대자|경력자|지원자|이상자|선임자|임용자|장애인|유자격|조리사|전문가|전산직|정규직)(?![가-힣]))" + SURNAME
+            + "[가-힣]{2}(?=(?:에게|께|" + TITLE + ")?(?![가-힣]))";
+    private static final String CONTACT_WORD =
+            "(?:담당자명?|(?<![가-힣])채용 ?담당자?명?|(?<![가-힣])성명" + "|(?<!전)문의처|(?<!전)문의사항|(?<!전)문의|연락처)";
     private static final String BULLETS = "○●▪■•◦※";
     // "지원자격:" 처럼 다음 요건이 시작되는 자리
     private static final String NEXT_REQUIREMENT =
@@ -51,6 +63,17 @@ public final class ContactRemover {
             + "(?=[ \\t]*(?:$|[,(/|\\[☎]|" + PHONE + "|" + EMAIL + "))"
             + "|" + ENGLISH_NAME_LINE + ")");
 
+    // "담당: 홍길동", "담당자(홍길동)". '담당'만 있는 표지는 '담당 업무'가 흔해 콜론이나 괄호가 있고 이름 모양일 때만 지운다.
+    private static final Pattern NAME_AFTER_WEAK_LABEL =
+            Pattern.compile("(?:(?<![가-힣])(?:(?:채용|인사) ?)?담당|" + CONTACT_WORD + ") ?[:(\\[] ?" + FULL_NAME + "(?: ?"
+                    + TITLE + ")?(?: ?[,·/] ?" + FULL_NAME + "(?: ?" + TITLE + ")?)*[)\\]]?");
+    // 전화번호나 메일 바로 뒤의 이름. 연락처는 남겨 두고(1번 묶음) 이름만 지운다.
+    private static final Pattern NAME_AFTER_CONTACT = Pattern.compile(
+            "((?:" + PHONE + "|" + EMAIL
+                    + ")[ )\\]]{0,2}[,/(\\[\\-:|]? ?)" + FULL_NAME + "(?: ?(?:" + TITLE + "|연구원|책임|선임|교수|사원|실장|담당자?))?"
+                    + "(?= ?(?:$|[,.)\\]/|(]))",
+            Pattern.MULTILINE);
+
     // 순서대로 지운다. 이름은 연락처가 남아 있어야 자리를 알 수 있어 먼저 지운다.
     private static final List<Pattern> PATTERNS = List.of(
             // 영어 공고의 "Recruiter:" 뒤는 그 줄 끝까지
@@ -63,8 +86,11 @@ public final class ContactRemover {
                     + PERSON + "[ \\t]?" + TITLE + "(?=[ \\t]*(?:$|[,.:：)\\]/|(\\[☎]|" + PHONE + "|" + EMAIL + "))"),
             // 직급이나 연락처 없이 이름만 적고 끝난 곳
             Pattern.compile("(?m)(?<=" + CONTACT_WORD + "[ \\t]{1,3})" + PERSON + "(?=[ \\t]*(?:$|[,.)\\]/]))"),
-            // 연락처 바로 앞의 말
-            Pattern.compile(NAME + "(?:\\s?" + TITLE + ")?\\s*[(\\[,:/]?\\s*☎?\\s*(?=" + PHONE + "|" + EMAIL + ")"),
+            // 연락처 바로 앞의 말. 성 뒤 두 글자면 사이에 목록에 없는 직함이 있어도 이름까지 지운다. 한 번에 해야 지우고 남은 앞 낱말을
+            // 다시 지우지 않는다.
+            Pattern.compile("(?:" + FULL_NAME
+                    + "(?: ?[가-힣]{2,5}){0,2}\\s?[(\\[,:/|\\-]?\\s?☎?\\s?(?:(?:(?i:tel)|전화|연락처) ?[.:]? ?)?"
+                    + "|" + NAME + "(?:\\s?" + TITLE + ")?\\s*[(\\[,:/]?\\s*☎?\\s*)(?=" + PHONE + "|" + EMAIL + ")"),
             Pattern.compile(NAME + "\\s?주무관"),
             // 전화번호와 바로 뒤 괄호 속 말
             Pattern.compile(PHONE + "\\s*\\(\\s*" + NAME + "(?:\\s?" + TITLE + ")?\\s*\\)"),
@@ -75,20 +101,30 @@ public final class ContactRemover {
 
     private ContactRemover() {}
 
+    /** 전각 글자와 이어진 공백을 고른 뒤 지운다. 돌려주는 글도 고른 모양이다. */
     public static String remove(String text) {
-        String result = DASHES.matcher(text).replaceAll("-");
+        String result = normalize(text);
         // 같은 줄 규칙이 표지를 지우기 전에 본다.
         result = LINE_AFTER_ENGLISH_LABEL.matcher(result).replaceAll("");
         result = NAME_AFTER_LABEL_LINE.matcher(result).replaceAll("");
+        result = NAME_AFTER_WEAK_LABEL.matcher(result).replaceAll("");
+        result = NAME_AFTER_CONTACT.matcher(result).replaceAll("$1");
         for (Pattern pattern : PATTERNS) {
             result = pattern.matcher(result).replaceAll("");
         }
         return result;
     }
 
-    /** 지울 것이 있는지. 붙임표 모양만 다른 것은 세지 않는다. */
+    /** 지울 것이 있는지. 전각 글자, 공백, 붙임표 모양만 다른 것은 세지 않는다. */
     public static boolean containsContact(String text) {
-        return !remove(text).equals(DASHES.matcher(text).replaceAll("-"));
+        return !remove(text).equals(normalize(text));
+    }
+
+    private static String normalize(String text) {
+        String result = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        result = SPACES.matcher(result).replaceAll(" ");
+        result = LINE_BREAKS.matcher(result).replaceAll("\n");
+        return DASHES.matcher(result).replaceAll("-");
     }
 
     /** 글머리표와 부호 말고 남은 글이 있는지. */

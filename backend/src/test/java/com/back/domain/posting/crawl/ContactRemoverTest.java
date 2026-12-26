@@ -1,10 +1,13 @@
 package com.back.domain.posting.crawl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** 지어낸 이름과 글만 쓴다. */
@@ -49,6 +52,82 @@ class ContactRemoverTest {
         assertThat(ContactRemover.remove("Contact:\n- SQL / Python\n- Excel required"))
                 .doesNotContain("SQL", "Python")
                 .contains("- Excel required");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "담당: 홍길동; 홍길동",
+                "담당 : 홍길동에게 자격증 제출; 홍길동",
+                "채용담당 이영수; 이영수",
+                "채용 담당: 이영수; 이영수",
+                "담당자(홍길동); 홍길동",
+                "담당자명: 홍길동; 홍길동",
+                "성명: 홍길동; 홍길동",
+                "인사팀 김영희 연구원 02-123-4567; 김영희",
+                "김영희 책임 (hong@inst.or.kr); 김영희",
+                "김영희 수석 연구원 02-123-4567; 김영희",
+                "02-123-4567 박철수; 박철수",
+                "02-123-4567 (박철수 연구원); 박철수",
+                "hong@inst.or.kr / 박철수 교수; 박철수",
+                "hong(at)inst.or.kr; hong",
+                "hong [AT] inst.or.kr; hong",
+                "hong＠inst.or.kr; hong",
+                "0505-123-4567; 123",
+                "０２－１２３－４５６７; 4567",
+                "０２－１２３－４５６７; ４５６７"
+            })
+    @DisplayName("여러 모양의 담당자 이름과 연락처를 지운다")
+    void otherShapesAreRemoved(String text, String secret) {
+        assertThat(ContactRemover.remove("Excel required\n" + text))
+                .contains("Excel required")
+                .doesNotContain(secret);
+        assertThat(ContactRemover.containsContact(text)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "담당 업무: 회계 결산",
+                "담당업무: 홍보 기획",
+                "담당: 회계 결산",
+                "담당(홍보) 업무 보조",
+                "담당자 우대",
+                "유사 업무 담당자 우대",
+                "채용 담당 경력 우대",
+                "채용담당 업무 경험",
+                "인사 담당자 전공자 우대",
+                "작성명: 홍길동전",
+                "전산직 담당 조리 업무",
+                "02-123-4567 장애인 우대",
+                "Kubernetes (at) scale"
+            })
+    @DisplayName("담당 업무 같은 요건 문장은 지우지 않는다")
+    void requirementsThatLookSimilarStay(String text) {
+        String kept = text.replace("02-123-4567", "").strip();
+        for (String word : kept.split(" +")) {
+            assertThat(ContactRemover.remove(text)).contains(word);
+        }
+    }
+
+    @Test
+    @DisplayName("공백과 글이 아주 길어도 금방 끝난다")
+    void longTextIsFast() {
+        String[] texts = {
+            "가나" + " ".repeat(100_000) + "다",
+            "가나" + "\n".repeat(100_000) + "다",
+            "가나" + " \r\n\t\u00a0\u3000".repeat(20_000) + "다",
+            "담당자" + " \n".repeat(50_000) + "다",
+            "지원 자격을 갖춘 사람을 뽑습니다.\n".repeat(3_000),
+            "a".repeat(50_000),
+            "1".repeat(50_000),
+            "+1" + "-".repeat(50_000),
+            "- ".repeat(25_000)
+        };
+        for (String text : texts) {
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));
+        }
     }
 
     @ParameterizedTest
