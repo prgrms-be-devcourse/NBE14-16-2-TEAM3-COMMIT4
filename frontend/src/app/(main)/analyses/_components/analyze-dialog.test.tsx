@@ -327,6 +327,43 @@ describe("외부 AI 처리 동의", () => {
     expect(posts()).toEqual(["POST /users/me/ai-consent"]);
   });
 
+  /** 동의를 남긴 뒤에 읽는 처음 값은 동의가 필요 없다. */
+  const agree = () => {
+    answers["POST /users/me/ai-consent"] = () => {
+      answers["GET /analyses/options"] = () => ok(options());
+      return new Response(null, { status: 204 });
+    };
+  };
+
+  it("동의한 뒤 실패해 다시 하면 동의를 또 묻지 않는다", async () => {
+    agree();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openDialog();
+    press("분석하기");
+    press("동의하고 분석하기");
+    await screen.findByRole("progressbar");
+
+    now(finished("FAILED"));
+    await nextPoll();
+    fireEvent.click(await screen.findByRole("button", { name: "다시 하기" }));
+
+    expect(submit()).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: TITLE })).toBeNull();
+  });
+
+  it("동의했는데 분석 요청이 거절되면 고르기 화면에서 알린다", async () => {
+    agree();
+    const message = "오늘 쓸 수 있는 횟수를 다 썼어요.";
+    answers["POST /analyses"] = () => fail(429, "DAILY_LIMIT_EXCEEDED", message);
+    await openDialog();
+    press("분석하기");
+    press("동의하고 분석하기");
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "맞춤 서류 분석" })).toBeTruthy();
+    expect(submit()).toBeTruthy();
+  });
+
   it("서버가 동의가 없다고 하면 동의를 묻는다", async () => {
     answers["GET /analyses/options"] = () => ok(options());
     answers["POST /analyses"] = () =>

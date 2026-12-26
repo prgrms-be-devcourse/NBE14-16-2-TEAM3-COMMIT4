@@ -140,6 +140,8 @@ export function AnalyzeDialog({
     mutationFn: async ({ request, consent }: { request: AnalysisStart; consent: boolean }) => {
       if (consent) {
         await consentToAi();
+        // 여기부터의 실패는 고르기 화면에서 알린다.
+        setAsking(null);
         options.refetch();
       }
       return startAnalysis(request);
