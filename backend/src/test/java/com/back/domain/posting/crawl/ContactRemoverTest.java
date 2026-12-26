@@ -101,7 +101,9 @@ class ContactRemoverTest {
                 "작성명: 홍길동전",
                 "전산직 담당 조리 업무",
                 "02-123-4567 장애인 우대",
-                "Kubernetes (at) scale"
+                "Kubernetes (at) scale",
+                "채용담당: Java Spring 개발 경력 3년 이상",
+                "채용 담당: 회계 결산 경력자 우대"
             })
     @DisplayName("담당 업무 같은 요건 문장은 지우지 않는다")
     void requirementsThatLookSimilarStay(String text) {
@@ -109,6 +111,30 @@ class ContactRemoverTest {
         for (String word : kept.split(" +")) {
             assertThat(ContactRemover.remove(text)).contains(word);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"담당자: 홍길동 및 김영희", "문의: 홍길동 및 김영희", "담당자(홍길동) 연락처: 김영희", "담당자: 홍길동, 김영희 및 박철수", "담당: 홍길동 및 김영희"})
+    @DisplayName("표지 하나에 이름이 여럿이어도 모두 지운다")
+    void everyNameAfterALabelIsRemoved(String text) {
+        assertThat(ContactRemover.remove(text)).doesNotContain("홍길동", "김영희", "박철수");
+    }
+
+    @Test
+    @DisplayName("국제 번호 뒤에 다른 번호가 이어져도 조각이 남지 않는다")
+    void longInternationalNumberLeavesNothing() {
+        assertThat(ContactRemover.hasText(ContactRemover.remove("+82 10 1234 5678 010-0000-0000")))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("전각 ASCII 만 반각으로 바꾸고 위첨자, 원문자, 단위 글자는 그대로 둔다")
+    void onlyFullWidthAsciiIsNormalized() {
+        String text = "면적 10² ㎡ ① Ⅱ급 ½ 이상";
+        assertThat(ContactRemover.remove(text)).isEqualTo(text);
+        assertThat(ContactRemover.containsContact(text)).isFalse();
+        assertThat(ContactRemover.remove("Ｊａｖａ　８　이상")).isEqualTo("Java 8 이상");
     }
 
     @Test
