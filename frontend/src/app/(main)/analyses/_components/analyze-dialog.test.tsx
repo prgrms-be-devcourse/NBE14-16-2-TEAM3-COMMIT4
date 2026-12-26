@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { SessionProvider } from "@/lib/auth/session";
 
 import { posting } from "../../jobs/_lib/fixture";
 import { renderPage } from "../../jobs/_lib/test-page";
@@ -19,6 +21,7 @@ const fail = (status: number, code: string, message: string, details = {}) =>
   Response.json({ error: { code, message, details } }, { status });
 
 let calls: string[];
+let bodies: unknown[];
 let answers: Record<string, () => Response>;
 
 beforeEach(() => {
@@ -29,6 +32,7 @@ beforeEach(() => {
     this.open = false;
   };
   calls = [];
+  bodies = [];
   answers = {
     "GET /analyses/options": () => ok(options()),
     "GET /analyses/current": () => ok(null),
@@ -38,6 +42,7 @@ beforeEach(() => {
     const url = new URL(input);
     const key = `${init?.method ?? "GET"} ${url.pathname.replace("/api/v1", "")}`;
     calls.push(key);
+    if (typeof init?.body === "string") bodies.push(JSON.parse(init.body));
     return answers[key]();
   });
 });
@@ -46,6 +51,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   router.push.mockReset();
+  vi.useRealTimers();
 });
 
 function show(user: typeof USER | null = USER) {
@@ -140,5 +146,329 @@ describe("분석 창 열기", () => {
 
     expect(await screen.findByText("찾는 대상이 없어요.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
+  });
+});
+
+const STARTED_AT = "2026-12-26T10:00:00+09:00";
+const started = () =>
+  Response.json(
+    { success: true, data: { postingId: 7, startedAt: STARTED_AT, reused: false } },
+    { status: 202 },
+  );
+const current = (over: Record<string, unknown> = {}) => ({
+  postingId: 7,
+  status: "PENDING",
+  analysisId: null,
+  finishedAt: null,
+  progressPercent: 30,
+  ...over,
+});
+const finished = (status: string, over: Record<string, unknown> = {}) =>
+  current({
+    status,
+    analysisId: status === "FAILED" ? null : 31,
+    finishedAt: "2026-12-26T10:00:30+09:00",
+    progressPercent: status === "FAILED" ? null : 100,
+    ...over,
+  });
+
+const now = (data: unknown) => {
+  answers["GET /analyses/current"] = () => ok(data);
+};
+
+const posts = () => calls.filter((call) => call.startsWith("POST"));
+const percent = () => screen.getByRole("progressbar").getAttribute("aria-valuenow");
+/** 다음에 상태를 묻는 때까지 시간을 보낸다. */
+const nextPoll = () => act(() => vi.advanceTimersByTimeAsync(2000));
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+async function start() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await openDialog();
+  press("분석하기");
+}
+
+async function startAndWait() {
+  answers["POST /analyses"] = started;
+  await start();
+  await screen.findByRole("progressbar");
+}
+
+describe("분석 시작", () => {
+  it("고른 문서의 source 와 versionId, 보내지 않기를 그대로 보낸다", async () => {
+    answers["POST /analyses"] = started;
+    await openDialog();
+    fireEvent.change(select("이력서"), { target: { value: "" } });
+    press("분석하기");
+
+    await screen.findByRole("progressbar");
+    expect(bodies).toEqual([
+      {
+        postingId: 7,
+        documents: {
+          RESUME: null,
+          PORTFOLIO: { source: "APPLICATION_VERSION", versionId: 21 },
+          COVER_LETTER: null,
+        },
+      },
+    ]);
+  });
+
+  it("저장된 결과면 바로 결과 화면으로 간다", async () => {
+    answers["POST /analyses"] = () => ok({ id: 31, reused: true });
+    await openDialog();
+    press("분석하기");
+
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+    expect(screen.queryByRole("button", { name: "분석하기" })).toBeNull();
+  });
+
+  it("상한에 걸리면 서버의 안내를 보여 주고 횟수를 다시 읽는다", async () => {
+    answers["POST /analyses"] = () =>
+      fail(429, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요.");
+    await openDialog();
+    press("분석하기");
+
+    expect(await screen.findByText("오늘 쓸 수 있는 횟수를 다 썼어요.")).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(calls.filter((call) => call === "GET /analyses/options")).toHaveLength(2),
+    );
+  });
+
+  it("하루 전체 상한은 서버의 안내를 그대로 보여 준다", async () => {
+    const message = "오늘 AI를 부를 수 있는 횟수를 다 썼어요.";
+    answers["POST /analyses"] = () => fail(429, "DAILY_AI_CALL_LIMIT_EXCEEDED", message);
+    await openDialog();
+    press("분석하기");
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(submit()).toBeTruthy();
+  });
+
+  it("그사이 요건 정리 중이 됐으면 그 안내로 바꾼다", async () => {
+    const message = "이 공고는 아직 요건이 정리되지 않아 분석할 수 없어요.";
+    answers["POST /analyses"] = () => fail(409, "REQUIREMENTS_NOT_READY", message);
+    await openDialog();
+    press("분석하기");
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "분석하기" })).toBeNull();
+  });
+
+  it("같은 공고를 이미 분석 중이면 이어서 기다린다", async () => {
+    answers["POST /analyses"] = () =>
+      fail(409, "ANALYSIS_IN_PROGRESS", "이미 분석하고 있어요.", {
+        postingId: 7,
+        startedAt: STARTED_AT,
+      });
+    await start();
+    await screen.findByRole("progressbar");
+
+    now(finished("DONE"));
+    await nextPoll();
+
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+  });
+
+  it("다른 공고를 분석 중이면 그 공고를 잇는다", async () => {
+    answers["POST /analyses"] = () => {
+      now(current({ postingId: 8 }));
+      return fail(409, "ANALYSIS_IN_PROGRESS", "이미 분석하고 있어요.", {
+        postingId: 8,
+        startedAt: STARTED_AT,
+      });
+    };
+    await openDialog();
+    press("분석하기");
+
+    expect(await screen.findByText("다른 공고를 분석하고 있어요.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "그 공고 보기" }).getAttribute("href")).toBe("/jobs/8");
+  });
+});
+
+describe("외부 AI 처리 동의", () => {
+  const TITLE = "문서가 외부 AI 서비스에서 처리돼요";
+
+  beforeEach(() => {
+    answers["GET /analyses/options"] = () => ok(options({ aiConsentRequired: true }));
+    answers["POST /users/me/ai-consent"] = () => new Response(null, { status: 204 });
+    answers["POST /analyses"] = started;
+  });
+
+  it("동의를 먼저 묻고, 취소하면 아무것도 보내지 않고 고른 것을 남긴다", async () => {
+    await openDialog();
+    fireEvent.change(select("이력서"), { target: { value: "" } });
+    press("분석하기");
+    expect(screen.getByRole("heading", { name: TITLE })).toBeTruthy();
+
+    press("취소");
+
+    expect(select("이력서").value).toBe("");
+    expect(posts()).toEqual([]);
+  });
+
+  it("동의하면 동의를 남긴 뒤 분석한다", async () => {
+    await openDialog();
+    press("분석하기");
+    press("동의하고 분석하기");
+
+    await screen.findByRole("progressbar");
+    expect(posts()).toEqual(["POST /users/me/ai-consent", "POST /analyses"]);
+  });
+
+  it("동의를 남기지 못하면 분석하지 않는다", async () => {
+    answers["POST /users/me/ai-consent"] = () =>
+      fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.");
+    await openDialog();
+    press("분석하기");
+    press("동의하고 분석하기");
+
+    expect(await screen.findByText("잠시 뒤에 해 주세요.")).toBeTruthy();
+    expect(posts()).toEqual(["POST /users/me/ai-consent"]);
+  });
+
+  it("서버가 동의가 없다고 하면 동의를 묻는다", async () => {
+    answers["GET /analyses/options"] = () => ok(options());
+    answers["POST /analyses"] = () =>
+      fail(409, "AI_CONSENT_REQUIRED", "외부 AI 처리에 먼저 동의해 주세요.");
+    await openDialog();
+    press("분석하기");
+
+    expect(await screen.findByRole("heading", { name: TITLE })).toBeTruthy();
+  });
+});
+
+describe("분석 기다리기", () => {
+  it("2초마다 물어 퍼센트를 보여 주고, 끝나면 결과 화면으로 간다", async () => {
+    await startAndWait();
+    expect(percent()).toBe("0");
+
+    now(current({ progressPercent: 45 }));
+    await nextPoll();
+    expect(percent()).toBe("45");
+
+    now(finished("DONE"));
+    await nextPoll();
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+  });
+
+  it("분석 불가도 결과 화면으로 간다", async () => {
+    await startAndWait();
+    now(finished("UNAVAILABLE"));
+    await nextPoll();
+
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+  });
+
+  it.each([
+    ["DONE", { finishedAt: "2026-12-25T10:00:00+09:00" }],
+    ["FAILED", { finishedAt: "2026-12-25T10:00:00+09:00" }],
+  ])("남아 있던 지난 %s 상태로는 끝났다고 보지 않는다", async (status, over) => {
+    now(finished(status, over));
+    await startAndWait();
+
+    expect(percent()).toBe("0");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["실패하면", finished("FAILED")],
+    ["시작 전의 결과가 오면", finished("DONE", { finishedAt: "2026-12-26T09:00:00+09:00" })],
+    ["다른 공고의 결과가 오면", finished("DONE", { postingId: 8 })],
+  ])("%s 실패를 알리고 다시 할 수 있다", async (_, data) => {
+    await startAndWait();
+    now(data);
+    await nextPoll();
+
+    expect(await screen.findByText("분석하지 못했어요. 횟수는 쓰지 않았어요.")).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+    press("다시 하기");
+    expect(submit()).toBeTruthy();
+  });
+
+  it("상태를 한 번 못 읽어도 계속 묻는다", async () => {
+    await startAndWait();
+    answers["GET /analyses/current"] = () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.");
+    await nextPoll();
+    expect(percent()).toBe("0");
+
+    now(finished("DONE"));
+    await nextPoll();
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+  });
+
+  it("닫으면 묻지 않고 저절로 옮겨 가지 않는다", async () => {
+    await startAndWait();
+    press("닫기");
+    const asked = calls.length;
+
+    now(finished("DONE"));
+    await nextPoll();
+
+    expect(calls).toHaveLength(asked);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("다시 열면 이어서 보이고, 요건을 다시 정리하는 중이어도 그렇다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    now(current({ progressPercent: 60 }));
+    answers["GET /analyses/options"] = () => fail(409, "REQUIREMENTS_NOT_READY", "정리 중");
+    show();
+    press("맞춤 서류 분석하기");
+
+    await screen.findByRole("progressbar");
+    expect(percent()).toBe("60");
+    now(finished("DONE"));
+    await nextPoll();
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+  });
+
+  it("열 때 다른 공고를 분석 중이면 시작할 수 없다", async () => {
+    now(current({ postingId: 8 }));
+    show();
+    press("맞춤 서류 분석하기");
+
+    expect(await screen.findByText("다른 공고를 분석하고 있어요.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "분석하기" })).toBeNull();
+  });
+
+  it("지난 상태를 못 읽어도 문서는 고를 수 있다", async () => {
+    answers["GET /analyses/current"] = () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.");
+    await openDialog();
+
+    expect(submit().disabled).toBe(false);
+  });
+});
+
+describe("다시 읽기", () => {
+  const stale = (client: QueryClient) =>
+    ["analyses", "ai-usage"].map((key) => client.getQueryState([key])?.isInvalidated);
+
+  it("창을 열 때와 분석이 끝날 때 지난 분석과 남은 횟수를 새로 읽게 한다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers["POST /analyses"] = started;
+    const client = new QueryClient();
+    const fill = () => ["analyses", "ai-usage"].forEach((key) => client.setQueryData([key], {}));
+    fill();
+    render(
+      <QueryClientProvider client={client}>
+        <SessionProvider initialUser={USER}>
+          <LoginPromptProvider>
+            <AnalyzeButton postingId={7} />
+          </LoginPromptProvider>
+        </SessionProvider>
+      </QueryClientProvider>,
+    );
+    press("맞춤 서류 분석하기");
+    await screen.findByLabelText("이력서");
+    expect(stale(client)).toEqual([true, true]);
+
+    fill();
+    press("분석하기");
+    await screen.findByRole("progressbar");
+    now(finished("DONE"));
+    await nextPoll();
+
+    await vi.waitFor(() => expect(stale(client)).toEqual([true, true]));
   });
 });

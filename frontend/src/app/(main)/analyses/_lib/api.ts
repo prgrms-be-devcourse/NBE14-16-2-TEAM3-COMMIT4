@@ -6,6 +6,8 @@ import type {
   AnalysisCurrent,
   AnalysisOptions,
   AnalysisResult,
+  AnalysisStart,
+  AnalysisStarted,
   AnalysisSummary,
 } from "./types";
 
@@ -36,4 +38,18 @@ export function fetchAnalysisOptions(
   const search = new URLSearchParams({ postingId: String(postingId) });
   if (applicationId !== undefined) search.set("applicationId", String(applicationId));
   return apiFetch<AnalysisOptions>(`/analyses/options?${search}`, { signal });
+}
+
+/** 맞춤 서류 분석 요청 (API 명세 4-5). */
+export function startAnalysis(body: AnalysisStart) {
+  return apiFetch<AnalysisStarted>("/analyses", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** 외부 AI 처리 동의 (API 명세 4-4). */
+export function consentToAi() {
+  return apiFetch<void>("/users/me/ai-consent", { method: "POST" });
 }

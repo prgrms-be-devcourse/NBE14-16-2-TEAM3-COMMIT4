@@ -1,3 +1,7 @@
 .actions {
   justify-content: flex-end;
 }
+
+.bar {
+  --tone: var(--color-accent);
+}
