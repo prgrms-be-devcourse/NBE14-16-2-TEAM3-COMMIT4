@@ -116,6 +116,16 @@ describe("추천 공고 보기", () => {
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
+  it("알림에서 온 대문자 주소도 추천만 보여 준다", async () => {
+    address.query = "view=RECOMMENDED";
+    const calls = fakeServer(() => list(recommended));
+    renderList(member);
+
+    expect(await screen.findByText("추천 · 맞는 정도 높음")).toBeTruthy();
+    expect(calls).toEqual(["/postings?view=RECOMMENDED"]);
+    expect(toggle().getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("커리어 정보를 다 채우지 않았으면 채우라고 안내한다", async () => {
     address.query = "view=recommended";
     fakeServer(() => fail(409, "CAREER_PROFILE_REQUIRED", "커리어 정보가 필요해요"));

@@ -14,7 +14,8 @@ const LIST_CONDITIONS: [string, string, (value: string) => boolean][] = [
 export function toListQuery(address: URLSearchParams): URLSearchParams {
   const query = new URLSearchParams();
 
-  if (address.get("view") === "recommended") {
+  // 알림의 링크는 대문자로 온다.
+  if (address.get("view")?.toLowerCase() === "recommended") {
     query.set("view", "RECOMMENDED");
   }
 

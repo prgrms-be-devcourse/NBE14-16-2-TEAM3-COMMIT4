@@ -28,9 +28,13 @@ describe("주소의 조건을 목록 API 쿼리로 바꾼다", () => {
     expect(toListQuery(new URLSearchParams({ q: "a".repeat(101) })).get("query")).toHaveLength(100);
   });
 
-  it("로그인 전이므로 주소에 view 가 있어도 보내지 않는다", () => {
+  it("추천 보기는 대소문자를 가리지 않고 읽는다", () => {
+    expect(query("view=recommended")).toBe("view=RECOMMENDED");
+    expect(query("view=RECOMMENDED")).toBe("view=RECOMMENDED");
+  });
+
+  it("추천이 아닌 view 는 보내지 않는다", () => {
     expect(query("view=saved")).toBe("");
-    expect(query("view=RECOMMENDED")).toBe("");
   });
 
   it("서버가 400 을 주는 값은 버린다", () => {
