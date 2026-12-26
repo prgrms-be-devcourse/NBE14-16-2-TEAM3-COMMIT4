@@ -3,6 +3,7 @@ import Link from "next/link";
 import { DdayBadge } from "../_components/dday-badge";
 import { Lock } from "../_components/icons";
 import { MyStatus } from "../_components/my-status";
+import { recommendationLabel } from "../_components/recommendation-mark";
 import { deadlineDate, metaLine, SOURCE_NAMES } from "../_lib/format";
 import { useListHref } from "../_lib/last-list";
 import type { PostingDetail } from "../_lib/types";
@@ -18,6 +19,7 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
   // 넣은 사람은 아래 꼬리표로 보여 주므로 설명줄에서 뺀다.
   const meta = metaLine({ ...posting, sourceType: null });
   const source = posting.sourceType && SOURCE_NAMES[posting.sourceType];
+  const recommended = recommendationLabel(posting.recommendation);
 
   return (
     <>
@@ -51,6 +53,7 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
           <DdayBadge posting={posting} now={now} />
           {deadline && <b>{deadlineDate(deadline)}</b>}
           {source && <span className="tag">{source}</span>}
+          {recommended && <span className="tag is-match">{recommended}</span>}
           {myApplication && <MyStatus status={myApplication.status} />}
         </div>
         {sourceRemoved && (

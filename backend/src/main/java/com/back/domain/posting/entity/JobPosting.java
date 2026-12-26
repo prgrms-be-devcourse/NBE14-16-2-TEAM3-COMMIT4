@@ -204,6 +204,11 @@ public class JobPosting {
         return status == PostingStatus.OPEN && (deadline == null || !deadline.isBefore(today));
     }
 
+    /** 추천으로 보일 수 있는지. 목록 조회의 조건(PostingQueryRepository.recommendable)과 같아야 한다. */
+    public boolean isRecommendable(LocalDate today) {
+        return isOpen(today) && sourceRemovedAt == null && !isTakenDown();
+    }
+
     /** 마감된 공고의 마감된 날. 목록 조회의 정렬(PostingQueryRepository.closedOn)과 같아야 한다. */
     public LocalDate closedOn(LocalDate today) {
         LocalDate expiredOn = deadline != null && deadline.isBefore(today) ? deadline : null;

@@ -22,6 +22,7 @@ import com.back.global.security.JwtProvider;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.back.support.PostingFixture;
+import com.back.support.RecommendationFixture;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
@@ -420,7 +421,7 @@ class PostingListTest {
     }
 
     @Test
-    @DisplayName("RECOMMENDED 는 직무, 연차, 기술을 다 채우기 전에는 409, 채우면 추천 계산 전이라 빈 목록이다")
+    @DisplayName("RECOMMENDED 는 직무, 연차, 기술을 다 채우기 전에는 409, 채워도 점수가 없으면 빈 목록이다")
     void recommendedView() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "list-rec@example.com");
         crawled(null);
@@ -443,6 +444,138 @@ class PostingListTest {
                 .andExpect(jsonPath("$.data.items").isEmpty())
                 .andExpect(jsonPath("$.data.totalCount").value(0))
                 .andExpect(jsonPath("$.data.hasNext").value(false));
+    }
+
+    @Test
+    @DisplayName("RECOMMENDED 는 내 점수 줄이 추천이고 지원할 수 있는 공고만 마감 빠른 순으로 준다")
+    void recommendedOnly() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        Long userId = filledUser("list-rec-only@example.com");
+        JobPosting always = crawled(null);
+        JobPosting later = crawled(today.plusDays(5));
+        JobPosting todayDeadline = crawled(today);
+        JobPosting mine = imported(userId);
+        JobPosting notRecommended = crawled(today.plusDays(1));
+        JobPosting unscored = crawled(today.plusDays(1));
+        JobPosting noRow = crawled(today.plusDays(1));
+        JobPosting others = crawled(today.plusDays(1));
+        JobPosting expired = crawled(today.minusDays(1));
+        JobPosting closed = crawled(today.plusDays(1));
+        JobPosting removed = crawled(today.plusDays(1));
+        JobPosting takenDown = persist(JobPosting.crawled(company, "removed:list-rec", content(null)));
+        for (JobPosting posting : List.of(always, later, todayDeadline, mine, expired, closed, removed, takenDown)) {
+            recommend(userId, posting);
+        }
+        score(userId, notRecommended, "55.00", false);
+        score(userId, unscored, null, true);
+        recommend(PostingFixture.insertUser(jdbc, "list-rec-other@example.com"), others);
+        jdbc.update("update job_postings set status = 'CLOSED' where id = ?", closed.getId());
+        jdbc.update("update job_postings set source_removed_at = now() where id = ?", removed.getId());
+        em.clear();
+
+        // 마감 공고 숨기기를 꺼도 지원할 수 있는 것만 추천이다.
+        for (String hideClosed : List.of("true", "false")) {
+            assertListed(
+                    recommended(userId, "hideClosed", hideClosed)
+                            .andExpect(jsonPath("$.data.totalCount").value(4)),
+                    todayDeadline,
+                    later,
+                    always,
+                    mine);
+        }
+    }
+
+    @Test
+    @DisplayName("RECOMMENDED 는 검색, 필터와 함께 쓰고 이어 본다")
+    void recommendedFiltersAndPages() throws Exception {
+        Long userId = filledUser("list-rec-page@example.com");
+        JobPosting backend1 = posting(content(null, JobCategory.BACKEND, null, null, null));
+        JobPosting design = posting(content(null, JobCategory.DESIGN, null, null, null));
+        JobPosting backend2 = posting(content(null, JobCategory.BACKEND, null, null, null));
+        posting(content(null, JobCategory.BACKEND, null, null, null));
+        for (JobPosting posting : List.of(backend1, design, backend2)) {
+            recommend(userId, posting);
+        }
+
+        String first = recommended(userId, "jobCategories", "BACKEND", "size", "1")
+                .andExpect(
+                        jsonPath("$.data.items[*].id", contains(backend1.getId().intValue())))
+                .andExpect(jsonPath("$.data.totalCount").value(2))
+                .andExpect(jsonPath("$.data.hasNext").value(true))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertListed(
+                recommended(
+                                userId,
+                                "jobCategories",
+                                "BACKEND",
+                                "size",
+                                "1",
+                                "cursor",
+                                JsonPath.read(first, "$.data.nextCursor"))
+                        .andExpect(jsonPath("$.data.hasNext").value(false))
+                        .andExpect(jsonPath("$.data.totalCount").value(2)),
+                backend2);
+        recommended(userId, "query", "없는검색어").andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("홈의 추천 공고에도 점수가 없는 공고는 나오지 않는다")
+    void homeSkipsUnscored() throws Exception {
+        Long userId = filledUser("list-rec-home@example.com");
+        // 홈은 대표 이력서가 있어야 추천을 준다.
+        new RecommendationFixture(jdbc).base(userId, "RESUME");
+        JobPosting scored = crawled(null);
+        JobPosting unscored = crawled(null);
+        recommend(userId, scored);
+        score(userId, unscored, null, true);
+
+        mockMvc.perform(get("/api/v1/home").with(login(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.data.recommendations.items[*].id",
+                        contains(scored.getId().intValue())));
+    }
+
+    private Long filledUser(String email) {
+        Long userId = PostingFixture.insertUser(jdbc, email);
+        jdbc.update("insert into career_profiles (user_id, career_years) values (?, 3)", userId);
+        jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", userId);
+        jdbc.update(
+                "insert into career_profile_skills (user_id, skill_id) select ?, id from skills where name = 'Java'",
+                userId);
+        return userId;
+    }
+
+    private void recommend(Long userId, JobPosting posting) {
+        score(userId, posting, "90.00", true);
+    }
+
+    private void score(Long userId, JobPosting posting, String total, boolean recommended) {
+        em.flush();
+        jdbc.update(
+                "insert into recommendation_scores (user_id, posting_id, total_score, is_recommended, calculated_at)"
+                        + " values (?, ?, ?, ?, now())",
+                userId,
+                posting.getId(),
+                total,
+                recommended);
+    }
+
+    /** 이 테스트의 회사 공고만 보는 추천 목록. 뒤의 값은 이름과 값의 짝이다. */
+    private ResultActions recommended(Long userId, String... params) throws Exception {
+        MockHttpServletRequestBuilder request =
+                get(URL).param("view", "RECOMMENDED").with(login(userId));
+        boolean searched = false;
+        for (int i = 0; i < params.length; i += 2) {
+            request.param(params[i], params[i + 1]);
+            searched |= params[i].equals("query");
+        }
+        if (!searched) {
+            request.param("query", COMPANY);
+        }
+        return mockMvc.perform(request);
     }
 
     @Test
