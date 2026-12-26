@@ -9,14 +9,12 @@ import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.VersionTextInfo;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -42,9 +40,6 @@ public class DocumentCompareService {
      * 비교하면 이것 없이는 메모리가 모자란다. 하나가 보통 0.1초 안에 끝나서 기다리는 시간은 짧다.
      */
     private static final int MAX_CONCURRENT = 2;
-
-    /** 자모로 풀린 한글 한 글자: 첫소리, 가운뎃소리, 있으면 받침. */
-    private static final Pattern HANGUL_JAMO = Pattern.compile("[\u1100-\u1112][\u1161-\u1175][\u11A8-\u11C2]?");
 
     private final Semaphore slots = new Semaphore(MAX_CONCURRENT, true);
     private final DocumentVersionRepository documentVersionRepository;
@@ -101,14 +96,11 @@ public class DocumentCompareService {
     /**
      * 앞뒤 공백을 떼고 빈 줄을 뺀 줄들. 한도를 넘으면 하나 더까지만 읽고 멈춘다.
      *
-     * <p>한글이 자모로 풀린 글(NFD)도 같은 글로 보이게 합친 글자(NFC)로 맞춘다. 줄 수는 바뀌지 않는다. 글 전체를 한 번에 바꾸지
-     * 않는 까닭은, 글자에 붙는 기호를 길게 이은 글에서 시간이 길이의 제곱으로 늘기 때문이다.
+     * <p>한글이 자모로 풀린 글(NFD)도 같은 글로 보이게 {@link ExtractedText#composeHangul} 로 맞춘다. 줄 수는 바뀌지 않는다.
      */
     private List<String> readLines(Long versionId) {
         Optional<String> text = documentVersionRepository.findExtractedText(versionId);
-        return text.map(value -> HANGUL_JAMO
-                        .matcher(value)
-                        .replaceAll(jamo -> Normalizer.normalize(jamo.group(), Normalizer.Form.NFC)))
+        return text.map(ExtractedText::composeHangul)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)) // 그 사이 지워진 버전
                 .lines()
                 .map(DocumentCompareService::trim)
@@ -117,21 +109,17 @@ public class DocumentCompareService {
                 .toList();
     }
 
-    /** strip() 은 HTML 과 Word 에 흔한 줄 바꿈 없는 공백(&nbsp;)을 떼지 않아서 직접 뗀다. */
+    /** strip() 이 남기는 줄 바꿈 없는 공백까지 뗀다. */
     private static String trim(String line) {
         int start = 0;
         int end = line.length();
-        while (start < end && isSpace(line.charAt(start))) {
+        while (start < end && ExtractedText.isSpace(line.charAt(start))) {
             start++;
         }
-        while (start < end && isSpace(line.charAt(end - 1))) {
+        while (start < end && ExtractedText.isSpace(line.charAt(end - 1))) {
             end--;
         }
         return line.substring(start, end);
-    }
-
-    private static boolean isSpace(char c) {
-        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     /** 바뀐 줄과 앞뒤 2줄만 남기고, 뺀 곳에는 몇 줄을 뺐는지 넣는다. */

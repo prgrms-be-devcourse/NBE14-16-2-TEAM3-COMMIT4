@@ -44,6 +44,8 @@ public enum ErrorCode {
     REQUIREMENTS_NOT_READY(HttpStatus.CONFLICT, "REQUIREMENTS_NOT_READY", "이 공고는 아직 요건이 정리되지 않아 분석할 수 없어요."),
     DAILY_AI_CALL_LIMIT_EXCEEDED(
             HttpStatus.TOO_MANY_REQUESTS, "DAILY_AI_CALL_LIMIT_EXCEEDED", "오늘 AI를 부를 수 있는 횟수를 다 썼어요."),
+    NO_DOCUMENT_SELECTED(HttpStatus.BAD_REQUEST, "NO_DOCUMENT_SELECTED", "분석할 문서를 하나 이상 골라 주세요."),
+    ANALYSIS_IN_PROGRESS(HttpStatus.CONFLICT, "ANALYSIS_IN_PROGRESS", "이미 분석하고 있어요."),
 
     // 가입 (API 명세 1-1, 1-2). 인증 코드 코드는 휴대폰 인증(0-A, 0-B)도 같이 쓴다.
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "이미 가입한 이메일이에요."),

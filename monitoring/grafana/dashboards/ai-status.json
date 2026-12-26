@@ -705,7 +705,7 @@
       "id": 15,
       "type": "stat",
       "title": "아낀 호출 (저장된 결과를 다시 씀) · 서버를 다시 띄우면 0부터",
-      "description": "서버를 다시 띄우면 0부터 센다. 분석 요청 기능이 들어오기 전에는 비어 있다.",
+      "description": "서버를 다시 띄우면 0부터 센다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -753,7 +753,7 @@
       "id": 16,
       "type": "bargauge",
       "title": "분석 불가 (이유별) · 서버를 다시 띄우면 0부터",
-      "description": "서버를 다시 띄우면 0부터 센다. 분석 요청 기능이 들어오기 전에는 비어 있다.",
+      "description": "서버를 다시 띄우면 0부터 센다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -801,7 +801,7 @@
       "id": 17,
       "type": "bargauge",
       "title": "막힌 요청 (이유별) · 서버를 다시 띄우면 0부터",
-      "description": "서버를 다시 띄우면 0부터 센다. 분석 요청 기능이 들어오기 전에는 비어 있다.",
+      "description": "서버를 다시 띄우면 0부터 센다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

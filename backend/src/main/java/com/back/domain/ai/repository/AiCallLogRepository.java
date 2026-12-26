@@ -3,6 +3,7 @@ package com.back.domain.ai.repository;
 import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.entity.AiCallType;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -31,4 +32,6 @@ public interface AiCallLogRepository extends JpaRepository<AiCallLog, Long> {
      */
     @Query(value = "select id from regions order by id limit 1 for update", nativeQuery = true)
     Long lockServerWideCount();
+
+    Optional<AiCallLog> findFirstByUserIdAndCallTypeOrderByIdDesc(Long userId, AiCallType callType);
 }
