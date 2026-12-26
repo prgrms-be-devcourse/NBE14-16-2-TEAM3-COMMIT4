@@ -6,6 +6,7 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingStatus;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.reference.repository.RegionRepository;
 import com.back.support.TestcontainersConfiguration;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -47,6 +48,9 @@ class AtsCollectorsTest {
 
     @Autowired
     private RegionRepository regionRepository;
+
+    @Autowired
+    private PostingRequirementRepository requirementRepository;
 
     @Autowired
     private Clock clock;
@@ -119,9 +123,11 @@ class AtsCollectorsTest {
                                 jobPostingRepository,
                                 companyRepository,
                                 regionRepository,
+                                requirementRepository,
                                 properties,
                                 clock,
-                                event -> {}),
+                                event -> {},
+                                entityManager),
                         closer,
                         notifier,
                         new CrawlMetrics(new SimpleMeterRegistry()))

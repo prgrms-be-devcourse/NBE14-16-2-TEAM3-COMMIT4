@@ -1,10 +1,14 @@
 package com.back.domain.posting.crawl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.back.domain.posting.entity.JobPosting;
+import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.entity.PostingStatus;
+import com.back.domain.posting.entity.RequirementKind;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.support.TestcontainersConfiguration;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -14,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -401,5 +406,132 @@ class PublicJobsCollectorTest {
         crawl();
 
         assertThat(at(2).getStatus()).isEqualTo(PostingStatus.CLOSED);
+    }
+
+    private static final String DETAIL = "https://apis.data.go.kr/1051000/recruitment/detail?serviceKey="
+            + "made-up%2Bkey%2F%3D&resultType=json&sn=";
+
+    private void detail(int number, Object result) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("resultCode", 200);
+        body.put("result", result);
+        site.put(DETAIL + number, 200, "application/json", null, json.writeValueAsString(body));
+    }
+
+    private Optional<String> readBody(int number) {
+        PublicJobsCollector collector = new PublicJobsCollector(SERVICE_KEY, json);
+        CrawlSession session = new CrawlSession(
+                site,
+                new RequestThrottle(() -> 0L, duration -> {}),
+                collector.hosts(),
+                collector.apiHosts(),
+                "team@x.test");
+        return collector.readBody(session, PREFIX + number);
+    }
+
+    private static Map<String, Object> texts(int number, String required, String preferred, String condition) {
+        Map<String, Object> item = item(number);
+        item.put("aplyQlfcCn", required);
+        item.put("prefCn", preferred);
+        item.put("prefCondCn", condition);
+        return item;
+    }
+
+    @Test
+    @DisplayName("원문 대신 일련번호로 상세를 불러 지원 자격, 우대 내용, 우대 조건만 읽는다")
+    void readsQualificationTexts() {
+        Map<String, Object> posting = texts(7, "면허 소지자", "경력자 우대", "거주자 우대");
+        detail(7, posting);
+        // 목록처럼 배열로 와도 읽는다.
+        detail(8, List.of(texts(8, "자격증 소지자", "", "")));
+
+        assertThat(readBody(7)).hasValue("지원 자격:\n면허 소지자\n우대 내용:\n경력자 우대\n우대 조건:\n거주자 우대");
+        assertThat(readBody(8)).hasValue("지원 자격:\n자격증 소지자");
+        assertThat(site.requested).containsExactly(DETAIL + 7, DETAIL + 8);
+    }
+
+    @Test
+    @DisplayName("자격 글이 비어 있으면 빈 글을 돌려주고, 칸이 없거나 다른 공고의 답이면 읽기 실패다")
+    void emptyOrUnexpectedDetail() {
+        detail(1, texts(1, " ", "우대 글", ""));
+        Map<String, Object> withoutField = item(2);
+        withoutField.remove("aplyQlfcCn");
+        detail(2, withoutField);
+        detail(3, texts(4, "남의 자격", "", ""));
+        detail(5, List.of());
+
+        assertThat(readBody(1)).hasValue("");
+        for (int number : new int[] {2, 3, 5}) {
+            assertThatThrownBy(() -> readBody(number))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageNotContaining("자격");
+        }
+    }
+
+    private List<String> requirementsOf(int number) {
+        return entityManager
+                .createQuery(
+                        "select r from PostingRequirement r where r.posting.id = :id order by r.sortOrder, r.id",
+                        PostingRequirement.class)
+                .setParameter("id", at(number).getId())
+                .getResultList()
+                .stream()
+                .map(row -> row.getKind() + "|" + row.getContent() + "|" + row.getMinEducation())
+                .toList();
+    }
+
+    private void crawlWithEducation(String education) {
+        Map<String, Object> item = item(1);
+        item.put("acbgCondNmLst", education);
+        items(item);
+        crawl();
+    }
+
+    @Test
+    @DisplayName("학력 조건은 AI 없이 가장 낮은 학력의 필수 요건 한 줄로 들어가고, 바뀌면 고친다")
+    void fillsEducation() {
+        crawlWithEducation("");
+        assertThat(requirementsOf(1)).isEmpty();
+
+        // 이미 모은 공고에도 채운다.
+        crawlWithEducation("대졸(4년),대졸(2~3년),석사");
+        assertThat(requirementsOf(1)).containsExactly("REQUIRED|학력: 전문대졸 이상|ASSOCIATE");
+
+        crawlWithEducation("고졸");
+        crawlWithEducation("고졸");
+        assertThat(requirementsOf(1)).containsExactly("REQUIRED|학력: 고졸 이상|HIGH");
+
+        crawlWithEducation("학력무관,고졸");
+        assertThat(requirementsOf(1)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("AI 정리가 먼저 된 공고에 학력을 채우면 AI 가 낸 학력 기준은 비워 두 번 세지 않는다")
+    void educationAfterOrganizing() {
+        crawlWithEducation("");
+        entityManager.persist(new PostingRequirement(
+                at(1), RequirementKind.REQUIRED, "대학 졸업", null, null, null, Education.BACHELOR, 0));
+
+        crawlWithEducation("고졸");
+
+        assertThat(requirementsOf(1)).containsExactly("REQUIRED|학력: 고졸 이상|HIGH", "REQUIRED|대학 졸업|null");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"대졸(4년), BACHELOR", "석사, MASTER", "박사, DOCTOR", "학력무관, null", "'중졸이하,고졸', null", "처음 보는 값, null"})
+    @DisplayName("알 수 없는 학력 값이 섞이면 가장 낮은 것을 알 수 없어 비운다")
+    void educationLabels(String label, String expected) {
+        crawlWithEducation(label);
+
+        assertThat(requirementsOf(1).stream().map(row -> row.substring(row.lastIndexOf('|') + 1)))
+                .containsExactlyElementsOf("null".equals(expected) ? List.of() : List.of(expected));
+    }
+
+    @Test
+    @DisplayName("연락처를 지우면 남는 자격이 없는 공고는 빈 글로 본다")
+    void qualificationWithOnlyContacts() {
+        detail(1, texts(1, "문의: 홍길동 ☎ 02-123-4567", "경력자 우대", ""));
+
+        assertThat(readBody(1)).hasValue("");
     }
 }

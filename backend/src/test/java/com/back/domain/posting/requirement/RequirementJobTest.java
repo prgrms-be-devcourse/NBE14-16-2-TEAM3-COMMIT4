@@ -146,7 +146,10 @@ class RequirementJobTest {
         assertThat(targets(new ScriptedAiClient(), false, Integer.MAX_VALUE))
                 .contains(test, imported)
                 .doesNotContain(real);
-        assertThat(targets(new ScriptedAiClient(), true, Integer.MAX_VALUE)).contains(test, imported, real);
+        Long publicPosting = fixture.crawled("https://job.alio.go.kr/recruitview.do?idx=" + System.nanoTime());
+        assertThat(targets(new ScriptedAiClient(), true, Integer.MAX_VALUE))
+                .contains(test, imported, publicPosting)
+                .doesNotContain(real);
     }
 
     @Test
@@ -187,6 +190,20 @@ class RequirementJobTest {
         when(next.organize(anyLong())).thenReturn(Outcome.SKIPPED);
         new RequirementJob(next, redis).runRound();
         verify(next, times(2)).organize(anyLong());
+    }
+
+    @Test
+    @DisplayName("원문 읽기 한도가 다 차면 대상을 다시 골라 그 회차의 남은 공고 가운데 빠진 것은 건너뛴다")
+    void skipsExhaustedInTheSameRound() {
+        RequirementOrganizer organizer = mock(RequirementOrganizer.class);
+        when(organizer.targets()).thenReturn(List.of(1L, 2L, 3L), List.of(3L));
+        when(organizer.organize(1L)).thenReturn(Outcome.EXHAUSTED);
+        when(organizer.organize(3L)).thenReturn(Outcome.SKIPPED);
+
+        new RequirementJob(organizer, redis).runRound();
+
+        verify(organizer, never()).organize(2L);
+        verify(organizer).organize(3L);
     }
 
     private int collectedToday() {

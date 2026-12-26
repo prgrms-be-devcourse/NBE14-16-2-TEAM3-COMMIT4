@@ -3,12 +3,17 @@ package com.back.domain.posting.crawl;
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingContent;
+import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.recommendation.event.RecommendationStale;
+import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.repository.RegionRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +23,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,9 +62,11 @@ public class PostingSaver {
     private final JobPostingRepository jobPostingRepository;
     private final CompanyRepository companyRepository;
     private final RegionRepository regionRepository;
+    private final PostingRequirementRepository requirementRepository;
     private final CrawlProperties properties;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final EntityManager entityManager;
 
     @Transactional
     public Saved save(CollectedPosting collected) {
@@ -76,6 +84,8 @@ public class PostingSaver {
         Optional<JobPosting> existing = jobPostingRepository.findByOwnerUserIdIsNullAndSourceUrl(url.get());
         if (existing.isPresent()) {
             JobPosting posting = existing.get();
+            // 요건 정리와 같은 순서로 공고를 먼저 잠근다. 잠근 뒤의 값으로 비교하고, AI 가 요건을 저장하는 중이면 끝나기를 기다린다.
+            entityManager.refresh(posting, LockModeType.PESSIMISTIC_WRITE);
             Result result = Result.DUPLICATE;
             Long changedPostingId = null;
             if (!content.contentHash().equals(posting.getContentHash())) {
@@ -89,6 +99,7 @@ public class PostingSaver {
                 result = Result.UPDATED;
                 events.publishEvent(new RecommendationStale.Posting(posting.getId()));
             }
+            syncEducation(posting, collected.minEducation());
             // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
             boolean reopened = posting.seenAgain(LocalDate.now(clock));
             if (reopened) {
@@ -99,7 +110,8 @@ public class PostingSaver {
         Company company = companyRepository
                 .findByExactName(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
-        jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
+        JobPosting created = jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
+        syncEducation(created, collected.minEducation());
         return new Saved(Result.CREATED, false, null);
     }
 
@@ -114,6 +126,31 @@ public class PostingSaver {
                 || (posting.getExperience() != null && !Objects.equals(posting.getExperience(), content.experience()))
                 || !Objects.equals(posting.getDeadline(), content.deadline())
                 || (before != null && !before.getId().equals(afterId));
+    }
+
+    /** 수집처가 알려 준 학력은 AI 없이 필수 요건 한 줄로 둔다. 달라졌으면 그 줄을 바꾼다. */
+    private void syncEducation(JobPosting posting, Education education) {
+        // 학력은 공공기관 수집기만 알려 준다. 다른 수집처의 공고는 잠그고 요건을 읽지 않는다.
+        if (education == null && !posting.getSourceUrl().startsWith(PostingCollector.PUBLIC_JOBS_PREFIX)) {
+            return;
+        }
+        List<PostingRequirement> rows = requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId());
+        List<PostingRequirement> current = rows.stream()
+                .filter(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER)
+                .toList();
+        Education before = current.isEmpty() ? null : current.getFirst().getMinEducation();
+        if (before == education) {
+            return;
+        }
+        requirementRepository.deleteAll(current);
+        if (education != null) {
+            requirementRepository.save(PostingRequirement.collectedEducation(posting, education));
+            // AI 가 정리한 줄의 학력 기준은 비워 두 번 세지 않는다. 고치는 쿼리는 방금 저장된 줄까지 본다.
+            requirementRepository.clearOrganizedEducation(posting.getId());
+        }
+        // 알림을 보낸 시각은 남기고 새 학력 기준으로 다시 계산한다.
+        jobPostingRepository.clearRecommendations(posting.getId());
+        events.publishEvent(new RecommendationStale.Posting(posting.getId()));
     }
 
     private PostingContent content(CollectedPosting collected, String title) {
