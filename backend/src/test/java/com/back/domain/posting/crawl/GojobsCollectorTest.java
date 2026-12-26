@@ -252,6 +252,49 @@ class GojobsCollectorTest {
         assertThat(regionOf(1)).isEqualTo(expected);
     }
 
+    @Test
+    @DisplayName("근무지역 칸이 없는 상세 화면의 공고는 지역만 비워 담고, 상세를 다시 열지 않으며, 사라진 공고는 마감한다")
+    void savesPostingWithoutWorkArea() {
+        list(row(1));
+        detail(1, "서울특별시 중구");
+        crawl();
+
+        list(row(2));
+        site.html(PREFIX + 2, """
+                <table><tr><th>공고명</th><td>직원 채용 2</td></tr>
+                <tr><th>기관명</th><td>지어낸교육청</td></tr>
+                <tr><th>접수마감일</th><td>2030-04-01</td></tr></table>
+                """);
+        crawl();
+        crawl();
+
+        assertThat(regionOf(2)).isNull();
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.CLOSED);
+        assertThat(site.requested).filteredOn((PREFIX + 2)::equals).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<table><tr><th>공고명</th><td>직원 채용</td></tr></table>",
+                "<table><tr><th>기관명</th><td>지어낸교육청</td></tr></table>",
+                "<div>점검 중입니다</div>",
+                "<table><tr><th>공고명</th><th>기관명</th><th>근무지역</th></tr></table>"
+            })
+    @DisplayName("공고명과 기관명 칸이 함께 있지 않거나 근무지역 값 칸이 없으면 화면이 바뀐 것이라 담지 않고 마감하지 않는다")
+    void changedDetailSavesNothing(String body) {
+        list(row(1));
+        detail(1, "서울특별시 중구");
+        crawl();
+
+        list(row(2));
+        site.html(PREFIX + 2, body);
+        crawl();
+
+        assertThat(collected()).hasSize(1);
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',

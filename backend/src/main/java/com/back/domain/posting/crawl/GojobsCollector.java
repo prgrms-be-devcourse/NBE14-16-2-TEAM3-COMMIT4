@@ -202,11 +202,18 @@ class GojobsCollector implements PostingCollector {
                 .map(Region::getName);
     }
 
-    /** 새 공고의 지역. 근무지 칸의 주소가 모두 분명하고 한 지역으로 모일 때만 넣고, 아니면 null. */
+    /** 새 공고의 지역. 근무지 칸의 주소가 모두 분명하고 한 지역으로 모일 때만 넣고, 아니거나 칸이 없으면 null. */
     private String region(CrawlSession session, URI uri) {
-        Element label = session.get(uri).html().selectFirst("th:contains(근무지역)");
+        Document detail = session.get(uri).html();
+        Element label = detail.selectFirst("th:contains(근무지역)");
+        // 근무지역을 적지 않은 공고는 칸이 통째로 없다. 공고명과 기관명 칸이 있으면 상세 화면은 맞다.
+        if (label == null
+                && detail.selectFirst("th:contains(공고명)") != null
+                && detail.selectFirst("th:contains(기관명)") != null) {
+            return null;
+        }
         if (label == null || label.nextElementSibling() == null) {
-            throw new IllegalStateException("근무지역 칸 없음");
+            throw new IllegalStateException("상세 화면 모양이 다름");
         }
         Element cell = label.nextElementSibling();
         // 줄이 나뉜 칸은 여러 곳을 나누는 방식을 확인하지 못해서 비운다.
