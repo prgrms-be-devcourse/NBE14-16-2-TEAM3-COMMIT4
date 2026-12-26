@@ -21,7 +21,7 @@ export const fail = (status: number, code: string, message: string) =>
   Response.json({ error: { code, message } }, { status });
 
 /** `fetch` 를 바꿔 끼운다. 부른 주소는 `/api/v1` 뒤쪽만 모은다. */
-export function fakeServer(respond: (url: URL) => Response) {
+export function fakeServer(respond: (url: URL) => Response | Promise<Response>) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input);
