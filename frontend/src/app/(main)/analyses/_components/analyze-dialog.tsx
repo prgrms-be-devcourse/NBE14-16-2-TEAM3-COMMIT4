@@ -3,10 +3,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Dialog } from "@/components/dialog";
 import { ApiError } from "@/lib/api/client";
+import { requireSameUser } from "@/lib/auth/token";
 
 import { LoadFailed, Loading } from "../../jobs/_components/load-state";
 import { fetchPosting, retryServerError } from "../../jobs/_lib/api";
@@ -16,6 +17,7 @@ import {
   consentToAi,
   fetchAnalysisOptions,
   fetchCurrentAnalysis,
+  fetchLatestAnalysisId,
   startAnalysis,
 } from "../_lib/api";
 import type {
@@ -48,6 +50,8 @@ const valueOf = (option: DocumentOption) => `${option.source}:${option.versionId
 
 const CURRENT = ["analysis-current"];
 const POLL_MS = 2000;
+/** 상태를 묻다 잇달아 이만큼 더 실패하면 묻기를 멈추고 알린다. */
+const POLL_RETRIES = 2;
 
 type Start = {
   /** 시작을 알린 시각. 창을 다시 열어 이어 보는 분석은 모르므로 null */
@@ -57,11 +61,12 @@ type Start = {
 /** 맞춤 서류 분석 창. 닫으면 묻기를 멈추고, 다시 열면 상태를 읽어 이어 보여 준다. */
 export function AnalyzeDialog({
   postingId,
-  applicationId,
+  userId,
   onClose,
 }: {
   postingId: number;
-  applicationId?: number;
+  /** 창을 연 회원. 다른 회원으로는 아무것도 보내지 않는다. */
+  userId: number;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -70,6 +75,16 @@ export function AnalyzeDialog({
   const [picked, setPicked] = useState<Picked | null>(null);
   /** 동의를 받으면 보낼 요청 */
   const [asking, setAsking] = useState<AnalysisStart | null>(null);
+  /** 동의를 묻는 사이에 고른 문서가 사라져 다시 골라야 한다 */
+  const [changed, setChanged] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const isMine = (data: AnalysisCurrent | undefined) =>
     data?.status === "PENDING" && data.postingId === postingId;
@@ -78,15 +93,26 @@ export function AnalyzeDialog({
   const current = useQuery({
     queryKey: CURRENT,
     queryFn: ({ signal }) => fetchCurrentAnalysis(signal),
-    retry: false,
+    // 잠깐 끊긴 것은 다시 묻는다. 로그인 문제처럼 다시 해도 같은 것은 바로 멈춘다.
+    retry: (count, error) => waiting !== null && !isClientError(error) && count < POLL_RETRIES,
     staleTime: 0,
     refetchOnMount: "always",
-    refetchInterval: (query) => (waiting && isMine(query.state.data) ? POLL_MS : false),
+    refetchInterval: ({ state }) =>
+      waiting && isMine(state.data) && state.status !== "error" ? POLL_MS : false,
+  });
+  // 이어 보는 분석은 시작한 시각을 몰라, 지금까지의 마지막 결과 뒤에 생긴 것만 그 결과로 본다.
+  const before = useQuery({
+    queryKey: ["analysis-before", postingId],
+    queryFn: ({ signal }) => fetchLatestAnalysisId(postingId, signal),
+    enabled: waiting !== null && waiting.startedAt === null,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
   });
   // 남은 횟수와 동의 여부가 옛것이면 안 되므로 받아 둔 값을 남기지 않는다.
   const options = useQuery({
-    queryKey: ["analysis-options", postingId, applicationId ?? null],
-    queryFn: ({ signal }) => fetchAnalysisOptions(postingId, applicationId, signal),
+    queryKey: ["analysis-options", postingId],
+    queryFn: ({ signal }) => fetchAnalysisOptions(postingId, signal),
     staleTime: 0,
     gcTime: 0,
     retry: retryServerError,
@@ -102,7 +128,9 @@ export function AnalyzeDialog({
   if (!waiting && isMine(latest)) {
     setWaiting({ startedAt: null });
   }
-  const outcome = waiting ? outcomeOf(current.data, postingId, waiting) : null;
+  const outcome = waiting
+    ? outcomeOf(current.data, postingId, waiting.startedAt, before.isError ? null : before.data)
+    : null;
 
   const refresh = useCallback(
     (keys: string[]) => keys.forEach((key) => client.invalidateQueries({ queryKey: [key] })),
@@ -111,17 +139,17 @@ export function AnalyzeDialog({
   // 창을 닫아 둔 사이에 분석이 끝났을 수 있다.
   useEffect(() => refresh(["analyses", "ai-usage"]), [refresh]);
 
-  const finished = outcome?.analysisId;
-  const failed = outcome !== null && finished === null;
+  const ended = outcome?.kind;
+  const finished = outcome?.kind === "result" ? outcome.analysisId : null;
   const showResult = useEffectEvent((analysisId: number) => {
     onClose();
     router.push(`/analyses/${analysisId}`);
   });
   useEffect(() => {
-    if (!failed && finished === undefined) return;
+    if (!ended) return;
     refresh(["analysis-current", "analyses", "ai-usage"]);
-    if (typeof finished === "number") showResult(finished);
-  }, [failed, finished, refresh]);
+    if (finished !== null) showResult(finished);
+  }, [ended, finished, refresh]);
 
   /** 받아 둔 지난 상태를 지우고 이 공고를 기다린다. 끝은 이 뒤에 물은 답으로만 본다. */
   async function wait(startedAt: string) {
@@ -138,8 +166,12 @@ export function AnalyzeDialog({
 
   const start = useMutation({
     mutationFn: async ({ request, consent }: { request: AnalysisStart; consent: boolean }) => {
+      requireSameUser(userId);
       if (consent) {
         await consentToAi();
+        // 동의를 기다리는 사이에 창을 닫았거나 회원이 바뀌었으면 분석은 시작하지 않는다.
+        if (!alive.current) return null;
+        requireSameUser(userId);
         // 여기부터의 실패는 고르기 화면에서 알린다.
         setAsking(null);
         options.refetch();
@@ -154,6 +186,7 @@ export function AnalyzeDialog({
       { request, consent },
       {
         onSuccess: (started) => {
+          if (!started) return;
           if (started.reused) {
             onClose();
             router.push(`/analyses/${started.id}`);
@@ -174,25 +207,49 @@ export function AnalyzeDialog({
     );
   }
 
+  // 고른 뒤에 목록에서 빠진 문서는 화면에 보이는 대로 '보내지 않기'다.
+  const values = options.data
+    ? available(options.data, picked ?? defaultValues(options.data))
+    : null;
+  if (
+    asking &&
+    values &&
+    !start.isPending &&
+    JSON.stringify(documentsOf(values)) !== JSON.stringify(asking.documents)
+  ) {
+    setAsking(null);
+    setChanged(true);
+  }
+
   function body() {
-    if (failed) {
+    if (ended === "failed") {
       return (
         <Failed
           onClose={onClose}
           onRetry={() => {
             setWaiting(null);
+            client.removeQueries({ queryKey: ["analysis-before", postingId] });
             start.reset();
             options.refetch();
           }}
         />
       );
     }
+    if (ended === "unknown") {
+      return <Unverified onClose={onClose} />;
+    }
     if (latest?.status === "PENDING" && latest.postingId !== postingId) {
       return <OtherPosting postingId={latest.postingId} onClose={onClose} />;
     }
     if (waiting) {
       const percent = finished ? 100 : (current.data?.progressPercent ?? 0);
-      return <Progress percent={percent} onClose={onClose} />;
+      return (
+        <Progress
+          percent={percent}
+          onCheck={current.isError ? () => current.refetch() : undefined}
+          onClose={onClose}
+        />
+      );
     }
     if (!current.isFetchedAfterMount) {
       return <Loading />;
@@ -201,7 +258,7 @@ export function AnalyzeDialog({
     if (notReady) {
       return <NotReady message={notReady.message} posting={posting.data} onClose={onClose} />;
     }
-    if (!options.data) {
+    if (!options.data || !values) {
       return options.error ? (
         <LoadFailed error={options.error} onRetry={options.refetch} />
       ) : (
@@ -214,6 +271,7 @@ export function AnalyzeDialog({
           error={start.error}
           pending={start.isPending}
           onCancel={() => {
+            setCancelled(true);
             setAsking(null);
             start.reset();
           }}
@@ -221,17 +279,22 @@ export function AnalyzeDialog({
         />
       );
     }
-    const values = picked ?? defaultValues(options.data);
     return (
       <ChooseForm
         options={options.data}
         posting={posting.data}
         picked={values}
-        onPick={setPicked}
+        onPick={(next) => {
+          setChanged(false);
+          setPicked(next);
+        }}
+        changed={changed}
+        focusSubmit={cancelled}
         error={start.error}
         pending={start.isPending}
         onClose={onClose}
         onSubmit={() => {
+          setChanged(false);
           const request = { postingId, documents: documentsOf(values) };
           if (options.data.aiConsentRequired) {
             start.reset();
@@ -252,18 +315,67 @@ export function AnalyzeDialog({
   );
 }
 
-/** 기다리던 분석이 끝났으면 결과의 id, 실패했으면 id 가 null. 아직이면 null 을 돌려준다. */
-function outcomeOf(data: AnalysisCurrent | undefined, postingId: number, { startedAt }: Start) {
+type Outcome =
+  | { kind: "result"; analysisId: number }
+  | { kind: "failed" }
+  /** 끝났지만 온 결과가 기다리던 것인지 알 수 없다 */
+  | { kind: "unknown" };
+
+/**
+ * 기다리던 분석이 어떻게 끝났는지. 아직이면 null.
+ *
+ * @param before 이어 보기를 시작할 때의 마지막 결과 id. 읽는 중이면 undefined, 못 읽었으면 null
+ */
+function outcomeOf(
+  data: AnalysisCurrent | undefined,
+  postingId: number,
+  startedAt: string | null,
+  before: number | null | undefined,
+): Outcome | null {
   if (data === undefined || data?.status === "PENDING") return null;
-  const mine =
-    data !== null &&
-    data.postingId === postingId &&
-    // 기록 없이 끝나면 그 앞의 결과가 온다.
-    (startedAt === null || Date.parse(data.finishedAt ?? "") >= Date.parse(startedAt));
-  return { analysisId: mine ? data.analysisId : null };
+  if (data === null || data.postingId !== postingId || data.analysisId === null) {
+    return { kind: "failed" };
+  }
+  const result: Outcome = { kind: "result", analysisId: data.analysisId };
+  // 기록 없이 끝나면 그 앞의 결과가 온다.
+  if (startedAt !== null) {
+    const fresh = Date.parse(data.finishedAt ?? "") >= Date.parse(startedAt);
+    return fresh ? result : { kind: "failed" };
+  }
+  if (before === undefined) return null;
+  return before !== null && data.analysisId > before ? result : { kind: "unknown" };
 }
 
-function Progress({ percent, onClose }: { percent: number; onClose: () => void }) {
+function isClientError(error: Error) {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+}
+
+function Unverified({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="col">
+      <p role="alert">분석 결과를 확인하지 못했어요.</p>
+      <div className={`row ${styles.actions}`}>
+        <button type="button" className="btn" onClick={onClose}>
+          닫기
+        </button>
+        <Link href="/analyses" className="btn primary" onClick={onClose}>
+          지난 분석
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function Progress({
+  percent,
+  onCheck,
+  onClose,
+}: {
+  percent: number;
+  /** 상태를 못 읽어 묻기를 멈췄을 때 다시 묻는다 */
+  onCheck?: () => void;
+  onClose: () => void;
+}) {
   return (
     <div className="col">
       <p>분석하고 있어요. {percent}%</p>
@@ -277,11 +389,22 @@ function Progress({ percent, onClose }: { percent: number; onClose: () => void }
       >
         <i style={{ width: `${percent}%` }} />
       </div>
-      <p className="hint">창을 닫아도 분석은 계속돼요.</p>
+      {onCheck ? (
+        <p className="note" role="alert">
+          분석 상태를 확인하지 못하고 있어요.
+        </p>
+      ) : (
+        <p className="hint">창을 닫아도 분석은 계속돼요.</p>
+      )}
       <div className={`row ${styles.actions}`}>
         <button type="button" className="btn" onClick={onClose}>
           닫기
         </button>
+        {onCheck && (
+          <button type="button" className="btn primary" onClick={onCheck}>
+            다시 확인
+          </button>
+        )}
       </div>
     </div>
   );
@@ -334,9 +457,14 @@ function Consent({
 }) {
   // 서버가 동의를 요구해 이 창에 온 것은 안내할 실패가 아니다.
   const failure = error instanceof ApiError && error.code === "AI_CONSENT_REQUIRED" ? null : error;
+  // 누른 버튼이 사라지므로 안내를 읽게 초점을 옮긴다.
+  const body = useRef<HTMLParagraphElement>(null);
+  useEffect(() => body.current?.focus(), []);
   return (
     <div className="col">
-      <p className="text-sub">{CONSENT.body}</p>
+      <p ref={body} tabIndex={-1} className="text-sub">
+        {CONSENT.body}
+      </p>
       {failure && (
         <p className="note" role="alert">
           {failure.message}
@@ -393,6 +521,8 @@ function ChooseForm({
   error,
   pending,
   onClose,
+  changed,
+  focusSubmit,
   onSubmit,
 }: {
   options: AnalysisOptions;
@@ -402,8 +532,15 @@ function ChooseForm({
   error: Error | null;
   pending: boolean;
   onClose: () => void;
+  changed: boolean;
+  /** 동의를 취소하고 돌아왔으면 '분석하기'에 초점을 둔다 */
+  focusSubmit: boolean;
   onSubmit: () => void;
 }) {
+  const submit = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusSubmit) submit.current?.focus();
+  }, [focusSubmit]);
   const { limit, remaining } = options.usage;
   const unreadable = DOC_TYPES.flatMap(([type]) => options.choices[type]).filter(
     (option) => !option.readable,
@@ -433,6 +570,7 @@ function ChooseForm({
           {name}
           <select
             value={picked[type]}
+            disabled={pending}
             onChange={(event) => onPick({ ...picked, [type]: event.target.value })}
           >
             <option value="">보내지 않기</option>
@@ -458,6 +596,16 @@ function ChooseForm({
         보여 주고 횟수를 쓰지 않아요.
       </p>
       {remaining === 0 && <p className="note">오늘 횟수를 다 썼어요. 자정에 다시 채워져요.</p>}
+      {changed && (
+        <p className="note" role="alert">
+          고른 문서가 바뀌었어요. 다시 골라 주세요.
+        </p>
+      )}
+      {pending && (
+        <p className="hint" role="status">
+          분석을 요청했어요. 창을 닫아도 계속돼요.
+        </p>
+      )}
       {error && (
         <p className="note" role="alert">
           {error.message}
@@ -465,9 +613,14 @@ function ChooseForm({
       )}
       <div className={`row ${styles.actions}`}>
         <button type="button" className="btn" onClick={onClose}>
-          취소
+          {pending ? "닫기" : "취소"}
         </button>
-        <button type="submit" className="btn primary" disabled={none || pending || remaining === 0}>
+        <button
+          ref={submit}
+          type="submit"
+          className="btn primary"
+          disabled={none || pending || remaining === 0}
+        >
           분석하기
         </button>
       </div>
@@ -485,6 +638,19 @@ function documentsOf(picked: Picked): AnalysisStart["documents"] {
     RESUME: selection(picked.RESUME),
     PORTFOLIO: selection(picked.PORTFOLIO),
     COVER_LETTER: selection(picked.COVER_LETTER),
+  };
+}
+
+/** 지금 목록에 있고 읽을 수 있는 것만 남긴다. */
+function available({ choices }: AnalysisOptions, picked: Picked): Picked {
+  const keep = (type: DocType) =>
+    choices[type].some((option) => option.readable && valueOf(option) === picked[type])
+      ? picked[type]
+      : "";
+  return {
+    RESUME: keep("RESUME"),
+    PORTFOLIO: keep("PORTFOLIO"),
+    COVER_LETTER: keep("COVER_LETTER"),
   };
 }
 

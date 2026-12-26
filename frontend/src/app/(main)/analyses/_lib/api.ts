@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api/client";
+import { QUICK_TIMEOUT_MS } from "@/lib/api/request";
 import type { CursorPageResponse } from "@/lib/api/types";
 
 import type {
@@ -16,7 +17,8 @@ export function fetchAnalysis(id: string, signal: AbortSignal) {
 }
 
 export function fetchCurrentAnalysis(signal: AbortSignal) {
-  return apiFetch<AnalysisCurrent>("/analyses/current", { signal });
+  // 답이 없으면 기다리는 화면이 멈춘 줄 모르므로 시간을 정한다.
+  return apiFetch<AnalysisCurrent>("/analyses/current", { signal, timeoutMs: QUICK_TIMEOUT_MS });
 }
 
 export function fetchAnalyses(cursor: string, signal: AbortSignal) {
@@ -30,14 +32,17 @@ export function fetchAiUsage(signal: AbortSignal) {
 }
 
 /** 분석 창의 처음 값 (API 명세 4-2). */
-export function fetchAnalysisOptions(
-  postingId: number,
-  applicationId: number | undefined,
-  signal: AbortSignal,
-) {
-  const search = new URLSearchParams({ postingId: String(postingId) });
-  if (applicationId !== undefined) search.set("applicationId", String(applicationId));
-  return apiFetch<AnalysisOptions>(`/analyses/options?${search}`, { signal });
+export function fetchAnalysisOptions(postingId: number, signal: AbortSignal) {
+  return apiFetch<AnalysisOptions>(`/analyses/options?postingId=${postingId}`, { signal });
+}
+
+/** 이 공고의 가장 최근 분석 id. 없으면 0 */
+export async function fetchLatestAnalysisId(postingId: number, signal: AbortSignal) {
+  const page = await apiFetch<CursorPageResponse<AnalysisSummary>>(
+    `/analyses?postingId=${postingId}&size=1`,
+    { signal },
+  );
+  return page.items[0]?.id ?? 0;
 }
 
 /** 맞춤 서류 분석 요청 (API 명세 4-5). */
