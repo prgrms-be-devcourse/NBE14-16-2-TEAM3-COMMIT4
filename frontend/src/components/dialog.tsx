@@ -17,6 +17,7 @@ export function Dialog({
   open,
   onClose,
   title,
+  tag,
   wide = false,
   dismissible = true,
   describedBy,
@@ -25,6 +26,8 @@ export function Dialog({
   open: boolean;
   onClose: () => void;
   title: string;
+  /** 제목 위의 작은 표시. 예: "시작하기 1 / 2" */
+  tag?: string;
   wide?: boolean;
   dismissible?: boolean;
   /** 창이 열릴 때 화면 낭독기가 제목에 이어 읽을 글의 id */
@@ -79,6 +82,7 @@ export function Dialog({
       {open && (
         <>
           <div className={`card ${styles.card}`}>
+            {tag && <span className={`tag is-match ${styles.tag}`}>{tag}</span>}
             {!wide && <h2 id={titleId}>{title}</h2>}
             {children}
           </div>

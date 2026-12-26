@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OnboardingProvider } from "@/app/_onboarding/onboarding";
 import { LoginPromptProvider } from "@/components/login-prompt";
 import { SiteHeader } from "@/components/site-header";
 import { ThemeKeeper } from "@/components/theme-keeper";
@@ -105,7 +106,9 @@ function renderApp() {
         <ToastProvider>
           <ThemeKeeper />
           <LoginPromptProvider>
-            <SiteHeader />
+            <OnboardingProvider>
+              <SiteHeader />
+            </OnboardingProvider>
           </LoginPromptProvider>
         </ToastProvider>
       </SessionProvider>
