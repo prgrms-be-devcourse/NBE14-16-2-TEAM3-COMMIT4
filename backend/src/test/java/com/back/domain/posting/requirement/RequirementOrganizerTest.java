@@ -775,6 +775,28 @@ class RequirementOrganizerTest {
         assertThat(fixture.requirements(postingId)).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "식품 제조업 공장의 원가 관리 및 결산 평가",
+                "여러 부서의 연간 예산 편성과 집행 협의",
+                "정부 지원 사업의 비용 정산과 결과 보고",
+                "지원 동기와 경력을 담은 국문 자기소개서",
+                "산업 디자인 또는 시각 디자인 관련 학과",
+                "공공 부문 정보화 사업을 맡아 거둔 성과",
+                "전국 단위의 학술 대회 운영과 진행 회의",
+                "신입 사원 직무 교육 과정의 기획과 강의"
+            })
+    @DisplayName("글머리표 없는 항목이 조사와 같은 글자로 끝나는 낱말이면 다음 줄과 따로 본다")
+    void keepsUnmarkedItemsEndingWithNouns(String item) {
+        Long postingId = fixture.crawled("https://example.com/jobs/noun-lines");
+        String next = "국내 대형 유통 업체 물류 현장 근무 경력자";
+        aiClient.reply(requirements(item, next));
+
+        assertThat(reading(postingId, "지원 자격:\n" + item + "\n" + next).organize(postingId))
+                .isEqualTo(Outcome.DONE);
+    }
+
     @Test
     @DisplayName("글머리표로 나눈 항목은 조사처럼 끝나도 따로 본다")
     void keepsMarkedItemsThatEndLikeParticles() {
