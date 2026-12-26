@@ -53,6 +53,27 @@ class ContactRemoverTest {
     }
 
     @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "채용팀 홍길동 jobs\n@ sample.co.kr",
+                "채용팀 홍길동 jobs @\nsample.co.kr",
+                "채용팀 홍길동 jobs \r\n @ \r\n sample.co.kr"
+            })
+    @DisplayName("@ 앞뒤에 줄바꿈이 하나 낀 메일과 옆의 이름을 지운다")
+    void emailBrokenAroundAtIsRemoved(String text) {
+        assertThat(ContactRemover.remove(text)).doesNotContain("홍길동", "jobs", "sample");
+        assertThat(ContactRemover.containsContact(text)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"C @ 2.0 이상", "Python @ 3.11", "Node@18.2 경험", "Java\n@ 17.0 이상"})
+    @DisplayName("마지막 점 뒤가 영문 두 글자가 아니면 메일이 아니라 버전이다")
+    void versionAfterAtStays(String text) {
+        assertThat(ContactRemover.remove(text)).isEqualTo(text);
+        assertThat(ContactRemover.containsContact(text)).isFalse();
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"문의 010-1234-5678\n홍길동", "담당:\n홍길동\n엑셀 가능자"})
     @DisplayName("연락처나 '담당:' 다음 줄에 혼자 적힌 이름도 지운다")
     void nameAloneOnTheNextLineIsRemoved(String text) {
@@ -180,7 +201,9 @@ class ContactRemoverTest {
             "+1" + "-".repeat(50_000),
             "- ".repeat(25_000),
             "a @ ".repeat(25_000),
-            "a".repeat(100_000) + " @ "
+            "a".repeat(100_000) + " @ ",
+            "a\n@\n".repeat(25_000),
+            "a@" + "b.".repeat(50_000) + "1"
         };
         for (String text : texts) {
             assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));

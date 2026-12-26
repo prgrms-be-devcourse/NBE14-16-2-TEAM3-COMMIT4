@@ -22,7 +22,9 @@ public final class ContactRemover {
     private static final Pattern LINE_BREAKS = Pattern.compile(" ?\\n[ \\n]*");
 
     // 긴 글에서 느려지지 않게 길이를 묶는다. "(at)", "[at]" 로 적은 것과 앞뒤를 띄어 적은 것도 본다. 이어진 공백은 먼저 하나로 줄인다.
-    private static final String EMAIL = "[\\w.+-]{1,64}(?: ?@ ?| ?[(\\[] ?(?i:at) ?[)\\]] ?)[\\w-]+(?:\\.[\\w-]+)+";
+    // "@" 는 앞뒤에 줄바꿈이 하나 낀 것도 본다. "Python @ 3.11" 같은 버전을 남기려고 마지막 점 뒤가 영문 두 글자로 시작해야 메일이다.
+    private static final String EMAIL = "[\\w.+-]{1,64}(?:[ \\n]?@[ \\n]?| ?[(\\[] ?(?i:at) ?[)\\]] ?)"
+            + "(?:[\\w-]{1,63}\\.){1,10}[A-Za-z]{2}[\\w-]*";
     private static final String PHONE = "(?:\\+\\d[\\d\\-. ()]{7,}\\d" // 국제
             + "|(?<!\\d)\\(?(?:050\\d|0\\d{1,2})[-. )]{0,3}\\d{3,4}[-. ]{0,3}\\d{4}(?!\\d)" // 국내
             + "|(?<!\\d)1[568]\\d{2}[-. ]?\\d{4}(?!\\d))"; // 대표 번호
