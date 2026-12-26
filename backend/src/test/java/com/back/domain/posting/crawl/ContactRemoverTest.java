@@ -37,6 +37,28 @@ class ContactRemoverTest {
         assertThat(ContactRemover.remove(text)).contains("Excel required").doesNotContain("Jane", "Doe", "홍길동");
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "채용팀 홍길동 jobs @ sample.co.kr",
+                "채용팀 홍길동 jobs@ sample.co.kr",
+                "채용팀 홍길동 jobs ＠  sample.co.kr",
+                "채용팀 홍길동 jobs ( at ) sample.co.kr",
+                "jobs @ sample.co.kr 홍길동"
+            })
+    @DisplayName("@ 와 (at) 앞뒤를 띄어 적은 메일과 옆의 이름을 지운다")
+    void spacedEmailIsRemoved(String text) {
+        assertThat(ContactRemover.remove(text)).doesNotContain("홍길동", "jobs", "sample");
+        assertThat(ContactRemover.containsContact(text)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"문의 010-1234-5678\n홍길동", "담당:\n홍길동\n엑셀 가능자"})
+    @DisplayName("연락처나 '담당:' 다음 줄에 혼자 적힌 이름도 지운다")
+    void nameAloneOnTheNextLineIsRemoved(String text) {
+        assertThat(ContactRemover.remove(text)).doesNotContain("홍길동", "1234");
+    }
+
     @Test
     @DisplayName("영어 표지와 같은 줄의 담당자 이름과 이메일, 전화번호는 지운다")
     void nameOnTheSameLineAsAnEnglishLabelIsRemoved() {
@@ -156,7 +178,9 @@ class ContactRemoverTest {
             "a".repeat(50_000),
             "1".repeat(50_000),
             "+1" + "-".repeat(50_000),
-            "- ".repeat(25_000)
+            "- ".repeat(25_000),
+            "a @ ".repeat(25_000),
+            "a".repeat(100_000) + " @ "
         };
         for (String text : texts) {
             assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));

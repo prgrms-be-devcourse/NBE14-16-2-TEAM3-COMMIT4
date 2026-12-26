@@ -21,8 +21,8 @@ public final class ContactRemover {
     private static final Pattern SPACES = Pattern.compile("[\\s\\u00a0\\u3000&&[^\\n]]+");
     private static final Pattern LINE_BREAKS = Pattern.compile(" ?\\n[ \\n]*");
 
-    // 긴 글에서 느려지지 않게 길이를 묶는다. "(at)", "[at]" 로 적은 것도 본다.
-    private static final String EMAIL = "[\\w.+-]{1,64}(?:@| ?[(\\[](?i:at)[)\\]] ?)[\\w-]+(?:\\.[\\w-]+)+";
+    // 긴 글에서 느려지지 않게 길이를 묶는다. "(at)", "[at]" 로 적은 것과 앞뒤를 띄어 적은 것도 본다. 이어진 공백은 먼저 하나로 줄인다.
+    private static final String EMAIL = "[\\w.+-]{1,64}(?: ?@ ?| ?[(\\[] ?(?i:at) ?[)\\]] ?)[\\w-]+(?:\\.[\\w-]+)+";
     private static final String PHONE = "(?:\\+\\d[\\d\\-. ()]{7,}\\d" // 국제
             + "|(?<!\\d)\\(?(?:050\\d|0\\d{1,2})[-. )]{0,3}\\d{3,4}[-. ]{0,3}\\d{4}(?!\\d)" // 국내
             + "|(?<!\\d)1[568]\\d{2}[-. ]?\\d{4}(?!\\d))"; // 대표 번호
@@ -68,12 +68,12 @@ public final class ContactRemover {
 
     // "담당: 홍길동", "담당자(홍길동)". '담당'만 있는 표지는 '담당 업무'가 흔해 콜론이나 괄호가 있고 이름 모양일 때만 지운다.
     private static final Pattern NAME_AFTER_WEAK_LABEL =
-            Pattern.compile("(?:(?<![가-힣])(?:(?:채용|인사) ?)?담당|" + NAME_LABEL + ") ?[:(\\[] ?" + FULL_NAME + "(?: ?"
+            Pattern.compile("(?:(?<![가-힣])(?:(?:채용|인사) ?)?담당|" + NAME_LABEL + ") ?[:(\\[] ?\\n?" + FULL_NAME + "(?: ?"
                     + TITLE + ")?(?: ?(?:[,·/]|및|와|과) ?" + FULL_NAME + "(?: ?" + TITLE + ")?)*[)\\]]?");
     // 전화번호나 메일 바로 뒤의 이름. 연락처는 남겨 두고(1번 묶음) 이름만 지운다.
     private static final Pattern NAME_AFTER_CONTACT = Pattern.compile(
             "((?:" + PHONE + "|" + EMAIL
-                    + ")[ )\\]]{0,2}[,/(\\[\\-:|]? ?)(?:담당자? ?)?" + FULL_NAME + "(?: ?(?:" + TITLE
+                    + ")[ )\\]]{0,2}[,/(\\[\\-:|]? ?\\n?)(?:담당자? ?)?" + FULL_NAME + "(?: ?(?:" + TITLE
                     + "|연구원|책임|선임|교수|사원|실장|담당자?))?"
                     + "(?= ?(?:$|[,.)\\]/|(]))",
             Pattern.MULTILINE);

@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 import org.jsoup.select.NodeTraversor;
@@ -48,8 +49,33 @@ abstract class AtsCollector implements PostingCollector {
     // 회사 하나의 원문을 하루에 읽는 횟수. 실패한 읽기는 AI 호출 상한에 안 들어가 따로 막는다.
     private static final int DAILY_BODY_READS = 200;
     // 글로 바꿀 때 앞뒤에서 줄을 바꾸는 태그
-    private static final Set<String> BLOCKS =
-            Set.of("p", "div", "ul", "ol", "li", "br", "tr", "table", "h1", "h2", "h3", "h4", "h5", "h6");
+    private static final Set<String> BLOCKS = Set.of(
+            "p",
+            "div",
+            "ul",
+            "ol",
+            "li",
+            "br",
+            "tr",
+            "table",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "dl",
+            "dt",
+            "dd",
+            "section",
+            "article",
+            "main",
+            "aside",
+            "blockquote",
+            "pre",
+            "hr");
+    // 표의 칸은 줄을 바꾸지 않고 띄운다. 붙으면 "담당자홍길동" 처럼 되어 이름을 가려낼 수 없다.
+    private static final Set<String> CELLS = Set.of("td", "th");
 
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
@@ -112,6 +138,10 @@ abstract class AtsCollector implements PostingCollector {
      * HTML 을 글로. 연락처를 줄 끝까지 지우고 나열한 항목을 줄로 가리므로, 블록마다 줄을 바꾸고 목록 항목은 '- ' 로 시작한다.
      */
     static String plain(String html) {
+        return plain(Jsoup.parseBodyFragment(html).body());
+    }
+
+    static String plain(Element root) {
         StringBuilder text = new StringBuilder();
         NodeTraversor.traverse(
                 new NodeVisitor() {
@@ -119,6 +149,8 @@ abstract class AtsCollector implements PostingCollector {
                     public void head(Node node, int depth) {
                         if (node instanceof TextNode words) {
                             text.append(words.getWholeText().replaceAll("[\\s\u00a0]+", " "));
+                        } else if (CELLS.contains(node.nodeName())) {
+                            text.append(' ');
                         } else if (BLOCKS.contains(node.nodeName())) {
                             text.append(node.nodeName().equals("li") ? "\n- " : "\n");
                         }
@@ -131,12 +163,12 @@ abstract class AtsCollector implements PostingCollector {
                         }
                     }
                 },
-                Jsoup.parseBodyFragment(html).body());
+                root);
         // 항목 안의 문단 때문에 표시만 남은 줄은 다음 줄에 붙인다.
         return text.toString()
                 .replaceAll("(?m)^- *\\n\\s*", "- ")
                 .lines()
-                .map(String::strip)
+                .map(line -> line.replaceAll(" {2,}", " ").strip())
                 .filter(line -> !line.isEmpty() && !line.equals("-"))
                 .collect(Collectors.joining("\n"));
     }

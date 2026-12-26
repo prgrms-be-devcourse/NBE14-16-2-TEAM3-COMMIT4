@@ -557,6 +557,21 @@ class RequirementOrganizerTest {
     }
 
     @Test
+    @DisplayName("띄어 적은 메일과 옆의 이름은 AI 에 보내지 않고, 답에 있으면 저장하지 않는다")
+    void spacedEmailIsNeitherSentNorStored() {
+        String contact = "채용팀 홍길동 jobs @ sample.co.kr";
+        Long postingId = fixture.imported(userId, URL, BODY + "\n" + contact);
+        aiClient.reply(requirements(contact));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.content()).doesNotContain("홍길동", "jobs", "sample"));
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @Test
     @DisplayName("가져온 공고의 담당자 이름과 연락처는 빼고 보내고, 저장한 본문은 그대로 둔다")
     void removesContactFromImportedPosting() {
         String body = BODY + "\n담당자: 홍길동\n문의 02-123-4567, hong@real-company.co.kr";
