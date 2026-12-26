@@ -5,6 +5,7 @@ import com.back.domain.document.dto.DocumentListResponse;
 import com.back.domain.document.dto.StorageResponse;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.Document;
+import com.back.domain.document.entity.ReviewStatus;
 import com.back.domain.document.repository.AttachedApplicationInfo;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentCount;
@@ -26,6 +27,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -50,11 +52,14 @@ public class DocumentQueryService {
     private final StoredFileRepository storedFileRepository;
     private final BaseDocumentRepository baseDocumentRepository;
     private final NormalizedDocumentRepository normalizedDocumentRepository;
+    private final ReviewStatusReader reviewStatusReader;
 
     public StorageResponse getStorage(Long userId) {
         return new StorageResponse(storedFileRepository.sumSizeBytes(userId), DocumentService.MAX_TOTAL_BYTES);
     }
 
+    /** READ_COMMITTED 인 까닭은 {@link ReviewStatusReader#find} 설명에 있다. 기본값이면 그 사이 끝난 검토의 결과가 안 보인다. */
+    @Transactional(readOnly = true, timeout = 3, isolation = Isolation.READ_COMMITTED)
     public DocumentDetailResponse getDetail(Long userId, Long documentId) {
         Document document = documentRepository
                 .findByIdAndUserId(documentId, userId)
@@ -68,6 +73,8 @@ public class DocumentQueryService {
         Map<Long, Long> attachedCounts = attached.stream()
                 .collect(Collectors.groupingBy(AttachedApplicationInfo::getVersionId, Collectors.counting()));
 
+        Map<Long, ReviewStatus> statuses =
+                reviewStatusReader.find(versions.stream().map(VersionInfo::id).toList());
         Map<Long, ReviewInfo> reviews = normalizedDocumentRepository.findInfos(documentId).stream()
                 .collect(Collectors.toMap(ReviewInfo::getVersionId, Function.identity()));
 
@@ -80,7 +87,7 @@ public class DocumentQueryService {
                                 version,
                                 version.id().equals(baseVersionId),
                                 attachedCounts.getOrDefault(version.id(), 0L),
-                                reviews.get(version.id())))
+                                toReview(statuses.get(version.id()), reviews.get(version.id()))))
                         .toList(),
                 attached.stream()
                         .map(application -> new DocumentDetailResponse.AttachedApplication(
@@ -111,7 +118,7 @@ public class DocumentQueryService {
     }
 
     private static DocumentDetailResponse.Version toVersion(
-            VersionInfo version, boolean isBase, long attachedCount, ReviewInfo review) {
+            VersionInfo version, boolean isBase, long attachedCount, DocumentDetailResponse.Review review) {
         return new DocumentDetailResponse.Version(
                 version.id(),
                 version.versionNo(),
@@ -123,10 +130,16 @@ public class DocumentQueryService {
                 version.extractFailed(),
                 attachedCount,
                 attachedCount == 0 && !isBase,
-                review == null
-                        ? null
-                        : new DocumentDetailResponse.Review(
-                                review.getId(), review.getMethod().name(), "DONE"));
+                review);
+    }
+
+    /** 검토한 적이 없으면 null. */
+    private static DocumentDetailResponse.Review toReview(ReviewStatus status, ReviewInfo result) {
+        if (result == null) {
+            return status == null ? null : new DocumentDetailResponse.Review(null, null, status);
+        }
+        return new DocumentDetailResponse.Review(
+                result.getId(), result.getMethod(), status == null ? ReviewStatus.DONE : status);
     }
 
     private Map<String, Long> countByType(Long userId) {

@@ -87,7 +87,13 @@ class DocumentServiceTest {
 
     private DocumentService service(DocumentVersionRepository versions, TransactionTemplate transactions) {
         return new DocumentService(
-                documentRepository, versions, storedFileRepository, fileStorage, parser, transactions);
+                documentRepository,
+                versions,
+                storedFileRepository,
+                fileStorage,
+                parser,
+                transactions,
+                mock(DocumentAiReviewService.class));
     }
 
     @AfterEach

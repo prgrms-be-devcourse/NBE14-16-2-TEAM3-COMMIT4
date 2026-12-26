@@ -380,10 +380,10 @@ class DocumentQueryTest {
     }
 
     @Test
-    @DisplayName("버전이나 문서가 늘어도 쿼리 수는 같다: 상세 5개, 목록 5개, 검색 6개")
+    @DisplayName("버전이나 문서가 늘어도 쿼리 수는 같다: 상세 6개, 목록 5개, 검색 6개")
     void queryCount() throws Exception {
         Long documentId = addDocument("RESUME", "이력서");
-        assertThat(sqlOf("/" + documentId)).hasSize(5);
+        assertThat(sqlOf("/" + documentId)).hasSize(6);
         assertThat(sqlOf("")).hasSize(5);
         assertThat(sqlOf("?query=본문")).hasSize(6);
 
@@ -393,7 +393,7 @@ class DocumentQueryTest {
         for (int i = 0; i < 19; i++) {
             addDocument("ETC", "문서" + i);
         }
-        assertThat(sqlOf("/" + documentId)).hasSize(5);
+        assertThat(sqlOf("/" + documentId)).hasSize(6);
         assertThat(sqlOf("")).hasSize(5);
         assertThat(sqlOf("?query=본문")).hasSize(6);
     }

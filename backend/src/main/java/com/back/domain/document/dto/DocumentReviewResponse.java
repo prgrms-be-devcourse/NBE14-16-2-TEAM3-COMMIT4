@@ -5,6 +5,7 @@ import com.back.domain.document.entity.DocumentVersion;
 import com.back.domain.document.entity.ItemOrigin;
 import com.back.domain.document.entity.NormalizedDocument;
 import com.back.domain.document.entity.ReviewMethod;
+import com.back.domain.document.entity.ReviewStatus;
 import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import java.time.OffsetDateTime;
@@ -15,15 +16,16 @@ import java.util.List;
 /**
  * 검토 상태와 결과 (명세 3-13). 보낸 순서는 저장하지 않아서 목록은 id 순으로 준다.
  *
- * @param status 저장된 결과가 있으면 DONE. 진행 중과 실패는 AI 검토와 함께 붙인다
- * @param aiResultVersion 같은 파일을 AI 로 검토한 다른 버전. AI 검토를 붙이기 전이라 지금은 항상 null 이다
+ * <p>저장된 결과가 있으면 상태와 상관없이 결과 칸을 채우고, 없으면(진행 중, 실패) null 이나 빈 목록으로 준다.
+ *
+ * @param aiResultVersion 직접 쓴 결과이고, 같은 파일을 AI 로 검토한 다른 버전이 있으면 그 버전. 아니면 null
  */
 public record DocumentReviewResponse(
         Long id,
         Long documentVersionId,
         DocType docType,
         ReviewMethod method,
-        String status,
+        ReviewStatus status,
         OffsetDateTime normalizedAt,
         List<JobCategoryItem> jobCategories,
         Integer careerYears,
@@ -35,14 +37,35 @@ public record DocumentReviewResponse(
         boolean isBase,
         AiResultVersion aiResultVersion) {
 
-    public static DocumentReviewResponse of(NormalizedDocument review, boolean isBase) {
+    /** 저장된 결과가 아직 없는 버전. */
+    public static DocumentReviewResponse withoutResult(DocumentVersion version, ReviewStatus status, boolean isBase) {
+        return new DocumentReviewResponse(
+                null,
+                version.getId(),
+                version.getDocument().getDocType(),
+                null,
+                status,
+                null,
+                List.of(),
+                null,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                isBase,
+                null);
+    }
+
+    public static DocumentReviewResponse of(
+            NormalizedDocument review, ReviewStatus status, boolean isBase, AiResultVersion aiResultVersion) {
         DocumentVersion version = review.getDocumentVersion();
         return new DocumentReviewResponse(
                 review.getId(),
                 version.getId(),
                 version.getDocument().getDocType(),
                 review.getMethod(),
-                "DONE",
+                status,
                 review.getCreatedAt().atOffset(ZoneOffset.ofHours(9)), // DB 의 시각은 한국 시간이다
                 review.getJobCategories().stream()
                         .map(item -> new JobCategoryItem(item.getJobCategory(), item.getOrigin()))
@@ -73,7 +96,7 @@ public record DocumentReviewResponse(
                         .map(item -> new ExperienceItem(item.getId(), item.getContent(), item.getOrigin()))
                         .toList(),
                 isBase,
-                null);
+                aiResultVersion);
     }
 
     public record JobCategoryItem(JobCategory value, ItemOrigin origin) {}

@@ -43,6 +43,11 @@ public interface DocumentVersionRepository extends JpaRepository<DocumentVersion
     @Query("select f.extractedText from DocumentVersion v join v.storedFile f where v.id = :versionId")
     Optional<String> findExtractedText(Long versionId);
 
+    /** 뽑은 글자의 앞부분. 버전이 없거나 글자를 뽑지 못했으면 빈 값. */
+    @Query(
+            "select substring(f.extractedText, 1, :length) from DocumentVersion v join v.storedFile f where v.id = :versionId")
+    Optional<String> findTextHead(Long versionId, int length);
+
     /** 문서의 모든 버전과 파일 id. 내 문서인지는 부르는 쪽이 먼저 확인한다. */
     @Query("""
             select new com.back.domain.document.repository.VersionFile(v.id, v.storedFile.id)

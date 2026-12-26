@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** 검토 결과 직접 쓰기, 보기, 고치기 (명세 3-12, 3-13, 3-14). AI 가 만든 결과는 SQL 로 넣는다. */
+/** 검토 결과 직접 쓰기, 보기, 고치기 (명세 3-12, 3-13, 3-14). AI 가 만든 결과는 SQL 로 넣는다. AI 검토는 DocumentAiReviewTest 가 본다. */
 @IntegrationTest
 @AutoConfigureMockMvc
 class DocumentReviewControllerTest {
@@ -157,11 +157,13 @@ class DocumentReviewControllerTest {
     }
 
     @Test
-    @DisplayName("AI 검토와 방법이 없는 요청은 아직 400 이고 아무것도 저장하지 않는다")
-    void aiNotSupported() throws Exception {
-        expectError(write(userId, versionId, "{\"method\": \"AI\"}"), 400, "VALIDATION_FAILED");
-        expectError(write(userId, versionId, "{\"method\": \"AI\", %s}".formatted(empty())), 400, "VALIDATION_FAILED");
-        expectError(write(userId, versionId, "{%s}".formatted(empty())), 400, "VALIDATION_FAILED");
+    @DisplayName("방법이 없거나 목록에 없는 방법이면 400 이고 아무것도 저장하지 않는다")
+    void wrongMethod() throws Exception {
+        expectError(write(userId, versionId, "{%s}".formatted(empty())), 400, "VALIDATION_FAILED")
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("method"));
+        expectError(write(userId, versionId, "{}"), 400, "VALIDATION_FAILED");
+        expectError(
+                write(userId, versionId, "{\"method\": \"ROBOT\", %s}".formatted(empty())), 400, "VALIDATION_FAILED");
 
         expectError(load(userId, versionId), 404, "REVIEW_NOT_FOUND");
     }

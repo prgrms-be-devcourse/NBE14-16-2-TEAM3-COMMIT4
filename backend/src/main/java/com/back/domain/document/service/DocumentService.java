@@ -47,15 +47,16 @@ public class DocumentService {
     private final FileStorage fileStorage;
     private final DocumentFileParser documentFileParser;
     private final TransactionTemplate transactionTemplate;
+    private final DocumentAiReviewService documentAiReviewService;
 
     public DocumentUploadResponse upload(Long userId, DocType docType, DocumentUploadRequest request) {
         return upload(userId, docType, request, version -> {});
     }
 
-    /** 문서를 저장한 트랜잭션 안에서 {@code afterSave} 까지 실행한다. 여기서 실패하면 문서와 파일도 남지 않는다. */
+    /** 문서를 저장한 트랜잭션 안에서 {@code afterSave} 까지 실행한다. 여기서 실패하면 문서와 파일도 남지 않는다. 그 종류의 첫 문서면 AI 검토를 자동으로 시작한다. */
     public DocumentUploadResponse upload(
             Long userId, DocType docType, DocumentUploadRequest request, Consumer<DocumentVersion> afterSave) {
-        return storeFile(userId, request.file(), storedFile -> {
+        DocumentUploadResponse uploaded = storeFile(userId, request.file(), storedFile -> {
             boolean autoBase = docType != DocType.ETC && !documentRepository.existsByUserIdAndDocType(userId, docType);
             Document document = new Document(userId, docType, request.name());
             int versionNo = document.nextVersionNo();
@@ -65,6 +66,12 @@ public class DocumentService {
             afterSave.accept(version);
             return new DocumentUploadResponse(document.getId(), VersionUploadResponse.from(version), autoBase, null);
         });
+        // 문서를 커밋한 뒤에 시작한다. 시작하지 못해도 올리기는 성공이다
+        if (!uploaded.autoBase() || uploaded.version().extractFailed()) {
+            return uploaded;
+        }
+        return uploaded.withReviewStatus(documentAiReviewService.startIfPossible(
+                userId, uploaded.version().id()));
     }
 
     public VersionUploadResponse uploadVersion(Long userId, Long documentId, VersionUploadRequest request) {

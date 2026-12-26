@@ -4,6 +4,7 @@ import com.back.domain.document.dto.BaseDocumentResponse;
 import com.back.domain.document.entity.BaseDocument;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.DocumentVersion;
+import com.back.domain.document.entity.ReviewStatus;
 import com.back.domain.document.repository.BaseDocumentInfo;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
@@ -12,9 +13,11 @@ import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.time.ZoneOffset;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 베이스 문서 보기와 정하기 (명세 3-11, 3-15). */
@@ -26,15 +29,26 @@ public class BaseDocumentService {
     private final BaseDocumentRepository baseDocumentRepository;
     private final DocumentVersionRepository documentVersionRepository;
     private final StoredFileRepository storedFileRepository;
+    private final ReviewStatusReader reviewStatusReader;
 
-    /** 세 종류를 항상 준다. 베이스가 없는 종류는 null 이다. */
+    /**
+     * 세 종류를 항상 준다. 베이스가 없는 종류는 null 이다.
+     *
+     * <p>READ_COMMITTED 인 까닭은 {@link ReviewStatusReader#find} 설명에 있다.
+     */
+    @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
     public Map<DocType, BaseDocumentResponse> getAll(Long userId) {
         Map<DocType, BaseDocumentResponse> bases = new EnumMap<>(DocType.class);
         bases.put(DocType.RESUME, null);
         bases.put(DocType.PORTFOLIO, null);
         bases.put(DocType.COVER_LETTER, null);
-        for (BaseDocumentInfo info : baseDocumentRepository.findInfos(userId)) {
-            bases.put(DocType.valueOf(info.getDocType()), toResponse(info));
+        List<BaseDocumentInfo> infos = baseDocumentRepository.findInfos(userId);
+        Map<Long, ReviewStatus> statuses = reviewStatusReader.find(
+                infos.stream().map(BaseDocumentInfo::getVersionId).toList());
+        for (BaseDocumentInfo info : infos) {
+            bases.put(
+                    DocType.valueOf(info.getDocType()),
+                    toResponse(info, statuses.getOrDefault(info.getVersionId(), ReviewStatus.DONE)));
         }
         return bases;
     }
@@ -63,13 +77,13 @@ public class BaseDocumentService {
         return getAll(userId);
     }
 
-    private static BaseDocumentResponse toResponse(BaseDocumentInfo info) {
+    private static BaseDocumentResponse toResponse(BaseDocumentInfo info, ReviewStatus status) {
         BaseDocumentResponse.Review review = info.getReviewId() == null
                 ? null
                 : new BaseDocumentResponse.Review(
                         info.getReviewId(),
                         info.getReviewMethod(),
-                        "DONE",
+                        status,
                         info.getNormalizedAt().atOffset(ZoneOffset.ofHours(9)));
         return new BaseDocumentResponse(
                 info.getDocumentId(), info.getDocumentName(), info.getVersionId(), info.getVersionNo(), review);

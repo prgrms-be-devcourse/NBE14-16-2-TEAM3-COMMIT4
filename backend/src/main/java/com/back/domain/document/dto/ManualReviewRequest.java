@@ -5,7 +5,6 @@ import com.back.domain.document.entity.ReviewMethod;
 import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -39,11 +38,5 @@ public record ManualReviewRequest(
         List<
                         @NotBlank(message = "빈 경험을 넣을 수 없어요.")
                         @Size(max = ReviewUpdateRequest.MAX_EXPERIENCE_LENGTH, message = "경험 하나가 너무 길어요.") String>
-                experiences) {
-
-    /** AI 검토는 CM4-10 의 다음 PR 에서 붙인다. 그 전에는 받은 척하지 않고 거절한다. */
-    @AssertTrue(message = "지금은 직접 쓰기(MANUAL)만 할 수 있어요.")
-    boolean isManual() {
-        return method != ReviewMethod.AI;
-    }
-}
+                experiences)
+        implements ReviewStartRequest {}

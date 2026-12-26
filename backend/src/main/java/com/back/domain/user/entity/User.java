@@ -93,6 +93,13 @@ public class User extends BaseEntity {
         this.emailVerifiedAt = verifiedAt;
     }
 
+    /** 외부 AI 처리에 동의한 시각을 적는다. 이미 동의했으면 처음 시각을 그대로 둔다. */
+    public void consentToAi(LocalDateTime consentedAt) {
+        if (aiConsentAt == null) {
+            this.aiConsentAt = consentedAt;
+        }
+    }
+
     /** 닉네임을 바꾼다. 규칙은 요청에서 먼저 검사한다. */
     public void changeNickname(String newNickname) {
         this.nickname = newNickname;
