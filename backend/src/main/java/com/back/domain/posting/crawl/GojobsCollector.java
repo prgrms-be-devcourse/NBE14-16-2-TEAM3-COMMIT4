@@ -43,7 +43,9 @@ class GojobsCollector implements PostingCollector {
     // 이 종류는 상세 주소가 apmView.do 가 아니라서 원문 링크를 만들 수 없다.
     private static final Set<String> OTHER_KINDS = Set.of("060", "INJAE");
     // 모집이 아닌 알림. "시행계획 공고"는 모집이라 계획만으로는 거르지 않는다.
-    private static final Pattern NOTICE = Pattern.compile("합격|취소|(전형|면접|시험)\\s*결과|면접\\s*(시험|전형)?\\s*(일정|계획)");
+    // "일정"이나 "장소"만으로는 모집 공고도 걸려서, 시험 일시와 장소를 알리며 끝나는 제목만 더 거른다.
+    private static final Pattern NOTICE = Pattern.compile("합격|취소|(전형|면접|시험)\\s*결과|면접\\s*(시험|전형)?\\s*(일정|계획)"
+            + "|(필기|실기|면접)(시험|전형)?\\s*(일시|시간)\\s*(및|·|ㆍ|,)\\s*장소\\s*(변경\\s*)?(공고|안내|알림)$");
 
     private static final Pattern PAGE_LINK = Pattern.compile("fn_egov_link_page\\((\\d+)\\)");
     private static final Pattern DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
