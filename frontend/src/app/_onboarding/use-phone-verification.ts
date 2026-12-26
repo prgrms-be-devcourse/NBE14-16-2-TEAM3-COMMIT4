@@ -42,6 +42,8 @@ export function usePhoneVerification({
   /** 번호 칸에 친 글자. 보내는 사이에 창을 닫았다 열어도 남는다. */
   const [typed, setTyped] = useState("");
   const [sent, setSent] = useState<Sent | null>(null);
+  /** 코드를 보낸 횟수. 새 코드를 보냈을 때만 코드 칸을 비우는 데 쓴다. */
+  const [sentCount, setSentCount] = useState(0);
   /** 인증 요청의 답을 받지 못해 이미 인증됐는지 모른다. */
   const unsureVerified = useRef(false);
 
@@ -61,8 +63,10 @@ export function usePhoneVerification({
     },
     onSuccess: (next) => {
       unsureVerified.current = false;
+      const again = sent?.phoneNumber === next.phoneNumber;
+      setSentCount((count) => count + 1);
       codeReady(next);
-      toast("인증 코드를 보냈어요");
+      toast(again ? "인증 코드를 다시 보냈어요" : "인증 코드를 보냈어요");
     },
     onError: (error, phoneNumber) => {
       if (isSessionChanged(error)) return;
@@ -118,24 +122,24 @@ export function usePhoneVerification({
     }
   }
 
+  async function updateAccount(phoneNumber: string) {
+    const { queryKey } = accountQuery(userId);
+    // 처음 받는 중이면 `invalidateQueries`가 그 조회의 답(인증 전)을 그대로 쓰므로 먼저 취소한다.
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.setQueryData(
+      queryKey,
+      (old) => old && { ...old, phoneVerified: true, phoneNumber: formatPhoneNumber(phoneNumber) },
+    );
+    await queryClient.invalidateQueries({ queryKey });
+  }
+
   const verifying = useSubmit({
     send: verify,
-    onSuccess: async (_data, { phoneNumber }) => {
-      const onboarding = onboardingQuery(userId).queryKey;
-      const account = accountQuery(userId).queryKey;
-      // 먼저 떠난 조회가 늦게 와서 인증 전으로 되돌리지 않게 한다.
-      await Promise.all([
-        queryClient.cancelQueries({ queryKey: onboarding }),
-        queryClient.cancelQueries({ queryKey: account }),
-      ]);
-      queryClient.setQueryData(onboarding, (old) => old && { ...old, phoneVerified: true });
-      queryClient.setQueryData(
-        account,
-        (old) =>
-          old && { ...old, phoneVerified: true, phoneNumber: formatPhoneNumber(phoneNumber) },
-      );
-      void queryClient.invalidateQueries({ queryKey: onboarding });
-      void queryClient.invalidateQueries({ queryKey: account });
+    onSuccess: (_data, { phoneNumber }) => {
+      const { queryKey } = onboardingQuery(userId);
+      queryClient.setQueryData(queryKey, (old) => old && { ...old, phoneVerified: true });
+      void queryClient.invalidateQueries({ queryKey });
+      void updateAccount(phoneNumber);
       setSent(null);
       setTyped("");
       unsureVerified.current = false;
@@ -159,6 +163,7 @@ export function usePhoneVerification({
     typed,
     setTyped,
     sent,
+    sentCount,
     busy: sending.busy || verifying.busy,
     /** 쓸 수 있는 코드를 이 번호로 이미 보냈으면 다시 보내지 않는다. */
     requestCode(phoneNumber: string) {

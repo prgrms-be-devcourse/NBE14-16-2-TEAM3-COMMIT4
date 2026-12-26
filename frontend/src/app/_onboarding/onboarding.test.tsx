@@ -50,6 +50,8 @@ beforeEach(() => {
     const key = `${init.method ?? "GET"} ${new URL(url).pathname.replace("/api/v1", "")}`;
     const body = init.body ? JSON.parse(String(init.body)) : {};
     calls.push({ key, body });
+    // 읽은 값은 답이 늦어도 요청을 받은 때의 것이다.
+    const saved = phone;
     if (offline) throw new TypeError("Failed to fetch");
     const aborted = new Promise<never>((_, reject) =>
       init.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
@@ -66,14 +68,14 @@ beforeEach(() => {
     if (silent[key] === "after") await aborted;
     const json = (data: unknown) => new Response(JSON.stringify({ success: true, data }));
     if (key === ONBOARDING) {
-      return json({ phoneVerified: !!phone, careerProfileFilled: false, hasBaseResume: false });
+      return json({ phoneVerified: !!saved, careerProfileFilled: false, hasBaseResume: false });
     }
     if (key === "GET /users/me") {
       return json({
         ...USER,
         emailVerified: true,
-        phoneNumber: phone?.replace(/^(\d{3})(\d{4})/, "$1-$2-") ?? null,
-        phoneVerified: !!phone,
+        phoneNumber: saved?.replace(/^(\d{3})(\d{4})/, "$1-$2-") ?? null,
+        phoneVerified: !!saved,
         socialProvider: null,
         hasPassword: false,
       });
@@ -165,6 +167,45 @@ describe("시작하기 창", () => {
     expect(sent(SEND)).toHaveLength(0);
   });
 
+  it("진행 상태를 읽는 동안에는 단계를 말하지 않는다", async () => {
+    phone = "01012345678";
+    let respond = () => {};
+    holds[ONBOARDING] = new Promise((resolve) => (respond = resolve));
+    await open();
+    press("시작하기");
+    expect(await screen.findByRole("status", { name: "불러오는 중" })).toBeTruthy();
+    expect(screen.queryByText(/시작하기 1/)).toBeNull();
+    expect(screen.queryByText("휴대폰 인증")).toBeNull();
+    respond();
+    expect(await screen.findByText("시작하기 2 / 2")).toBeTruthy();
+  });
+
+  it("인증하기 전에 떠난 조회가 늦게 와도 휴대폰 인증으로 되돌아가지 않는다", async () => {
+    await open();
+    press("시작하기");
+    await askCode();
+    await codeInput();
+    press("나중에 하기");
+    let respond = () => {};
+    holds[ONBOARDING] = new Promise((resolve) => (respond = resolve));
+    press("시작하기");
+    await waitFor(() => expect(sent(ONBOARDING)).toHaveLength(2));
+    press("인증 코드 받기");
+    await enterCode();
+    await screen.findByText("시작하기 2 / 2");
+    respond();
+    await settle();
+    expect(screen.getByText("시작하기 2 / 2")).toBeTruthy();
+  });
+
+  it("창의 설명을 화면 낭독기에 잇는다", async () => {
+    await open();
+    press("시작하기");
+    await phoneInput();
+    const id = screen.getByRole("dialog").getAttribute("aria-describedby")!;
+    expect(document.getElementById(id)?.textContent).toMatch(/인증해야 다음 단계로/);
+  });
+
   it("진행 상태를 읽지 못하면 다시 시도할 수 있다", async () => {
     failures[ONBOARDING] = { status: 400, code: "BAD" };
     await open();
@@ -248,12 +289,20 @@ describe("코드 받기", () => {
     await codeInput();
     await waitOut(120_000);
     expect(screen.getByText(/남은 시간 0:5\d|남은 시간 1:00/)).toBeTruthy();
+    fireEvent.change(await codeInput(), { target: { value: "111111" } });
     press("코드 다시 받기");
-    await waitFor(() => expect(screen.getByText(/남은 시간 [23]:/)).toBeTruthy());
+    await notified(/다시 보냈어요/);
+    expect(screen.getByText(/남은 시간 [23]:/)).toBeTruthy();
+    // 새 코드를 앞의 코드에 이어서 치지 않게 비운다.
+    const code = await codeInput();
+    expect(code.value).toBe("");
+    expect(document.activeElement).toBe(code);
+    fireEvent.change(code, { target: { value: "222" } });
     failures[SEND] = { status: 429, code: "TOO_MANY_REQUESTS" };
     press("코드 다시 받기");
     await notified(/1분에 한 번만/);
     expect(screen.getByText(/남은 시간 [23]:/)).toBeTruthy();
+    expect((await codeInput()).value).toBe("222");
     await waitOut(181_000);
     expect(screen.getByText(/시간이 지났어요/)).toBeTruthy();
   });
@@ -474,6 +523,24 @@ describe("인증하기", () => {
     expect(document.body.textContent).not.toMatch(/SERVICE_UNAVAILABLE/);
   });
 
+  it("인증을 기다리는 사이에 연 마이페이지에도 인증한 번호가 보인다", async () => {
+    let verified = () => {};
+    let read = () => {};
+    holds[VERIFY] = new Promise((resolve) => (verified = resolve));
+    await open();
+    press("시작하기");
+    await askCode();
+    await enterCode();
+    press("나중에 하기");
+    holds["GET /users/me"] = new Promise((resolve) => (read = resolve));
+    press("마이페이지 열기");
+    await waitFor(() => expect(sent("GET /users/me")).toHaveLength(1));
+    verified();
+    await notified(/인증했어요/);
+    read();
+    expect(await screen.findByText(/010-1234-5678/)).toBeTruthy();
+  });
+
   it("기다리는 사이에 다른 사람이 로그인하면 앞사람의 결과를 보이지 않는다", async () => {
     let respond = () => {};
     holds[VERIFY] = new Promise((resolve) => (respond = resolve));
@@ -486,7 +553,8 @@ describe("인증하기", () => {
     respond();
     await settle();
     expect(document.body.textContent).not.toMatch(/인증했어요/);
+    phone = null; // 뒤에 로그인한 사람은 인증한 적이 없다.
     press("시작하기");
-    expect((await phoneInput().catch(() => null))?.value ?? "").toBe("");
+    expect((await phoneInput()).value).toBe("");
   });
 });

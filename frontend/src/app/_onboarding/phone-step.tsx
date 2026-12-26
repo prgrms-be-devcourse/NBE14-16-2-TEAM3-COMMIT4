@@ -11,9 +11,10 @@ import type { usePhoneVerification } from "./use-phone-verification";
 
 /** 휴대폰 번호를 넣고, 문자로 받은 코드를 넣는 양식 */
 export function PhoneStep({
-  verification: { typed, setTyped, sent, busy, requestCode, resend, verify },
+  verification: { typed, setTyped, sent, sentCount, busy, requestCode, resend, verify },
   askCode,
   description,
+  descriptionId,
   closeLabel,
   onClose,
 }: {
@@ -21,6 +22,7 @@ export function PhoneStep({
   /** 코드를 넣을 차례인지 */
   askCode: boolean;
   description: string;
+  descriptionId: string;
   closeLabel: string;
   onClose: () => void;
 }) {
@@ -43,7 +45,9 @@ export function PhoneStep({
 
   return (
     <form className="col" onSubmit={submit}>
-      <p className="text-sub">{description}</p>
+      <p id={descriptionId} className="text-sub">
+        {description}
+      </p>
       <label className="field">
         휴대폰 번호
         <input
@@ -73,6 +77,7 @@ export function PhoneStep({
               )}
             </small>
             <input
+              key={sentCount}
               ref={focusOnMount}
               type="text"
               name="code"

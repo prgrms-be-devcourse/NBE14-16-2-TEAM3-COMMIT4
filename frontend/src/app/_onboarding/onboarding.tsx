@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useId, useMemo, useState } from "react";
 
 import { PaneState } from "@/app/_mypage/pane-state";
 import { Dialog } from "@/components/dialog";
@@ -90,6 +90,9 @@ function OnboardingDialog({
   });
   useCloseOnBack(!!request, onClose);
 
+  const descriptionId = useId();
+  /** 진행 상태를 아직 몰라 어느 단계인지 정하지 못했다. */
+  const deciding = starting && !data;
   const careerStep = starting && data?.phoneVerified;
   const closeLabel = starting ? "나중에 하기" : "취소";
 
@@ -97,12 +100,13 @@ function OnboardingDialog({
     <Dialog
       open={!!request}
       onClose={onClose}
-      tag={starting ? `시작하기 ${careerStep ? 2 : 1} / 2` : undefined}
-      title={careerStep ? "커리어 정보를 알려 주세요" : "휴대폰 인증"}
+      tag={starting && !deciding ? `시작하기 ${careerStep ? 2 : 1} / 2` : undefined}
+      title={deciding ? "시작하기" : careerStep ? "커리어 정보를 알려 주세요" : "휴대폰 인증"}
+      describedBy={deciding ? undefined : descriptionId}
     >
       {careerStep ? (
-        <CareerStep onClose={onClose} />
-      ) : starting && !data ? (
+        <CareerStep descriptionId={descriptionId} onClose={onClose} />
+      ) : deciding ? (
         <div className="col">
           <PaneState error={error} onRetry={refetch} />
           <div className={`row ${styles.actions}`}>
@@ -120,6 +124,7 @@ function OnboardingDialog({
               ? "커리어 정보를 넣기 전에 휴대폰 번호를 확인해요. 인증해야 다음 단계로 넘어가요."
               : "새 번호로 인증하면 번호가 바뀌어요."
           }
+          descriptionId={descriptionId}
           closeLabel={closeLabel}
           onClose={onClose}
         />
