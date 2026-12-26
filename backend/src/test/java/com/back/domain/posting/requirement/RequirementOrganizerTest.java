@@ -773,6 +773,18 @@ class RequirementOrganizerTest {
         assertThat(fixture.requirements(postingId)).hasSize(3);
     }
 
+    @Test
+    @DisplayName("가져온 공고도 표시 없이 줄만 나뉜 항목을 그대로 답할 수 있다")
+    void keepsImportedLinesWithoutMarks() {
+        String body = "지원 자격:\n운전면허 1종 보통 소지자\n관련 분야 경력 3년 이상\n컴퓨터활용능력 2급 이상";
+        Long postingId = fixture.imported(userId, URL, body);
+        aiClient.reply(requirements("운전면허 1종 보통 소지자", "관련 분야 경력 3년 이상", "컴퓨터활용능력 2급 이상"));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId)).hasSize(3);
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {

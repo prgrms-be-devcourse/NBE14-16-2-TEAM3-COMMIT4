@@ -297,7 +297,7 @@ public class RequirementOrganizer {
                 INSTRUCTIONS,
                 content,
                 RequirementAnswer.class,
-                answer -> answer.isRewrittenFrom(content, target.sourceType() != SourceType.USER));
+                answer -> answer.isRewrittenFrom(content));
         try {
             aiCallService.call(request, () -> takeCollectedSlot(target), answer -> {
                 save(target, answer);
