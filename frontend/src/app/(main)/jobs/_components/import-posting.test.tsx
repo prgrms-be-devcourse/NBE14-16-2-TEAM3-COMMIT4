@@ -293,6 +293,36 @@ describe("공고 가져오기: 기다리기", () => {
     },
   );
 
+  it("확인 칸이 막 나왔을 때 누른 것은 담지 않고, 잠깐 뒤에 누르면 담는다", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const calls = answers(read);
+    show();
+    fetchPosting();
+    await confirmStep();
+
+    // 화면을 누른 클릭은 detail 이 1 이상이다.
+    now += 499;
+    await act(async () => void fireEvent.click(button("추가"), { detail: 1 }));
+    expect(calls.map((call) => call.path)).toEqual(["import/preview"]);
+
+    now += 1;
+    await act(async () => void fireEvent.click(button("추가"), { detail: 1 }));
+    expect(calls.map((call) => call.path)).toEqual(["import/preview", "import"]);
+  });
+
+  it("확인 칸이 막 나왔어도 키보드로 누르면 담는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const calls = answers(read);
+    show();
+    fetchPosting();
+    await confirmStep();
+
+    // Enter 와 Space 로 누른 클릭은 detail 이 0 이다.
+    await act(async () => void fireEvent.click(button("추가"), { detail: 0 }));
+    expect(calls.map((call) => call.path)).toEqual(["import/preview", "import"]);
+  });
+
   it("추가를 두 번 눌러도 한 번만 보내고, 닫아도 계속 추가된다고 알린다", async () => {
     const hold = later();
     const calls = server((path) => (path === "import/preview" ? read() : hold.response));
