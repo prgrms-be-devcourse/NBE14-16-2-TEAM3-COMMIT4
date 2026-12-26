@@ -31,6 +31,7 @@ import com.back.domain.document.entity.ExtractStatus;
 import com.back.domain.document.entity.StoredFile;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.StoredFileRepository;
+import com.back.domain.document.service.ExtractedText;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.entity.RequirementKind;
@@ -365,7 +366,7 @@ public class AnalysisRequestService {
                 requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(posting.getId()).stream()
                         .collect(Collectors.toMap(PostingRequirement::getId, Function.identity()));
         List<AnalysisAnswer.Item> items =
-                answer.items().stream().map(input::checkQuote).toList();
+                input.inRequirementOrder(answer).stream().map(input::checkQuote).toList();
         BigDecimal rate = matchRate(input, items);
         TailoredAnalysis analysis = analysisRepository.save(TailoredAnalysis.done(
                 userId, posting, applicationId(userId, posting.getId()), input.bundleKey(), rate, verdict(rate)));
@@ -497,13 +498,22 @@ public class AnalysisRequestService {
                             .equals(requirements.stream().map(Requirement::id).collect(Collectors.toSet()));
         }
 
-        /** 댄 문장이 그 문서에 없으면 근거로 남기지 않고, 확인됨은 확인 필요로 낮춘다. 띄어쓰기와 줄바꿈 차이는 보지 않는다. */
+        /** AI 가 어떤 순서로 답하든 공고의 요건 순서로 저장한다. 요건마다 답이 하나씩인 것은 받을 때 확인했다. */
+        List<AnalysisAnswer.Item> inRequirementOrder(AnalysisAnswer answer) {
+            Map<Long, AnalysisAnswer.Item> answered = answer.items().stream()
+                    .collect(Collectors.toMap(AnalysisAnswer.Item::requirementId, Function.identity()));
+            return requirements.stream().map(r -> answered.get(r.id())).toList();
+        }
+
+        /** 댄 문장이 그 문서에 없으면 근거로 남기지 않고, 확인됨은 확인 필요로 낮춘다. 견주는 규칙은 {@link ExtractedText#forSearch}. */
         AnalysisAnswer.Item checkQuote(AnalysisAnswer.Item item) {
             String quote = blankToNull(item.documentQuote());
-            boolean found = quote != null
+            String searched = quote == null ? "" : ExtractedText.forSearch(quote);
+            // 빈 문자열은 어느 글에나 들어 있어서 따로 거른다
+            boolean found = !searched.isEmpty()
                     && documents.stream()
                             .anyMatch(document -> document.docType().name().equals(item.evidenceDocType())
-                                    && withoutSpaces(document.text()).contains(withoutSpaces(quote)));
+                                    && ExtractedText.forSearch(document.text()).contains(searched));
             AnalysisItemResult result = !found && item.result() == AnalysisItemResult.CONFIRMED
                     ? AnalysisItemResult.NEEDS_CHECK
                     : item.result();
@@ -514,10 +524,6 @@ public class AnalysisRequestService {
                     found ? item.evidenceDocType() : null,
                     item.suggestion(),
                     item.suggestDocType());
-        }
-
-        private static String withoutSpaces(String text) {
-            return text.replaceAll("\\s+", "");
         }
 
         String content() {

@@ -25,6 +25,7 @@ import com.back.support.IntegrationTest;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -396,7 +397,12 @@ class AnalysisRequestTest {
         String nothing = item(0, "NOT_FOUND", null, null, null);
         for (String answer : List.of(
                 answer(nothing, item(1, "NOT_FOUND", null, null, null)),
-                answer(nothing, nothing, item(2, "NOT_FOUND", null, null, null)))) {
+                answer(nothing, nothing, item(2, "NOT_FOUND", null, null, null)),
+                answer(
+                        nothing,
+                        item(1, "NOT_FOUND", null, null, null),
+                        item(2, "NOT_FOUND", null, null, null),
+                        nothing))) {
             aiAnswers(prompt -> answer);
             start(body(resumeVersionId, true)).andExpect(status().isAccepted());
             assertThat(awaitFinished().path("status").asString()).isEqualTo("FAILED");
@@ -420,6 +426,62 @@ class AnalysisRequestTest {
                 .andExpect(jsonPath("$.data.items[1].evidence").doesNotExist())
                 .andExpect(jsonPath("$.data.items[2].result").value("NEEDS_CHECK"));
         assertThat(prompts.getFirst().instructions()).contains("지어내라고 권하지 않는다");
+    }
+
+    @Test
+    @DisplayName("특수 공백, 폭 없는 글자, 풀린 한글은 문서와 AI 문장 어느 쪽에 있어도 같은 글로 보고, AI 문장은 그대로 남긴다")
+    void findsQuoteDespiteInvisibleDifferences() throws Exception {
+        String plain = "결제 서버를 3년 운영";
+        String special = "결제\u00A0서버를\u202F3년\u3000운\u200B영\uFEFF";
+        String decomposed = Normalizer.normalize(plain, Normalizer.Form.NFD);
+        for (List<String> pair : List.of(
+                List.of(special, plain),
+                List.of(decomposed, plain),
+                List.of(plain, special),
+                List.of(plain, decomposed))) {
+            Long versionId = version(userId, "RESUME", pair.get(0));
+            aiAnswers(prompt -> answer(
+                    item(0, "CONFIRMED", pair.get(1), "RESUME", null),
+                    item(1, "NOT_FOUND", null, null, null),
+                    item(2, "NOT_FOUND", null, null, null)));
+            start(body(versionId, true)).andExpect(status().isAccepted());
+
+            perform(get("/api/v1/analyses/" + awaitFinished().path("analysisId").asLong()))
+                    .andExpect(jsonPath("$.data.items[0].result").value("CONFIRMED"))
+                    .andExpect(jsonPath("$.data.items[0].evidence.quote").value(pair.get(1)));
+        }
+    }
+
+    @Test
+    @DisplayName("보이지 않는 글자뿐인 문장은 근거로 보지 않는다")
+    void invisibleOnlyQuoteIsNotEvidence() throws Exception {
+        aiAnswers(prompt -> answer(
+                item(0, "CONFIRMED", "\u00A0\u200B", "RESUME", null),
+                item(1, "NOT_FOUND", null, null, null),
+                item(2, "NOT_FOUND", null, null, null)));
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        perform(get("/api/v1/analyses/" + awaitFinished().path("analysisId").asLong()))
+                .andExpect(jsonPath("$.data.items[0].result").value("NEEDS_CHECK"))
+                .andExpect(jsonPath("$.data.items[0].evidence").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("AI 가 다른 순서로 답해도 결과는 공고 요건 순서다")
+    void itemsFollowRequirementOrder() throws Exception {
+        requirementIds.add(requirement("REQUIRED", "협업", 3));
+        aiAnswers(prompt -> answer(
+                item(3, "NOT_FOUND", null, null, null),
+                item(2, "NOT_FOUND", null, null, null),
+                item(1, "NOT_FOUND", null, null, null),
+                item(0, "NOT_FOUND", null, null, null)));
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        perform(get("/api/v1/analyses/" + awaitFinished().path("analysisId").asLong()))
+                .andExpect(jsonPath("$.data.items[0].postingQuote").value("Java 3년 이상"))
+                .andExpect(jsonPath("$.data.items[1].postingQuote").value("AWS 운영 경험"))
+                .andExpect(jsonPath("$.data.items[2].postingQuote").value("협업"))
+                .andExpect(jsonPath("$.data.items[3].postingQuote").value("Kafka 경험"));
     }
 
     @Test
