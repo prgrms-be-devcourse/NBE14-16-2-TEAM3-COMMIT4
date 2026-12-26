@@ -68,6 +68,11 @@ public class ReviewLockRepository {
         redis.execute(RELEASE, List.of(key(lock.versionId())), lock.toValue());
     }
 
+    /** 내가 잡은 잠금이 아직 그대로인지. 유효 시간이 지나 사라졌거나 다른 요청이 잡았으면 거짓이다. */
+    public boolean isHeld(ReviewLock lock) {
+        return lock.toValue().equals(redis.opsForValue().get(key(lock.versionId())));
+    }
+
     /** 받은 버전 가운데 지금 AI 가 검토하고 있는 것. */
     public Set<Long> findInProgress(Collection<Long> versionIds) {
         Set<Long> inProgress = new HashSet<>();

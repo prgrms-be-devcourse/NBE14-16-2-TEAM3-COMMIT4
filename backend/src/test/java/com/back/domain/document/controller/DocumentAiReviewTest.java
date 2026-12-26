@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
@@ -470,7 +471,7 @@ class DocumentAiReviewTest {
     }
 
     @Test
-    @DisplayName("202 를 준 뒤 다른 검토가 마지막 한 번을 먼저 쓰면, AI 를 부르지 않고 잠금을 푼다")
+    @DisplayName("202 를 준 뒤 다른 검토가 마지막 한 번을 먼저 쓰면, AI 를 부르지 않고 FAILED 로 남긴다. 하루 3번에 세지 않고 다시 검토할 수 있다")
     void limitAfterAccepted() throws Exception {
         setOtherBase();
         addLog(versionId, "SUCCESS", true, null);
@@ -492,12 +493,120 @@ class DocumentAiReviewTest {
         awaitEnd(v2);
 
         assertThat(ai.prompts()).hasSize(1);
-        assertThat(counted()).containsExactly(true, true, true);
+        assertThat(counted()).containsExactlyInAnyOrder(true, true, true, false);
         Long loser = countReviews(versionId) == 0 ? versionId : v2;
         assertThat(countReviews(versionId) + countReviews(v2)).isEqualTo(1);
-        // 이 버전의 앞선 성공 기록은 결과가 없으므로 검토한 적 없음과 같다
-        expectError(load(loser), 404, "REVIEW_NOT_FOUND");
-        expectError(start(loser), 429, "DAILY_LIMIT_EXCEEDED"); // 409 가 아니므로 잠금이 풀렸다
+        load(loser)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value((Object) null))
+                .andExpect(jsonPath("$.data.status").value("FAILED"));
+        // 409 가 아니므로 잠금이 풀렸고, 이미 다 쓴 뒤에 시작하면 바로 429 라 기록이 더 쌓이지 않는다
+        expectError(start(loser), 429, "DAILY_LIMIT_EXCEEDED");
+        assertThat(counted()).hasSize(4);
+
+        // 다음 날처럼 횟수가 다시 생기면 검토할 수 있다
+        jdbc.update("update ai_call_logs set started_at = started_at - interval 1 day where user_id = ?", userId);
+        ai.reply(EMPTY);
+        startAndWait(loser);
+        load(loser).andExpect(jsonPath("$.data.status").value("DONE"));
+    }
+
+    @Test
+    @DisplayName("202 를 준 뒤 횟수 초과로 멈췄어도, 그 사이 잠금을 잃었거나 버전이 지워졌으면 실패로 적지 않는다")
+    void rejectedButLockLostOrDeleted() throws Exception {
+        setOtherBase();
+        Long lost = fixture.addVersion(documentId, 2, null, "본문");
+        Long deleted = fixture.addVersion(documentId, 3, null, "본문");
+        String otherLock = "other|" + lost + "|2026-12-26T10:00:00";
+        // 실패를 적으려고 잠금을 확인하기 직전에 바뀐 것과 같다
+        doAnswer(call -> {
+                    ReviewLock lock = call.getArgument(0);
+                    if (lock.versionId().equals(lost)) {
+                        redis.opsForValue().set("lock:review:" + lost, otherLock);
+                    } else {
+                        jdbc.update("delete from document_versions where id = ?", deleted);
+                    }
+                    return call.callRealMethod();
+                })
+                .when(locks)
+                .isHeld(any());
+
+        transaction.executeWithoutResult(status -> {
+            jdbc.queryForObject("select id from users where id = ? for update", Long.class, userId);
+            try {
+                start(lost).andExpect(status().isAccepted());
+                start(deleted).andExpect(status().isAccepted());
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            useDailyLimit();
+        });
+        awaitEnd(lost);
+        awaitEnd(deleted);
+
+        assertThat(ai.prompts()).isEmpty();
+        assertThat(counted()).containsExactly(true, true, true);
+        assertThat(redis.opsForValue().get("lock:review:" + lost)).isEqualTo(otherLock); // 남의 잠금은 풀지 않는다
+        redis.delete("lock:review:" + lost);
+        expectError(load(lost), 404, "REVIEW_NOT_FOUND");
+        expectError(load(deleted), 404, "NOT_FOUND");
+    }
+
+    @Test
+    @DisplayName("멈춘 검토의 실패 기록은 잠금을 풀기 전에 남아, 조회가 PROCESSING 에서 바로 FAILED 로 바뀐다")
+    void rejectedIsRecordedBeforeRelease() throws Exception {
+        setOtherBase();
+        List<Integer> failuresAtRelease = new CopyOnWriteArrayList<>();
+        doAnswer(call -> {
+                    failuresAtRelease.add(jdbc.queryForObject(
+                            "select count(*) from ai_call_logs where document_version_id = ?"
+                                    + " and error_code = 'DAILY_LIMIT_EXCEEDED'",
+                            Integer.class,
+                            versionId));
+                    Object result = call.callRealMethod();
+                    releasedOf(versionId).release();
+                    return result;
+                })
+                .when(locks)
+                .release(any());
+
+        transaction.executeWithoutResult(status -> {
+            jdbc.queryForObject("select id from users where id = ? for update", Long.class, userId);
+            try {
+                start(versionId).andExpect(status().isAccepted());
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            useDailyLimit();
+        });
+        awaitEnd(versionId);
+
+        assertThat(failuresAtRelease).containsExactly(1);
+        load(versionId).andExpect(jsonPath("$.data.status").value("FAILED"));
+    }
+
+    @Test
+    @DisplayName("202 를 준 뒤 멈춘 검토는 하루 3번에는 세지 않지만 하루 전체 상한에는 한 번으로 센다")
+    void rejectedCountsTowardTotalLimit() throws Exception {
+        setOtherBase();
+        transaction.executeWithoutResult(status -> {
+            jdbc.queryForObject("select id from users where id = ? for update", Long.class, userId);
+            try {
+                start(versionId).andExpect(status().isAccepted());
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            useDailyLimit();
+        });
+        awaitEnd(versionId);
+        assertThat(counted()).containsExactly(true, true, true, false);
+        for (int i = 0; i < 16; i++) { // 멈춘 검토까지 더해 20
+            addLog(null, "FAILED", false, "TIMEOUT");
+        }
+
+        // 하루 3번을 건너뛰는 첫 베이스 검토라 전체 상한에만 걸린다
+        Long portfolio = fixture.addVersion(fixture.addDocument(userId, "PORTFOLIO", "포트폴리오"), 1, null, "본문");
+        expectError(start(portfolio), 429, "DAILY_AI_CALL_LIMIT_EXCEEDED");
     }
 
     // ---------- 검토 중에 생기는 일 ----------

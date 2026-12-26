@@ -1,7 +1,10 @@
 package com.back.domain.document.service;
 
 import com.back.domain.ai.client.AiCallException;
+import com.back.domain.ai.entity.AiCall;
+import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.ai.repository.AiCallLogRepository;
 import com.back.domain.ai.service.AiCallRequest;
 import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
@@ -56,6 +59,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -80,6 +84,7 @@ public class DocumentAiReviewService {
     private final DocumentReviewService documentReviewService;
     private final AiCallService aiCallService;
     private final AiUsageService aiUsageService;
+    private final AiCallLogRepository aiCallLogRepository;
     private final ReviewLockRepository reviewLockRepository;
     private final NormalizedDocumentRepository normalizedDocumentRepository;
     private final DocumentVersionRepository documentVersionRepository;
@@ -88,6 +93,7 @@ public class DocumentAiReviewService {
     private final SkillRepository skillRepository;
     private final RegionRepository regionRepository;
     private final TalentTagRepository talentTagRepository;
+    private final TransactionOperations transaction;
     private final Clock clock;
 
     private final ExecutorService executor = Executors.newThreadPerTaskExecutor(
@@ -199,6 +205,7 @@ public class DocumentAiReviewService {
         } catch (BusinessException e) {
             // 시작할 때는 남아 있던 횟수를 다른 요청이 먼저 썼다. AI 를 부르지 않았고 기록도 없다
             log.info("검토를 시작한 뒤 멈춤: {}", e.getErrorCode());
+            recordRejected(userId, lock, e.getErrorCode());
         } catch (RuntimeException e) {
             log.warn("검토하지 못함: {}", e.getClass().getName());
         } finally {
@@ -208,6 +215,25 @@ public class DocumentAiReviewService {
             } catch (RuntimeException e) {
                 log.warn("검토 잠금을 풀지 못함. 유효 시간이 지나면 풀린다: {}", e.getClass().getName());
             }
+        }
+    }
+
+    /** 202 를 줬는데 부르지 못했다. 남기지 않으면 조회가 검토한 적 없음(404)이 된다. 하루 3번에 넣지 않는 실패로 적는다. */
+    private void recordRejected(Long userId, ReviewLock lock, ErrorCode code) {
+        Long versionId = lock.versionId();
+        LocalDateTime now = LocalDateTime.now(clock);
+        AiCall call = new AiCall(userId, AiCallType.BASE_REVIEW, versionId, null, null, now, now);
+        try {
+            transaction.executeWithoutResult(status -> {
+                // 회원 행을 잠가 삭제, 결과 저장과 한 줄로 선다. 잠금을 잃은 뒤에 적으면 그 사이 끝난 새 검토가 실패로 보인다
+                if (storedFileRepository.lockUser(userId).isPresent()
+                        && reviewLockRepository.isHeld(lock)
+                        && documentVersionRepository.existsById(versionId)) {
+                    aiCallLogRepository.save(AiCallLog.failed(call, code.name(), null, null));
+                }
+            });
+        } catch (RuntimeException e) {
+            log.warn("멈춘 검토를 적지 못함: {}", e.getClass().getName());
         }
     }
 
