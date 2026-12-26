@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
+import { useOnboarding } from "@/app/_onboarding/onboarding";
 import { NewPasswordFields } from "@/app/(auth)/_components/new-password-fields";
 import { NicknameField } from "@/app/(auth)/_components/nickname-field";
 import { SubmitButton } from "@/app/(auth)/_components/submit-button";
@@ -113,6 +114,7 @@ function NicknameForm({ account }: { account: MyAccount }) {
 }
 
 function Phone({ account }: { account: MyAccount }) {
+  const { start, changePhone } = useOnboarding();
   const verified = account.phoneVerified && account.phoneNumber;
   return (
     <div className="row between wrap divider-top">
@@ -128,7 +130,9 @@ function Phone({ account }: { account: MyAccount }) {
           )}
         </div>
       </div>
-      {/* '인증하기', '번호 바꾸기' 버튼은 휴대폰 인증 창(CM4-34)을 만들 때 넣는다. */}
+      <button type="button" className="btn sm" onClick={verified ? changePhone : start}>
+        {verified ? "번호 바꾸기" : "인증하기"}
+      </button>
     </div>
   );
 }

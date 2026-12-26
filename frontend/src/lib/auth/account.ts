@@ -27,11 +27,14 @@ export const retryUnlessTimeout = (count: number, error: Error) =>
 
 const timeoutMs = QUICK_TIMEOUT_MS;
 
+export const fetchAccount = (signal?: AbortSignal) =>
+  apiFetch<MyAccount>("/users/me", { signal, timeoutMs });
+
 /** 늦게 온 응답이 다음에 로그인한 사람에게 보이지 않도록 회원마다 따로 둔다. */
 export const accountQuery = (userId: number) =>
   queryOptions({
     queryKey: ["me", userId],
-    queryFn: ({ signal }) => apiFetch<MyAccount>("/users/me", { signal, timeoutMs }),
+    queryFn: ({ signal }) => fetchAccount(signal),
     retry: retryUnlessTimeout,
   });
 

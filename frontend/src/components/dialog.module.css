@@ -2,6 +2,10 @@
   margin: var(--space-3) 0 var(--space-8);
 }
 
+.tag {
+  margin-bottom: 10px;
+}
+
 .actions {
   justify-content: flex-end;
 }
