@@ -6,6 +6,7 @@ import { DdayBadge } from "./dday-badge";
 import { BookmarkIcon, Lock } from "./icons";
 import styles from "./job-row.module.css";
 import { MyStatus } from "./my-status";
+import { recommendationLabel } from "./recommendation-mark";
 
 // 로고 자리에 넣을 글자. "(주)", "[시험]" 같은 앞의 표시는 건너뛴다.
 const initial = (name: string) =>
@@ -15,6 +16,7 @@ const initial = (name: string) =>
 export function JobRow({ posting, now }: { posting: PostingSummary; now: Date }) {
   const { id, company, title, skills, isNew, myApplication } = posting;
   const applied = myApplication && myApplication.status !== "PREPARING";
+  const recommended = recommendationLabel(posting.recommendation);
 
   return (
     <article className="job-row">
@@ -30,6 +32,7 @@ export function JobRow({ posting, now }: { posting: PostingSummary; now: Date })
           <h3>{title}</h3>
         </Link>
         <div className="meta">{metaLine(posting)}</div>
+        {recommended && <div className="meta is-match">{recommended}</div>}
       </div>
       <div className={`tags ${styles.tags}`}>
         {skills.map((skill) => (

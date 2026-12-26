@@ -200,4 +200,17 @@ class RecommendationShownTest {
 
         assertThat(shown(posting)).isEqualTo(Map.of("isRecommended", false, "fitLevel", "HIGH"));
     }
+
+    @Test
+    @DisplayName("마감일이 지났거나 원문이 내려간 공고는 아직 OPEN 이어도 추천으로 보여 주지 않는다")
+    void unavailablePostingIsNotShownAsRecommended() throws Exception {
+        long expired = posting(5);
+        long removed = posting(5);
+        service.calculateForUser(userId);
+        jdbc.update("update job_postings set deadline = '2020-01-01' where id = ?", expired);
+        jdbc.update("update job_postings set source_removed_at = now() where id = ?", removed);
+
+        assertThat(shown(expired)).isEqualTo(Map.of("isRecommended", false, "fitLevel", "HIGH"));
+        assertThat(shown(removed)).isEqualTo(Map.of("isRecommended", false, "fitLevel", "HIGH"));
+    }
 }

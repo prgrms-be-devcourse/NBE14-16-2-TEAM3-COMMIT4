@@ -89,11 +89,10 @@ public record PostingSummaryResponse(
     /** 추천 점수. 숫자는 주지 않고 '맞는 정도' 세 단계만 준다. */
     public record Recommendation(boolean isRecommended, FitLevel fitLevel) {
 
-        /** 저장한 추천 여부는 마감해도 남아 있어 공고 상태를 함께 본다. */
-        public static Recommendation from(RecommendationScore score, PostingStatus status, int recommendScore) {
+        /** 저장한 추천 여부는 마감해도 남아 있어 공고를 지금 추천할 수 있는지 함께 본다. */
+        public static Recommendation from(RecommendationScore score, boolean recommendable, int recommendScore) {
             return new Recommendation(
-                    score.isRecommended() && status == PostingStatus.OPEN,
-                    FitLevel.of(score.getTotalScore(), recommendScore));
+                    score.isRecommended() && recommendable, FitLevel.of(score.getTotalScore(), recommendScore));
         }
     }
 

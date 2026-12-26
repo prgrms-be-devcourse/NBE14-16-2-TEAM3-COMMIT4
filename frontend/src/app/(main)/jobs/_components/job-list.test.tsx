@@ -159,15 +159,14 @@ describe("공고 목록: 로그인 없이 보기", () => {
     expect(calls).toContain("/postings");
   });
 
-  it("추천 공고와 담은 공고는 잠겨 있고, 주소에 있어도 보내지 않는다", async () => {
+  it("담은 공고는 잠겨 있고, 주소에 있어도 보내지 않는다", async () => {
     address.query = "view=saved";
     const calls = server();
     show(<JobList />);
     await screen.findByText("공고 1");
 
-    for (const name of [/추천 공고/, /담은 공고/]) {
-      expect(screen.getByRole<HTMLButtonElement>("button", { name }).disabled).toBe(true);
-    }
+    const saved = screen.getByRole<HTMLButtonElement>("button", { name: /담은 공고/ });
+    expect(saved.disabled).toBe(true);
     expect(calls).toContain("/postings");
   });
 

@@ -2,10 +2,14 @@
 
 import {
   type InfiniteData,
-  keepPreviousData,
   useInfiniteQuery,
   type UseInfiniteQueryResult,
 } from "@tanstack/react-query";
+
+import { EmptyState } from "@/components/empty-state";
+import { LoginLock, useRequireLogin } from "@/components/login-prompt";
+import { ApiError } from "@/lib/api/client";
+import { useSession } from "@/lib/auth/session";
 
 import { fetchPostings, retryServerError } from "../_lib/api";
 import { toListQuery } from "../_lib/search-params";
@@ -16,13 +20,20 @@ import { ImportPosting } from "./import-posting";
 import { JobFilters } from "./job-filters";
 import { JobRow } from "./job-row";
 import { LoadFailed, Loading } from "./load-state";
+import { CareerNeeded, LoginNeeded } from "./recommended-notice";
 import { SearchBox } from "./search-box";
 
 /** 공고 목록 화면. 조건은 주소에 둔다. */
 export function JobList() {
   const [address, change] = useAddress();
   const query = toListQuery(new URLSearchParams(address));
-  const keyword = query.get("query");
+  const recommended = query.get("view") === "RECOMMENDED";
+  const { status } = useSession();
+  const requireLogin = useRequireLogin();
+
+  function view(name: "recommended" | null) {
+    change((params) => (name ? params.set("view", name) : params.delete("view")));
+  }
 
   function search(value: string) {
     change((params) => (value ? params.set("q", value) : params.delete("q")));
@@ -33,8 +44,14 @@ export function JobList() {
     queryFn: ({ pageParam, signal }) => fetchPostings(query, pageParam, signal),
     initialPageParam: "",
     getNextPageParam: (page) => page.nextCursor,
-    placeholderData: keepPreviousData,
+    // 검색과 조건만 바뀔 때는 이전 결과를 두고, 보기가 바뀌면 두지 않는다.
+    placeholderData: (previous, previousQuery) =>
+      new URLSearchParams(previousQuery?.queryKey[1]).get("view") === query.get("view")
+        ? previous
+        : undefined,
     retry: retryServerError,
+    // 추천 공고는 로그인한 것을 안 뒤에 부른다.
+    enabled: !recommended || status === "user",
   });
 
   return (
@@ -53,31 +70,61 @@ export function JobList() {
 
       <JobFilters query={query} change={change}>
         <div className="segmented">
-          <button type="button" className="is-on" aria-pressed="true">
+          <button
+            type="button"
+            className={recommended ? undefined : "is-on"}
+            aria-pressed={!recommended}
+            onClick={() => view(null)}
+          >
             전체
           </button>
-          {/* 로그인 연결(CM4-31) 뒤에 연다. */}
-          <button type="button" aria-pressed="false" disabled>
-            추천 공고 <Lock />
+          <button
+            type="button"
+            className={recommended ? "is-on" : undefined}
+            aria-pressed={recommended}
+            onClick={() => requireLogin(() => view("recommended"))}
+          >
+            추천 공고 <LoginLock />
           </button>
+          {/* 담은 공고 보기는 아직 잇지 않았다. */}
           <button type="button" aria-pressed="false" disabled>
             담은 공고 <Lock />
           </button>
         </div>
       </JobFilters>
 
-      <Results list={list} keyword={keyword} />
+      {recommended && status !== "user" ? (
+        status === "guest" ? (
+          <LoginNeeded />
+        ) : (
+          <Loading />
+        )
+      ) : (
+        <Results list={list} query={query} />
+      )}
     </>
   );
 }
 
 function Results({
   list,
-  keyword,
+  query,
 }: {
   list: UseInfiniteQueryResult<InfiniteData<PostingList>>;
-  keyword: string | null;
+  query: URLSearchParams;
 }) {
+  const keyword = query.get("query");
+  const recommended = query.get("view") === "RECOMMENDED";
+
+  // 받아 둔 목록이 있어도 로그인이 끝났거나 커리어 정보를 비웠으면 보여 주지 않는다.
+  if (recommended && list.error instanceof ApiError) {
+    if (list.error.status === 401) {
+      return <LoginNeeded />;
+    }
+    if (list.error.code === "CAREER_PROFILE_REQUIRED") {
+      return <CareerNeeded />;
+    }
+  }
   if (!list.data) {
     return list.error ? <LoadFailed error={list.error} onRetry={list.refetch} /> : <Loading />;
   }
@@ -92,6 +139,15 @@ function Results({
   if (items.length === 0) {
     if (waiting) {
       return <Loading />;
+    }
+    // 검색이나 조건 없이 비었으면 추천 자체가 없는 것이다.
+    if (recommended && [...query.keys()].every((key) => key === "view" || key === "hideClosed")) {
+      return (
+        <EmptyState
+          title="추천할 공고가 없어요"
+          description="커리어 프로필에서 스킬을 추가하거나 이력서를 올려 보세요."
+        />
+      );
     }
     return (
       <div className="empty">
