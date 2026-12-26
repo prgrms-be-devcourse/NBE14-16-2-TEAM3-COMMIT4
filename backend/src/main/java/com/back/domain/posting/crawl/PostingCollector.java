@@ -11,6 +11,9 @@ import java.util.Set;
  */
 public interface PostingCollector {
 
+    /** 공공기관 채용정보 공고의 원문 링크 앞부분. AI 에 실제 글을 보내도 되는 공고를 가르는 데에도 쓴다. */
+    String PUBLIC_JOBS_PREFIX = "https://job.alio.go.kr/recruitview.do?idx=";
+
     /** 설정과 숫자 이름표에 쓰는 이름. 영문 소문자와 '-'. */
     String key();
 
@@ -47,6 +50,16 @@ public interface PostingCollector {
      */
     default Optional<String> readBody(CrawlSession session, String url) {
         return Optional.empty();
+    }
+
+    /** {@link #readBody} 를 하루에 부를 수 있는 횟수. 호출 한도가 있는 API 만 정한다. */
+    default int dailyBodyReads() {
+        return Integer.MAX_VALUE;
+    }
+
+    /** 잘 읽었는데 글이 빌 수 있는지. 참이면 빈 글을 읽기 실패로 세지 않고 그대로 돌려준다. */
+    default boolean bodyMayBeEmpty() {
+        return false;
     }
 
     /** 공고 하나를 읽는 작업. 하나가 실패해도 나머지는 계속한다. */

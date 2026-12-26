@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -16,18 +17,26 @@ import com.back.domain.ai.client.AiFailure;
 import com.back.domain.ai.client.AiReply;
 import com.back.domain.ai.client.DisabledAiClient;
 import com.back.domain.ai.entity.AiCallType;
+import com.back.domain.posting.crawl.CollectedPosting;
 import com.back.domain.posting.crawl.PostingBodyReader;
+import com.back.domain.posting.crawl.PostingSaver;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.requirement.RequirementOrganizer.Outcome;
+import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.support.IntegrationTest;
 import com.back.support.RequirementFixture;
 import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +49,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -51,6 +61,8 @@ class RequirementOrganizerTest {
     private static final String URL = "https://example.com/jobs/organize";
     private static final String BODY = "총무를 뽑습니다. 컴퓨터활용능력이 있어야 하고 성실히 협업하는 분을 찾습니다.";
     private static final String EMPTY = "{\"requirements\": []}";
+    private static final String BACHELOR =
+            "{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"대학 졸업\", \"minEducation\": \"BACHELOR\"}]}";
 
     @Autowired
     private RequirementOrganizers organizers;
@@ -67,6 +79,12 @@ class RequirementOrganizerTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Autowired
+    private PostingSaver saver;
+
     private final ScriptedAiClient aiClient = new ScriptedAiClient();
     private RequirementFixture fixture;
     private Long userId;
@@ -79,6 +97,7 @@ class RequirementOrganizerTest {
 
     @AfterEach
     void cleanUp() {
+        redis.delete(redis.keys("requirement:ai-*"));
         fixture.cleanUp();
     }
 
@@ -112,6 +131,254 @@ class RequirementOrganizerTest {
 
         assertThat(fixture.status(second)).isEqualTo("PENDING");
         verify(reader, times(1)).read(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("수집 때 코드로 넣은 학력 요건은 AI 가 정리해도 남고, AI 가 낸 학력 기준은 겹쳐 세지 않는다")
+    void keepsCollectedEducation() {
+        Long postingId = fixture.crawled("https://example.com/jobs/education");
+        jdbcTemplate.update(
+                "insert into posting_requirements (posting_id, kind, content, min_education, sort_order)"
+                        + " values (?, 'REQUIRED', '학력: 고졸 이상', 'HIGH', -1)",
+                postingId);
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
+        aiClient.reply("""
+                {"requirements": [{"kind": "REQUIRED", "content": "대학 졸업", "minEducation": "BACHELOR"}]}
+                """);
+
+        assertThat(organizers.organizer(aiClient, false, reader).organize(postingId))
+                .isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId))
+                .containsExactly("REQUIRED|학력: 고졸 이상|-|-|-|HIGH|-", "REQUIRED|대학 졸업|-|-|-|-|-");
+    }
+
+    @Test
+    @DisplayName("수집 공고의 글은 담당자 이름, 전화번호, 이메일을 빼고 보낸다")
+    void removesContactsBeforeSending() {
+        Long postingId = fixture.crawled("https://example.com/jobs/contacts");
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("""
+                ○ 사서 자격증 소지자 (홍길동 주무관 02-123-4567, hong.gd@inst.or.kr)
+                ○ 문의: 인사팀 김영희 주임
+                ○ 담당자 최민수 과장
+                ○ 채용 문의 박철수 ☎ 1588-1234
+                ○ 이영수 대리(031)555-6666, 010 1234 5678(정하늘), +82-10-9999-8888
+                ○ 지원서 hr@inst.go.kr
+                ○ 담당자 남궁민수
+                ○ 문의 선우하늘.
+                ○ 2026.01.02 ~ 2026.12.31 근무 가능자
+                ○ 경력 3년 이상 팀장 경력 우대, 담당 업무 경험자
+                """));
+        aiClient.reply(EMPTY);
+
+        assertThat(organizers.organizer(aiClient, false, reader).organize(postingId))
+                .isEqualTo(Outcome.DONE);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.content())
+                        .doesNotContain("홍길동", "김영희", "최민수", "박철수", "이영수", "정하늘", "남궁민수", "선우하늘")
+                        .doesNotContain("123-4567", "1588", "555-6666", "1234 5678", "9999", "@", "hong", "inst.")
+                        .contains("총무 담당자", "사서 자격증 소지자", "2026.01.02 ~ 2026.12.31 근무 가능자")
+                        .contains("경력 3년 이상 팀장 경력 우대, 담당 업무 경험자"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = AiFailure.class,
+            names = {"PROVIDER_ERROR", "TIMEOUT"})
+    @DisplayName("한 공고만 계속 AI 오류가 나면 세 번 뒤에는 하루 동안 건너뛰어 뒤 공고가 밀리지 않는다")
+    void stopsRetryingOnePostingForADay(AiFailure failure) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.fail(failure).fail(failure).fail(failure);
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
+        }
+        assertThat(organize(postingId)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(aiClient.prompts()).hasSize(3);
+        assertThat(redis.getExpire("requirement:ai-error:" + postingId)).isBetween(1L, 86_400L);
+    }
+
+    @Test
+    @DisplayName("저장이 계속 실패하면 세 번 뒤에는 AI 를 부르지 않는다")
+    void stopsRetryingSaveFailure() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        doThrow(new IllegalStateException()).when(requirementRepository).save(any());
+        for (int i = 0; i < 3; i++) {
+            aiClient.reply(requirements("첫 줄"));
+            assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+        }
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(aiClient.prompts()).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("무료 한도에 걸리면 그 회차는 멈추고, 몇 번이 걸려도 다음 회차에 이어 간다")
+    void resumesAfterRateLimit() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        for (int i = 0; i < 4; i++) {
+            aiClient.fail(AiFailure.RATE_LIMITED);
+            assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
+        }
+        aiClient.reply(EMPTY);
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+    }
+
+    private RequirementOrganizer reading(Long postingId, String text) {
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of(text));
+        return organizers.organizer(aiClient, false, reader);
+    }
+
+    @Test
+    @DisplayName("직급이 붙은 이름과 다른 붙임표의 전화번호는 빼고, 요건은 남긴다")
+    void removesNamesAndKeepsRequirements() {
+        Long postingId = fixture.crawled("https://example.com/jobs/names");
+        aiClient.reply(EMPTY);
+
+        reading(postingId, """
+                홍길동 팀장
+                문의 홍길동 팀장
+                ○ 인사팀 홍길동 팀장 ☎ 02-1234-5678
+                ○ 접수 02\u20111234\u20115678
+                ○ 문의: 홍길동 / 지원자격: 간호사 면허 필수
+                ○ 토익 800(필수)
+                ○ 개발 팀장 경력 3년
+                ○ 고객 문의 응대.
+                ○ 유사 업무 담당자 우대
+                홍길동 팀장: 채용 관련 안내
+                홍길동 팀장： 서류 접수
+                ○ 전문의: 내과 필수
+                ○ 채용문의: 남궁민수
+                ○ 지원문의 선우하늘.
+                ○ 내과 전문의 자격
+                """).organize(postingId);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.content())
+                        .doesNotContain("홍길동", "남궁민수", "선우하늘", "1234", "5678")
+                        .contains("지원자격: 간호사 면허 필수", "토익 800(필수)", "개발 팀장 경력 3년", "고객 문의 응대", "담당자 우대")
+                        .contains("채용 관련 안내", "서류 접수", "전문의: 내과 필수", "내과 전문의 자격"));
+    }
+
+    @Test
+    @DisplayName("연락처를 지우고 남는 글이 없으면 AI 를 부르지 않는다")
+    void doesNotAskWhenNothingIsLeft() {
+        Long postingId = fixture.crawled("https://example.com/jobs/only-contacts");
+
+        assertThat(reading(postingId, "담당자: 홍길동\n○ ☎ 02-1234-5678").organize(postingId))
+                .isEqualTo(Outcome.SKIPPED);
+
+        assertThat(aiClient.prompts()).isEmpty();
+        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "홍길동 팀장",
+                "문의 홍길동 팀장",
+                "접수 1588-1234",
+                "접수 02\u20111234\u20115678",
+                "홍길동 팀장: 채용 관련 안내",
+                "채용문의: 홍길동",
+                "담당: 홍길동에게 자격증 제출"
+            })
+    @DisplayName("답에 이름이나 전화번호가 있으면 저장하지 않는다")
+    void rejectsContactsInAnswer(String content) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(requirements(content));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "개발 팀장 경력 3년",
+                "토익 800(필수)",
+                "3\u20135년 경력",
+                "고객 문의 응대",
+                "유사 업무 담당자 우대",
+                "전문의: 내과 필수",
+                "내과 전문의 자격",
+                "담당 업무: 회계 결산"
+            })
+    @DisplayName("이름이나 연락처가 아닌 요건은 저장한다")
+    void keepsOrdinaryAnswer(String content) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(requirements(content));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
+    }
+
+    @Test
+    @DisplayName("다시 수집하는 사이에 AI 가 저장해도 학력 기준은 하나만 남는다")
+    void educationWhileOrganizing() {
+        String url = "https://example.com/jobs/education-race";
+        Long postingId = fixture.crawled(url);
+        aiClient.reply(BACHELOR);
+        RequirementOrganizer organizer = reading(postingId, "지어낸 자격 글");
+
+        transaction.executeWithoutResult(status -> {
+            // 다시 수집하는 트랜잭션이 AI 저장 전에 이미 읽기를 시작한다.
+            jdbcTemplate.queryForObject("select count(*) from posting_requirements", Integer.class);
+            assertThat(CompletableFuture.supplyAsync(() -> organizer.organize(postingId))
+                            .join())
+                    .isEqualTo(Outcome.DONE);
+            saver.save(collectedWithEducation(url));
+        });
+
+        assertThat(educations(postingId)).containsExactly("-1:HIGH", "0:-");
+    }
+
+    @Test
+    @DisplayName("AI 가 저장하는 중이면 학력을 넣는 쪽이 기다렸다가 AI 의 학력 기준을 비운다")
+    void educationWaitsForOrganizer() throws Exception {
+        String url = "https://example.com/jobs/education-lock";
+        Long postingId = fixture.crawled(url);
+        CountDownLatch locked = new CountDownLatch(1);
+
+        CompletableFuture<Void> organizing =
+                CompletableFuture.runAsync(() -> transaction.executeWithoutResult(status -> {
+                    jdbcTemplate.queryForObject(
+                            "select id from job_postings where id = ? for update", Long.class, postingId);
+                    jdbcTemplate.update(
+                            "insert into posting_requirements (posting_id, kind, content, min_education, sort_order)"
+                                    + " values (?, 'REQUIRED', '대학 졸업', 'BACHELOR', 0)",
+                            postingId);
+                    locked.countDown();
+                    LockSupport.parkNanos(Duration.ofSeconds(1).toNanos());
+                }));
+        assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+        saver.save(collectedWithEducation(url));
+        organizing.get(10, TimeUnit.SECONDS);
+
+        assertThat(educations(postingId)).containsExactly("-1:HIGH", "0:-");
+    }
+
+    private static CollectedPosting collectedWithEducation(String url) {
+        return new CollectedPosting("시험회사", "총무 담당자", null, null, null, url, null, Education.HIGH);
+    }
+
+    /** "순서:학력" 한 줄씩. */
+    private List<String> educations(Long postingId) {
+        return jdbcTemplate.queryForList(
+                "select concat(sort_order, ':', ifnull(min_education, '-')) from posting_requirements"
+                        + " where posting_id = ? order by sort_order",
+                String.class,
+                postingId);
     }
 
     @Test
@@ -265,9 +532,31 @@ class RequirementOrganizerTest {
 
         assertThat(aiClient.prompts()).isEmpty();
         assertThat(fixture.status(real)).isEqualTo("PENDING");
+    }
 
+    @Test
+    @DisplayName("실제 공고를 켜도 공공기관에서 수집한 공고만 AI 에 보낸다")
+    void onlyPublicInstitutionsWhenOn() {
+        String alio = "https://job.alio.go.kr/recruitview.do?idx=";
+        Long company = fixture.crawled("https://jobs.real-company.co.kr/on-1");
+        Long lookalike = fixture.crawled("https://job.alio.go.kr.real-company.co.kr/recruitview.do?idx=1");
+        Long imported = fixture.imported(userId, "https://jobs.real-company.co.kr/on-2", BODY);
+        // 주소가 공공기관 것이어도 사용자가 가져온 글은 무엇인지 알 수 없다.
+        Long importedAlio = fixture.imported(userId, alio + "9000001", BODY);
+        Long publicPosting = fixture.crawled(alio + "9000002");
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
+        RequirementOrganizer organizer = organizers.organizer(aiClient, true, reader);
         aiClient.reply(EMPTY);
-        assertThat(organizer(aiClient, true).organize(real)).isEqualTo(Outcome.DONE);
+
+        for (Long blocked : List.of(company, lookalike, imported, importedAlio)) {
+            assertThat(organizer.organize(blocked)).isEqualTo(Outcome.SKIPPED);
+        }
+        assertThat(organizer.targets()).contains(publicPosting).doesNotContain(company, lookalike);
+        assertThat(organizer.organize(publicPosting)).isEqualTo(Outcome.DONE);
+
+        assertThat(aiClient.prompts()).hasSize(1);
+        verify(reader, times(1)).read(anyLong(), anyString(), anyString());
     }
 
     @Test
@@ -385,12 +674,16 @@ class RequirementOrganizerTest {
     @DisplayName("AI 쪽 실패는 세 번에 넣지 않고 이번 회차를 멈춘다")
     void serviceFailuresDoNotUseUpTries(AiFailure failure) {
         Long postingId = fixture.imported(userId, URL, BODY);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             aiClient.fail(failure);
             assertThat(organize(postingId)).isEqualTo(Outcome.STOP);
         }
-        assertThat(aiClient.prompts()).hasSize(4);
         assertThat(fixture.status(postingId)).isEqualTo("FAILED");
+
+        // 하루가 지난 것처럼 한다. 30일 동안 빠지지 않는다.
+        redis.delete("requirement:ai-error:" + postingId);
+        aiClient.reply(EMPTY);
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
     }
 
     // 수집이 바뀐 값을 저장할 때처럼 해시를 바꾼다.
@@ -439,6 +732,91 @@ class RequirementOrganizerTest {
 
         assertThat(fixture.requirements(second)).containsExactly("REQUIRED|새 요건|-|-|-|-|-");
         assertThat(aiClient.prompts()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("긴 문장이 20자 이하 줄로 끊겨 온 글을 줄마다 옮긴 답은 버린다")
+    void rejectsCopiedShortLines() {
+        String body = "전국 지점의 비품 구매 계획을\n세우고 협력 업체와 단가를\n조정하며 분기마다 재고를\n점검해 본 경험이 있는 분";
+        Long postingId = fixture.imported(userId, URL, body);
+        aiClient.reply(requirements(body.split("\n")));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("수집한 공고의 자격 글은 표시 없이 줄만 나뉘어도 항목을 그대로 답할 수 있다")
+    void keepsCollectedLinesWithoutMarks() {
+        Long postingId = fixture.crawled("https://example.com/jobs/plain-lines");
+        String body = "지원 자격:\n운전면허 1종 보통 소지자\n관련 분야 경력 3년 이상\n컴퓨터활용능력 2급 이상";
+        aiClient.reply(requirements("운전면허 1종 보통 소지자", "관련 분야 경력 3년 이상", "컴퓨터활용능력 2급 이상"));
+
+        assertThat(reading(postingId, body).organize(postingId)).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId)).hasSize(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "전국 지점의 비품 구매 계획을\n세우고 협력 업체와 단가를\n조정하며 분기마다 재고를\n점검해 본 경험이 있는 분",
+                "전국 지점의 비품 구매 계획,\n협력 업체 단가 조정 및\n분기마다 재고 점검까지\n직접 맡아 본 경험이 있는 분"
+            })
+    @DisplayName("수집한 공고에서 한 문장이 줄로 나뉜 것을 줄마다 옮긴 답은 버린다")
+    void rejectsCopiedSentenceBrokenIntoCollectedLines(String sentence) {
+        Long postingId = fixture.crawled("https://example.com/jobs/broken-lines");
+        aiClient.reply(requirements(sentence.split("\n")));
+
+        assertThat(reading(postingId, "지원 자격:\n" + sentence).organize(postingId))
+                .isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "식품 제조업 공장의 원가 관리 및 결산 평가",
+                "여러 부서의 연간 예산 편성과 집행 협의",
+                "정부 지원 사업의 비용 정산과 결과 보고",
+                "지원 동기와 경력을 담은 국문 자기소개서",
+                "산업 디자인 또는 시각 디자인 관련 학과",
+                "공공 부문 정보화 사업을 맡아 거둔 성과",
+                "전국 단위의 학술 대회 운영과 진행 회의",
+                "신입 사원 직무 교육 과정의 기획과 강의"
+            })
+    @DisplayName("글머리표 없는 항목이 조사와 같은 글자로 끝나는 낱말이면 다음 줄과 따로 본다")
+    void keepsUnmarkedItemsEndingWithNouns(String item) {
+        Long postingId = fixture.crawled("https://example.com/jobs/noun-lines");
+        String next = "국내 대형 유통 업체 물류 현장 근무 경력자";
+        aiClient.reply(requirements(item, next));
+
+        assertThat(reading(postingId, "지원 자격:\n" + item + "\n" + next).organize(postingId))
+                .isEqualTo(Outcome.DONE);
+    }
+
+    @Test
+    @DisplayName("글머리표로 나눈 항목은 조사처럼 끝나도 따로 본다")
+    void keepsMarkedItemsThatEndLikeParticles() {
+        Long postingId = fixture.crawled("https://example.com/jobs/marked-lines");
+        String body = "지원 자격:\n- 제조업 원가 관리와 결산 평가\n- 부서별 예산 편성과 집행 협의\n- 정부 지원 사업 정산과 보고";
+        aiClient.reply(requirements("제조업 원가 관리와 결산 평가", "부서별 예산 편성과 집행 협의", "정부 지원 사업 정산과 보고"));
+
+        assertThat(reading(postingId, body).organize(postingId)).isEqualTo(Outcome.DONE);
+    }
+
+    @Test
+    @DisplayName("수집한 공고라도 긴 줄을 그대로 옮긴 답은 버린다")
+    void rejectsCopiedLongCollectedLines() {
+        Long postingId = fixture.crawled("https://example.com/jobs/long-lines");
+        String body = "지원 자격:\n전국 지점의 비품 구매 계획을 세우고 협력 업체와 단가를\n조정하며 분기마다 재고를 점검하고 결과를 보고해 본";
+        aiClient.reply(requirements("전국 지점의 비품 구매 계획을 세우고 협력 업체와 단가를", "조정하며 분기마다 재고를 점검하고 결과를 보고해 본"));
+
+        assertThat(reading(postingId, body).organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
     }
 
     @ParameterizedTest

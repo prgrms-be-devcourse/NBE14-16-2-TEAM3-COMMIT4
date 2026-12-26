@@ -4,14 +4,18 @@ import java.net.IDN;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** 한글 등이 그대로 든 주소를 요청하고 저장할 수 있는 ASCII 주소로 바꾼다. */
 public final class AsciiAddress {
 
+    private static final Pattern PERCENT_ENCODED = Pattern.compile("%[0-9A-Fa-f]{2}");
+
     private AsciiAddress() {}
 
-    /** 호스트는 punycode, 나머지는 %XX 로 바꾼다. 이미 바뀐 것은 그대로 둔다. 바꿀 수 없으면 비어 있다. */
+    /** 호스트는 punycode, 나머지는 %XX 로 바꾼다. 이미 바뀐 것은 다시 바꾸지 않고 대문자로만 맞춘다. 바꿀 수 없으면 비어 있다. */
     public static Optional<String> of(String url) {
         // 짝이 없는 대리 문자는 toASCIIString 이 바꾸지 못한다.
         if (!StandardCharsets.UTF_8.newEncoder().canEncode(url)) {
@@ -27,7 +31,9 @@ public final class AsciiAddress {
             if (authority != null && !authority.chars().allMatch(c -> c < 128)) {
                 uri = new URI(withAsciiHost(uri, authority));
             }
-            return Optional.of(uri.toASCIIString());
+            return Optional.of(PERCENT_ENCODED
+                    .matcher(uri.toASCIIString())
+                    .replaceAll(match -> match.group().toUpperCase(Locale.ROOT)));
         } catch (URISyntaxException | IllegalArgumentException e) {
             return Optional.empty();
         }

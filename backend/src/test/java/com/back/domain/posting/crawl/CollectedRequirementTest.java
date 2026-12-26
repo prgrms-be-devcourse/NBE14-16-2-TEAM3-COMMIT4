@@ -11,6 +11,8 @@ import com.back.support.RequirementOrganizers;
 import com.back.support.ScriptedAiClient;
 import jakarta.persistence.EntityManager;
 import java.net.URI;
+import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +81,24 @@ class CollectedRequirementTest {
         private boolean broken;
         private boolean nothing;
         private boolean officialApi;
+        private boolean notReady;
+        private boolean mayBeEmpty;
+        private int dailyReads = Integer.MAX_VALUE;
+
+        @Override
+        public boolean ready() {
+            return !notReady;
+        }
+
+        @Override
+        public boolean bodyMayBeEmpty() {
+            return mayBeEmpty;
+        }
+
+        @Override
+        public int dailyBodyReads() {
+            return dailyReads;
+        }
 
         @Override
         public Set<String> apiHosts() {
@@ -125,7 +145,12 @@ class CollectedRequirementTest {
                 aiClient,
                 false,
                 new PostingBodyReader(
-                        List.of(collector), properties, site, new RequestThrottle(() -> 0L, duration -> {}), redis));
+                        List.of(collector),
+                        properties,
+                        site,
+                        new RequestThrottle(() -> 0L, duration -> {}),
+                        redis,
+                        Clock.system(ZoneId.of("Asia/Seoul"))));
     }
 
     private Outcome organize() {
@@ -204,6 +229,54 @@ class CollectedRequirementTest {
 
         assertThat(site.requested.stream().filter(url::equals)).hasSize(3);
         assertThat(aiClient.prompts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("하루에 읽는 횟수를 다 쓰면 다른 공고도 더 요청하지 않는다")
+    void dailyReadLimit() {
+        collector.dailyReads = 2;
+        collector.nothing = true;
+        Long second = fixture.crawled(url + "-2");
+        Long third = fixture.crawled(url + "-3");
+        RequirementOrganizer organizer = organizer(true, "team@jobs.example", List.of());
+
+        assertThat(organizer.targets()).contains(postingId, second, third);
+        assertThat(organizer.organize(postingId)).isEqualTo(Outcome.SKIPPED);
+        // 마지막 호출을 쓴 뒤부터는 그 수집기의 공고를 고르지 않는다.
+        for (Long id : List.of(second, third, postingId)) {
+            assertThat(organizer.organize(id)).isEqualTo(Outcome.EXHAUSTED);
+        }
+        Long other = fixture.crawled("https://example.com/jobs/other-" + second);
+        assertThat(organizer.targets()).contains(other).doesNotContain(postingId, second, third);
+
+        assertThat(site.requested.stream().filter(requested -> requested.startsWith(url)))
+                .containsExactly(url, url + "-2");
+    }
+
+    @Test
+    @DisplayName("자격 글이 비어 있으면 AI 를 부르지 않고 요건도 만들지 않으며 다시 읽지 않는다")
+    void emptyTextsAreNotAskedOrReadAgain() {
+        collector.mayBeEmpty = true;
+        site.html(url, "<div class='description'> </div>");
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(organize()).isEqualTo(Outcome.SKIPPED);
+        }
+
+        assertThat(site.requested.stream().filter(url::equals)).hasSize(1);
+        assertThat(aiClient.prompts()).isEmpty();
+        assertThat(fixture.requirements(postingId)).isEmpty();
+        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+    }
+
+    @Test
+    @DisplayName("키가 없어 준비되지 않은 수집기의 원문은 요청하지 않는다")
+    void notReadyCollector() {
+        collector.notReady = true;
+
+        assertThat(organize()).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(site.requested).isEmpty();
     }
 
     @Test

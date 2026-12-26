@@ -8,6 +8,7 @@ import com.back.domain.ai.repository.AiCallLogRepository;
 import com.back.domain.ai.service.AiCallRequest;
 import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
+import com.back.domain.posting.crawl.ContactRemover;
 import com.back.domain.posting.crawl.PostingBodyReader;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.MatchMode;
@@ -61,6 +62,8 @@ public class RequirementOrganizer {
         FAILED,
         /** 할 일이 없거나 지금은 하지 않는다. */
         SKIPPED,
+        /** 그 수집처의 원문 읽기 한도가 다 찼다. */
+        EXHAUSTED,
         /** AI 쪽 사정으로 이번 회차는 그만둔다. */
         STOP
     }
@@ -108,6 +111,10 @@ public class RequirementOrganizer {
     // 공고 내용 때문에 나는 실패만 세 번에 넣는다. AI 쪽 장애나 설정 문제로 공고가 30일 동안 빠지지 않게 한다.
     private static final Set<AiFailure> POSTING_FAILURES =
             Set.of(AiFailure.INVALID_RESPONSE, AiFailure.REFUSED, AiFailure.TRUNCATED);
+    // 한 공고만 계속 걸려 뒤 공고가 밀리거나 저장 실패를 끝없이 다시 부르지 않게 한다. AI 장애일 수도 있어 하루만 건너뛴다.
+    private static final Set<AiFailure> TRANSIENT_FAILURES =
+            Set.of(AiFailure.PROVIDER_ERROR, AiFailure.TIMEOUT, AiFailure.SAVE_FAILED);
+    private static final Duration TRANSIENT_KEPT = Duration.ofDays(1);
     private static final Duration FAILURES_KEPT = Duration.ofDays(30);
 
     private record Target(
@@ -124,6 +131,10 @@ public class RequirementOrganizer {
         String failuresKey() {
             return "requirement:ai-failed:" + id + ":" + contentHash;
         }
+
+        String errorsKey() {
+            return "requirement:ai-error:" + id;
+        }
     }
 
     /**
@@ -135,9 +146,13 @@ public class RequirementOrganizer {
             return List.of();
         }
         boolean capFull = collectedCapReached();
+        Set<String> exhausted = bodyReader.exhaustedPrefixes();
         return jobPostingRepository.findRequirementTargets().stream()
-                .filter(target ->
-                        target.getOwnerUserId() != null || (!capFull && properties.allows(target.getSourceUrl())))
+                .filter(target -> target.getOwnerUserId() != null
+                        || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
+                // 원문 읽기 한도가 찬 수집처의 공고는 다음 날까지 고르지 않는다.
+                .filter(target -> target.getOwnerUserId() != null
+                        || exhausted.stream().noneMatch(target.getSourceUrl()::startsWith))
                 .map(JobPostingRepository.RequirementTarget::getId)
                 .toList();
     }
@@ -150,7 +165,9 @@ public class RequirementOrganizer {
         if (target.sourceType() == SourceType.USER && transaction.execute(status -> copyFromSameUrl(target))) {
             return Outcome.DONE;
         }
-        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl()) || failedTooOften(target)) {
+        if (!aiClient.isConnected()
+                || !properties.allows(target.sourceUrl(), target.ownerUserId())
+                || failedTooOften(target)) {
             return Outcome.SKIPPED;
         }
         // 상한이 찼으면 원문을 열지 않는다. 상한을 지키는 확인은 부르기 직전에 다시 한다.
@@ -167,15 +184,33 @@ public class RequirementOrganizer {
                     .read(target.id(), target.sourceUrl(), target.companyName())
                     .orElse(null);
             if (body == null) {
-                return Outcome.SKIPPED;
+                return bodyReader.exhausted(target.sourceUrl()) ? Outcome.EXHAUSTED : Outcome.SKIPPED;
             }
+        }
+        // 수집 공고의 글은 연락처를 지우고 보낸다. 가져온 공고는 본문을 그대로 보낸다.
+        if (target.sourceType() == SourceType.CRAWLED) {
+            body = ContactRemover.remove(body);
+        }
+        if (!ContactRemover.hasText(body)) {
+            // 정리할 글이 없는 공고다. 요건을 지어내지 않고, 내용이 바뀌기 전에는 다시 읽지 않는다.
+            redis.opsForValue().set(target.failuresKey(), String.valueOf(MAX_FAILURES), FAILURES_KEPT);
+            return Outcome.SKIPPED;
         }
         return ask(target, body);
     }
 
     private boolean failedTooOften(Target target) {
-        String failures = redis.opsForValue().get(target.failuresKey());
+        return reachedMax(target.failuresKey()) || reachedMax(target.errorsKey());
+    }
+
+    private boolean reachedMax(String key) {
+        String failures = redis.opsForValue().get(key);
         return failures != null && Integer.parseInt(failures) >= MAX_FAILURES;
+    }
+
+    private void countFailure(String key, Duration kept) {
+        redis.opsForValue().increment(key);
+        redis.expire(key, kept);
     }
 
     // 주인 없는 호출은 사용자 상한에 걸리지 않아 서버 전체로 막는다. 넘은 공고는 그대로 두어 다음 날 정리한다.
@@ -220,7 +255,8 @@ public class RequirementOrganizer {
 
     private Outcome ask(Target target, String body) {
         // 가져온 공고의 제목, 회사 이름, 마감일은 사용자가 고칠 수 있다. 요건은 다른 사용자에게 복사되므로 보내지 않는다.
-        String content = target.sourceType() == SourceType.USER ? body : target.title() + "\n" + body;
+        String content =
+                target.sourceType() == SourceType.USER ? body : ContactRemover.remove(target.title()) + "\n" + body;
         AiCallRequest<RequirementAnswer> request = new AiCallRequest<>(
                 AiCallType.REQUIREMENT,
                 target.ownerUserId(),
@@ -229,13 +265,13 @@ public class RequirementOrganizer {
                 INSTRUCTIONS,
                 content,
                 RequirementAnswer.class,
-                answer -> answer.isRewrittenFrom(content));
+                answer -> answer.isRewrittenFrom(content, target.sourceType() != SourceType.USER));
         try {
             aiCallService.call(request, () -> takeCollectedSlot(target), answer -> {
                 save(target, answer);
                 return AiSaved.notCounted(null);
             });
-            redis.delete(target.failuresKey());
+            redis.delete(List.of(target.failuresKey(), target.errorsKey()));
             return Outcome.DONE;
         } catch (CapReached e) {
             return Outcome.SKIPPED;
@@ -243,8 +279,9 @@ public class RequirementOrganizer {
             boolean postingFailure = POSTING_FAILURES.contains(e.getFailure());
             boolean current = transaction.execute(status -> markFailed(target));
             if (current && postingFailure) {
-                redis.opsForValue().increment(target.failuresKey());
-                redis.expire(target.failuresKey(), FAILURES_KEPT);
+                countFailure(target.failuresKey(), FAILURES_KEPT);
+            } else if (TRANSIENT_FAILURES.contains(e.getFailure())) {
+                countFailure(target.errorsKey(), TRANSIENT_KEPT);
             }
             // 저장 실패는 AI 쪽 문제가 아니어서 다음 공고를 이어서 한다.
             return postingFailure || e.getFailure() == AiFailure.SAVE_FAILED ? Outcome.FAILED : Outcome.STOP;
@@ -271,6 +308,8 @@ public class RequirementOrganizer {
             return;
         }
         clear(postingId);
+        boolean educationCollected = requirementRepository.findByPostingIdOrderBySortOrderAscIdAsc(postingId).stream()
+                .anyMatch(row -> row.getSortOrder() == PostingRequirement.COLLECTED_EDUCATION_ORDER);
         Map<String, TalentTag> talentTags = talentTagRepository.findAll().stream()
                 .collect(Collectors.toMap(TalentTag::getName, Function.identity()));
         int order = 0;
@@ -286,7 +325,7 @@ public class RequirementOrganizer {
                             : null,
                     skills.isEmpty() ? null : item.matchMode() == null ? MatchMode.ANY : item.matchMode(),
                     years != null && years >= 0 && years <= 60 ? years : null,
-                    item.minEducation(),
+                    educationCollected ? null : item.minEducation(),
                     order++));
             skills.forEach((skill, minScore) ->
                     requirementSkillRepository.save(new PostingRequirementSkill(requirement, skill, minScore)));
@@ -332,7 +371,7 @@ public class RequirementOrganizer {
 
     // 요건이 바뀌면 그 요건으로 계산해 둔 추천 점수도 맞지 않는다.
     private void clear(long postingId) {
-        jobPostingRepository.deleteRequirements(postingId);
+        jobPostingRepository.deleteOrganizedRequirements(postingId);
         jobPostingRepository.clearRecommendations(postingId);
     }
 }

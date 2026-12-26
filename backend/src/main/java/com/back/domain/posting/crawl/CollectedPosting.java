@@ -1,5 +1,6 @@
 package com.back.domain.posting.crawl;
 
+import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import java.time.LocalDate;
 
@@ -13,6 +14,7 @@ import java.time.LocalDate;
  * @param deadline 마감일. 상시 채용이면 null
  * @param sourceUrl 원문 링크
  * @param jobCategory 직무. 수집처의 분류로 분명할 때만 넣고, 모르면 null
+ * @param minEducation 지원할 수 있는 가장 낮은 학력. 수집처가 값으로 알려 줄 때만 넣고, 무관하거나 모르면 null
  */
 public record CollectedPosting(
         String companyName,
@@ -21,7 +23,20 @@ public record CollectedPosting(
         String experience,
         LocalDate deadline,
         String sourceUrl,
-        JobCategory jobCategory) {
+        JobCategory jobCategory,
+        Education minEducation) {
+
+    /** 학력을 알 수 없는 수집처. */
+    public CollectedPosting(
+            String companyName,
+            String title,
+            String regionName,
+            String experience,
+            LocalDate deadline,
+            String sourceUrl,
+            JobCategory jobCategory) {
+        this(companyName, title, regionName, experience, deadline, sourceUrl, jobCategory, null);
+    }
 
     /** 직무를 알 수 없는 수집처. */
     public CollectedPosting(
