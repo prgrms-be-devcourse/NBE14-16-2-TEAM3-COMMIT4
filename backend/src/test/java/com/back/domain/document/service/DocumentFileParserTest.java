@@ -3,15 +3,21 @@ package com.back.domain.document.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.back.domain.document.support.TestFiles;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
+import com.sun.management.ThreadMXBean;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,15 +32,21 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 class DocumentFileParserTest {
@@ -132,6 +144,34 @@ class DocumentFileParserTest {
         assertUnsupported(fileName, content);
     }
 
+    /** 기대하는 글은 서버 안에서 바로 뽑던 때(CM4-84 전)의 결과를 그대로 적은 것이다. */
+    static Stream<Arguments> extractedTexts() throws Exception {
+        return Stream.of(
+                Arguments.of("pdf", "application/pdf", TestFiles.pdf(), "Sample document"),
+                Arguments.of("doc", "application/msword", TestFiles.doc(), "Sample document 샘플 문서 글자"),
+                Arguments.of("docx", DOCX, TestFiles.docx(), "Sample document 샘플 문서"),
+                Arguments.of("ppt", "application/vnd.ms-powerpoint", TestFiles.ppt(), "Sample document"),
+                Arguments.of("pptx", PPTX, TestFiles.pptx(), "Sample document"),
+                Arguments.of(
+                        "html",
+                        "text/html",
+                        TestFiles.html("<h1>이력서</h1><p>한글 문장 😀</p><ul><li>하나</li><li>둘</li></ul>"),
+                        "이력서\n한글 문장 😀\n\t하나\n\t둘"),
+                Arguments.of(
+                        "EUC-KR html",
+                        "text/html",
+                        "<html><head><meta charset=\"euc-kr\"></head><body>한글 이력서</body></html>"
+                                .getBytes(Charset.forName("EUC-KR")),
+                        "한글 이력서"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("extractedTexts")
+    @DisplayName("정상 파일에서 뽑은 글은 띄어쓰기와 줄바꿈까지 정해진 것과 같다")
+    void exactText(String description, String mimeType, byte[] content, String expected) {
+        assertThat(extract(mimeType, content)).contains(expected);
+    }
+
     @Test
     @DisplayName("10만 자가 넘는 문서도 끝까지 뽑는다")
     void longText() {
@@ -192,8 +232,11 @@ class DocumentFileParserTest {
     @Test
     @DisplayName("정상 PDF 는 여러 명이 한꺼번에 올려도 모두 글자를 뽑는다")
     void concurrentNormalFiles() throws Exception {
-        assertThat(extractTogether("application/pdf", TestFiles.pdf(), 30))
+        // 파일마다 프로세스를 켜서 1초쯤 걸리고 2개씩 돈다. 느린 컴퓨터에서도 20초 안에 끝날 만큼만 올린다.
+        assertThat(extractTogether("application/pdf", TestFiles.pdf(), 8))
                 .allSatisfy(text -> assertThat(text).contains(TestFiles.TEXT));
+        // 20초 안에 끝낼 수 있는 25개쯤은 대기열이 차서 거절되면 안 된다
+        assertThat(DocumentFileParser.QUEUE_SIZE).isGreaterThanOrEqualTo(25);
     }
 
     private List<Optional<String>> extractTogether(String mimeType, byte[] content, int count) throws Exception {
@@ -281,31 +324,198 @@ class DocumentFileParserTest {
 
     // ---------- 시간 제한 ----------
 
-    @Test
-    @DisplayName("작지만 오래 걸리게 만든 PDF 는 제한 시간에 포기한다")
-    void slowPdf() throws Exception {
-        byte[] content = TestFiles.slowPdf(200);
+    static Stream<Arguments> badPdfs() throws Exception {
+        return Stream.of(
+                Arguments.of("내용 하나를 200쪽이 함께 쓴다", TestFiles.slowPdf(200)),
+                Arguments.of("한 쪽에서 그림틀을 150번 그린다", TestFiles.formPdf()),
+                Arguments.of("글꼴의 글자표를 끝없이 다시 쓴다", TestFiles.fontMapPdf()),
+                Arguments.of("글자를 300만 개 그린다", TestFiles.manyGlyphsPdf()));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("badPdfs")
+    @DisplayName("나쁜 PDF 2개를 동시에 올려도 제한 시간 뒤 스레드가 비고, 다음 정상 문서는 글자를 뽑는다")
+    void badPdf(String description, byte[] content) throws Exception {
         assertThat(content.length).isLessThan(100_000);
-        DocumentFileParser shortParser = new DocumentFileParser(Duration.ofMillis(500));
+        Duration timeout = Duration.ofSeconds(2);
+        DocumentFileParser shortParser = new DocumentFileParser(timeout);
 
-        try {
-            long start = System.nanoTime();
-            assertThat(shortParser.extractText("application/pdf", file(content)))
-                    .isEmpty();
-            assertThat(Duration.ofNanos(System.nanoTime() - start))
-                    .isBetween(Duration.ofMillis(500), Duration.ofSeconds(3));
+        try (ExecutorService callers = Executors.newCachedThreadPool()) {
+            // 글자가 많은 PDF 는 제한 시간보다 먼저 메모리 한도에 걸려 끝날 수도 있다
+            assertThat(callAll(callers, shortParser, file(content), DocumentFileParser.THREADS))
+                    .allMatch(waited -> waited.compareTo(timeout.multipliedBy(3)) < 0);
+            assertThreadsBecomeFree(shortParser);
 
-            // 포기한 추출은 다음 쪽에서 멈춘다. 계속 돌면(약 1분) 스레드 2개가 묶여 다른 사람의 추출도 모두 실패한다.
-            assertThat(shortParser.extractText("application/pdf", file(content)))
-                    .isEmpty();
+            // 같은 parser 로 바로 다음 정상 문서를 뽑는다. 느린 컴퓨터에서는 짧은 제한 시간을 넘길 수 있어 몇 번 더 해 본다.
             Optional<String> next = Optional.empty();
-            for (int i = 0; i < 20 && next.isEmpty(); i++) {
-                next = shortParser.extractText("text/html", file(TestFiles.html("next")));
+            for (int i = 0; i < 5 && next.isEmpty(); i++) {
+                next = shortParser.extractText("application/pdf", file(TestFiles.pdf()));
             }
-            assertThat(next).contains("next");
+            assertThat(next).contains(TestFiles.TEXT);
         } finally {
             shortParser.close();
         }
+    }
+
+    @Test
+    @DisplayName("글자를 아주 많이 그리는 PDF 를 읽어도 서버의 메모리는 쓰지 않는다")
+    void manyGlyphs() throws Exception {
+        ThreadMXBean threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        byte[] content = TestFiles.manyGlyphsPdf();
+        long before = threads.getTotalThreadAllocatedBytes();
+
+        assertThat(extractTogether("application/pdf", content, 2)).containsOnly(Optional.empty());
+
+        // 서버 안에서 읽으면 하나에 500MB 를 넘게 쓴다
+        assertThat(threads.getTotalThreadAllocatedBytes() - before).isLessThan(100L * 1024 * 1024);
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "윈도우에서는 자바가 다른 프로세스의 인자를 알려 주지 않는다")
+    @DisplayName("제한 시간이 지나거나 서버가 꺼지면 추출 프로세스와 임시 폴더가 남지 않는다")
+    void cleanUp() throws Exception {
+        for (boolean shutdown : new boolean[] {false, true}) {
+            DocumentFileParser current = new DocumentFileParser(Duration.ofSeconds(shutdown ? 20 : 2));
+            try (ExecutorService callers = Executors.newCachedThreadPool()) {
+                Future<Optional<String>> result =
+                        callers.submit(() -> current.extractText("application/pdf", file(TestFiles.formPdf())));
+                ProcessHandle extractor = await().until(DocumentFileParserTest::extractor, Optional::isPresent)
+                        .orElseThrow();
+                Path folder = extractorFolder(extractor).orElseThrow();
+                assertThat(folder).exists();
+
+                if (shutdown) {
+                    current.close();
+                }
+
+                assertThat(result.get()).isEmpty();
+                assertThreadsBecomeFree(current);
+                assertThat(extractor.isAlive()).isFalse();
+                assertThat(folder).doesNotExist();
+            } finally {
+                current.close();
+            }
+        }
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "윈도우에서는 자바가 다른 프로세스의 인자를 알려 주지 않는다")
+    @DisplayName("정상 파일의 글자를 뽑은 뒤에도 추출 프로세스와 임시 폴더가 남지 않는다")
+    void cleanUpAfterSuccess() throws Exception {
+        try (ExecutorService callers = Executors.newCachedThreadPool()) {
+            Future<Optional<String>> result = callers.submit(() -> extract("application/pdf", TestFiles.pdf()));
+            ProcessHandle extractor = await().until(DocumentFileParserTest::extractor, Optional::isPresent)
+                    .orElseThrow();
+            Path folder = extractorFolder(extractor).orElseThrow();
+
+            assertThat(result.get()).contains(TestFiles.TEXT);
+            assertThat(extractor.isAlive()).isFalse();
+            assertThat(folder).doesNotExist();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"추출하는 중", "결과를 쓰는 중", "결과를 쓴 직후"})
+    @DisplayName("서버와 연결이 끊기면 추출 프로세스가 임시 폴더를 지우고 끝난다")
+    void serverGone(String moment, @TempDir Path parent) throws Exception {
+        boolean extracting = moment.equals("추출하는 중");
+        Path folder = Files.createDirectory(parent.resolve("work"));
+        Path input = folder.resolve("input");
+        Path output = folder.resolve("output");
+        // 글이 길어야 쓰는 도중에 끊을 수 있다
+        Files.write(input, extracting ? TestFiles.formPdf() : TestFiles.html("가".repeat(9_000_000)));
+        if (moment.equals("결과를 쓰는 중")) {
+            // 폴더를 지우는 데 시간이 걸리게 해서, 다 쓴 쪽이 지우는 도중에 프로세스를 끝내 버리는지 본다
+            for (int i = 0; i < 5_000; i++) {
+                Files.createFile(folder.resolve("other" + i));
+            }
+        }
+        Process process =
+                DocumentFileParser.startExtractor(folder, extracting ? "application/pdf" : "text/html", input, output);
+        try {
+            switch (moment) {
+                case "추출하는 중" ->
+                    assertThat(process.waitFor(1, TimeUnit.SECONDS)).isFalse();
+                case "결과를 쓰는 중" -> {
+                    while (process.isAlive()
+                            && isEmptyOrMissing(folder.resolve("output.writing"))
+                            && isEmptyOrMissing(output)) {
+                        Thread.onSpinWait();
+                    }
+                }
+                default -> {
+                    await().until(() -> Files.exists(output) || !process.isAlive());
+                    // 서버가 읽고 정리할 때까지 스스로 끝나지 않는다
+                    assertThat(process.waitFor(500, TimeUnit.MILLISECONDS)).isFalse();
+                }
+            }
+
+            process.getOutputStream().close(); // 서버가 죽으면 이 연결이 끊긴다
+
+            assertThat(process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(folder).doesNotExist();
+        } finally {
+            process.destroyForcibly().onExit().join();
+        }
+    }
+
+    private static boolean isEmptyOrMissing(Path file) {
+        return file.toFile().length() == 0;
+    }
+
+    @Test
+    @DisplayName("추출 프로세스를 켜지 못해도 예외를 던지지 않고 추출 실패로 본다")
+    void extractorNotStarted() {
+        String javaHome = System.getProperty("java.home");
+        System.setProperty("java.home", "/no-such-java");
+        try {
+            assertThat(extract("text/html", TestFiles.html("text"))).isEmpty();
+        } finally {
+            System.setProperty("java.home", javaHome);
+        }
+        assertThat(extract("text/html", TestFiles.html("text"))).contains("text");
+    }
+
+    @Test
+    @DisplayName("추출 프로세스가 쓴 결과도 길이와 파일 종류를 다시 확인한다")
+    void untrustedResult(@TempDir Path folder) throws Exception {
+        Path output = folder.resolve("output");
+        assertThatThrownBy(() -> DocumentFileParser.readResult(output)).isInstanceOf(IOException.class);
+
+        Files.writeString(output, "a".repeat(DocumentFileParser.MAX_TEXT_LENGTH));
+        assertThat(DocumentFileParser.readResult(output)).hasSize(DocumentFileParser.MAX_TEXT_LENGTH);
+
+        Files.writeString(output, "a", StandardOpenOption.APPEND);
+        assertThatThrownBy(() -> DocumentFileParser.readResult(output)).isInstanceOf(IOException.class);
+
+        Files.write(output, new byte[DocumentFileParser.MAX_TEXT_LENGTH * 3 + 1]);
+        assertThatThrownBy(() -> DocumentFileParser.readResult(output)).isInstanceOf(IOException.class);
+
+        Files.delete(output);
+        Files.createDirectory(output);
+        assertThatThrownBy(() -> DocumentFileParser.readResult(output)).isInstanceOf(IOException.class);
+    }
+
+    /** 이 테스트가 켠 추출 프로세스 하나. 옵션을 담은 파일(@.../document-extract-숫자/arguments)로 알아본다. */
+    private static Optional<ProcessHandle> extractor() {
+        return ProcessHandle.current()
+                .children()
+                .filter(child -> extractorFolder(child).isPresent())
+                .findFirst();
+    }
+
+    private static Optional<Path> extractorFolder(ProcessHandle process) {
+        return process.info().arguments().stream()
+                .flatMap(Arrays::stream)
+                .filter(argument -> argument.startsWith("@") && argument.contains("document-extract-"))
+                .map(argument -> Path.of(argument.substring(1)).getParent())
+                .findFirst();
+    }
+
+    private static void assertThreadsBecomeFree(DocumentFileParser parser) {
+        ThreadPoolExecutor executor = (ThreadPoolExecutor) ReflectionTestUtils.getField(parser, "executor");
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(executor.getActiveCount()).isZero());
     }
 
     @Test
@@ -346,12 +556,8 @@ class DocumentFileParserTest {
             } finally {
                 release.countDown();
             }
-            // 묶였던 추출이 끝나면 다시 정상으로 뽑는다. 처음에는 Tika 를 준비하느라 제한 시간을 넘길 수 있어 몇 번 더 해 본다.
-            Optional<String> text = Optional.empty();
-            for (int i = 0; i < 20 && text.isEmpty(); i++) {
-                text = shortParser.extractText("text/html", file(TestFiles.html("again")));
-            }
-            assertThat(text).contains("again");
+            // 묶였던 추출이 끝나면 스레드가 다시 빈다
+            assertThreadsBecomeFree(shortParser);
         } finally {
             shortParser.close();
         }
