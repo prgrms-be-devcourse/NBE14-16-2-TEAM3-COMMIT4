@@ -535,28 +535,43 @@ class RequirementOrganizerTest {
     }
 
     @Test
-    @DisplayName("실제 공고를 켜면 수집한 공고를 AI 에 보내고, 가져온 공고는 보내지 않는다")
-    void onlyCollectedPostingsWhenOn() {
+    @DisplayName("실제 공고를 켜면 수집한 공고와 가져온 공고를 모두 AI 에 보낸다")
+    void collectedAndImportedPostingsWhenOn() {
         String alio = "https://job.alio.go.kr/recruitview.do?idx=";
         Long company = fixture.crawled("https://jobs.real-company.co.kr/on-1");
         Long imported = fixture.imported(userId, "https://jobs.real-company.co.kr/on-2", BODY);
-        // 주소가 공공기관 것이어도 사용자가 가져온 글은 무엇인지 알 수 없다.
-        Long importedAlio = fixture.imported(userId, alio + "9000001", BODY);
         Long publicPosting = fixture.crawled(alio + "9000002");
         PostingBodyReader reader = mock(PostingBodyReader.class);
         when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
         RequirementOrganizer organizer = organizers.organizer(aiClient, true, reader);
-        aiClient.reply(EMPTY).reply(EMPTY);
+        aiClient.reply(EMPTY).reply(EMPTY).reply(EMPTY);
 
-        for (Long blocked : List.of(imported, importedAlio)) {
-            assertThat(organizer.organize(blocked)).isEqualTo(Outcome.SKIPPED);
+        assertThat(organizer.targets().ids()).contains(company, imported, publicPosting);
+        for (Long postingId : List.of(company, imported, publicPosting)) {
+            assertThat(organizer.organize(postingId)).isEqualTo(Outcome.DONE);
         }
-        assertThat(organizer.targets().ids()).contains(company, publicPosting);
-        assertThat(organizer.organize(company)).isEqualTo(Outcome.DONE);
-        assertThat(organizer.organize(publicPosting)).isEqualTo(Outcome.DONE);
 
-        assertThat(aiClient.prompts()).hasSize(2);
+        assertThat(aiClient.prompts()).hasSize(3);
+        // 가져온 공고는 저장해 둔 본문을 쓰고 원문을 다시 열지 않는다.
         verify(reader, times(2)).read(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("가져온 공고의 담당자 이름과 연락처는 빼고 보내고, 저장한 본문은 그대로 둔다")
+    void removesContactFromImportedPosting() {
+        String body = BODY + "\n담당자: 홍길동\n문의 02-123-4567, hong@real-company.co.kr";
+        Long imported = fixture.imported(userId, "https://jobs.real-company.co.kr/contact", body);
+        aiClient.reply(EMPTY);
+
+        assertThat(organizer(aiClient, true).organize(imported)).isEqualTo(Outcome.DONE);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt ->
+                        assertThat(prompt.content()).contains("컴퓨터활용능력").doesNotContain("홍길동", "02-123-4567", "hong@"));
+        assertThat(jdbcTemplate.queryForObject(
+                        "select description from job_postings where id = ?", String.class, imported))
+                .isEqualTo(body);
     }
 
     @Test

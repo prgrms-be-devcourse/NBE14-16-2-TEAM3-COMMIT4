@@ -165,8 +165,8 @@ public class RequirementOrganizer {
         skipped.addAll(bodyReader.pausedPrefixes());
         skipped.addAll(bodyReader.exhaustedPrefixes());
         List<JobPostingRepository.RequirementTarget> targets = jobPostingRepository.findRequirementTargets().stream()
-                .filter(target -> target.getOwnerUserId() != null
-                        || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
+                .filter(target ->
+                        target.getOwnerUserId() != null || (!capFull && properties.allows(target.getSourceUrl())))
                 .filter(target -> target.getOwnerUserId() != null
                         || skipped.stream().noneMatch(target.getSourceUrl()::startsWith))
                 .toList();
@@ -197,9 +197,7 @@ public class RequirementOrganizer {
         if (target.sourceType() == SourceType.USER && transaction.execute(status -> copyFromSameUrl(target))) {
             return Outcome.DONE;
         }
-        if (!aiClient.isConnected()
-                || !properties.allows(target.sourceUrl(), target.ownerUserId())
-                || failedTooOften(target)) {
+        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl()) || failedTooOften(target)) {
             return Outcome.SKIPPED;
         }
         // 상한이 찼으면 원문을 열지 않는다. 상한을 지키는 확인은 부르기 직전에 다시 한다.
@@ -222,10 +220,8 @@ public class RequirementOrganizer {
                 return bodyReader.exhausted(target.sourceUrl()) ? Outcome.EXHAUSTED : Outcome.SKIPPED;
             }
         }
-        // 수집 공고의 글은 연락처를 지우고 보낸다. 가져온 공고는 본문을 그대로 보낸다.
-        if (target.sourceType() == SourceType.CRAWLED) {
-            body = ContactRemover.remove(body);
-        }
+        // 누가 넣은 글이든 연락처를 지우고 보낸다. 저장해 둔 본문은 바꾸지 않는다.
+        body = ContactRemover.remove(body);
         if (!ContactRemover.hasText(body)) {
             // 정리할 글이 없는 공고다. 요건을 지어내지 않고, 내용이 바뀌기 전에는 다시 읽지 않는다.
             redis.opsForValue().set(target.failuresKey(), String.valueOf(MAX_FAILURES), FAILURES_KEPT);
