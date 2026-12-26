@@ -1,0 +1,18 @@
+/* popover 속성이 붙이는 브라우저 기본 배치(가운데, 테두리)를 지운다. 모양은 공용 .toast 가 정한다. */
+.layer {
+  top: auto;
+  right: auto;
+  border: 0;
+  /* 왼쪽 절반만 쓰지 않고 공용 .toast 의 max-width 까지 넓어지게 한다. */
+  width: max-content;
+  overflow-wrap: break-word;
+}
+
+/* 화면에는 보이지 않고 화면 낭독기만 읽는다. */
+.announce {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

@@ -149,6 +149,25 @@ public class DocumentFixture {
                 "insert into applications (user_id, posting_id, status) values (?, ?, ?)", userId, postingId, status);
     }
 
+    /** 요건 정리가 끝난 공고를 새 회사와 함께 넣는다. ownerUserId 가 있으면 그 사용자가 가져온 공고다. */
+    public Long addPosting(Long ownerUserId, String companyName, String postingTitle) {
+        Long companyId = insert("insert into companies (name) values (?)", companyName);
+        companyIds.add(companyId);
+        return insert(
+                "insert into job_postings (company_id, owner_user_id, source_type, title, source_url, requirement_status)"
+                        + " values (?, ?, ?, ?, ?, 'DONE')",
+                companyId,
+                ownerUserId,
+                ownerUserId == null ? "CRAWLED" : "USER",
+                postingTitle,
+                "https://example.com/" + UUID.randomUUID());
+    }
+
+    /** 있는 공고의 지원을 넣는다. */
+    public Long addApplication(Long userId, Long postingId) {
+        return insert("insert into applications (user_id, posting_id) values (?, ?)", userId, postingId);
+    }
+
     public Long attach(Long applicationId, String docType, Long versionId) {
         return insert(
                 "insert into application_documents (application_id, doc_type, source_version_id) values (?, ?, ?)",
@@ -180,7 +199,8 @@ public class DocumentFixture {
                 fileId);
     }
 
-    private Long insert(String sql, Object... values) {
+    /** 행 하나를 넣고 만들어진 id 를 준다. */
+    public Long insert(String sql, Object... values) {
         KeyHolder key = new GeneratedKeyHolder();
         jdbc.update(
                 connection -> {

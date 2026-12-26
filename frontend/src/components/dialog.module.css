@@ -1,0 +1,21 @@
+.description {
+  margin: var(--space-3) 0 var(--space-8);
+}
+
+.tag {
+  margin-bottom: 10px;
+}
+
+.actions {
+  justify-content: flex-end;
+}
+
+/* 띄어쓰기 없는 긴 파일 이름이 창을 옆으로 밀지 않게 한다. */
+.card {
+  overflow-wrap: break-word;
+}
+
+.waiting {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
