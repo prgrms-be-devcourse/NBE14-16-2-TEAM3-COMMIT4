@@ -135,12 +135,13 @@ public class DocumentReviewService {
                 .filter(item -> item.id() == null)
                 .forEach(item -> review.addExperience(item.content(), ItemOrigin.USER));
         normalizedDocumentRepository.flush(); // 새 경험의 id 가 응답에 들어가야 한다
-        if (isBase(review.getDocumentVersion())) {
+        Long versionId = review.getDocumentVersion().getId();
+        DocumentReviewResponse response = toResponse(
+                review, reviewStatusReader.find(List.of(versionId)).getOrDefault(versionId, ReviewStatus.DONE));
+        if (response.isBase()) {
             eventPublisher.publishEvent(new RecommendationStale.User(userId));
         }
-        Long versionId = review.getDocumentVersion().getId();
-        return toResponse(
-                review, reviewStatusReader.find(List.of(versionId)).getOrDefault(versionId, ReviewStatus.DONE));
+        return response;
     }
 
     private void lockUser(Long userId) {
