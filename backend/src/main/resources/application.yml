@@ -89,6 +89,7 @@ app:
       moloco: { company: 몰로코 }
       casetify: { company: 케이스티파이 }
       sendbird: { company: 센드버드, link-prefix: "https://sendbird.com/careers?gh_jid=" }
+      coupang: { company: 쿠팡, link-prefix: "https://www.coupang.jobs/en/jobs/?gh_jid=" }
     lever:
       zoyi: { company: 채널톡 }
       matchgroup: { company: 매치그룹 }
@@ -99,6 +100,105 @@ app:
     blocked-companies: ${CRAWL_BLOCKED_COMPANIES:}
     # 이름까지 지워 달라고 한 회사. 내린 공고의 회사 이름도 가린다
     name-hidden-companies: ${CRAWL_NAME_HIDDEN_COMPANIES:}
+  posting-import:
+    # 한 사람이 하루에 주소로 새로 가져올 수 있는 공고 수
+    daily-limit: ${POSTING_IMPORT_DAILY_LIMIT:30}
+    # 약관이 금지했거나 읽지 않기로 정한 곳. 적은 이름과 그 하위 주소를 읽지 않고, 수집하지 않는 곳의 기록과 같이 고친다
+    blocked-hosts:
+      - 3billion.io
+      - about.myrealtrip.com
+      - aboutcoupang.com
+      - airsmedical.notion.site
+      - autocrypt.io
+      - bitmax.im
+      - blankcorp.kr
+      - bucketplace.com
+      - buzzvil.com
+      - campfireani.com
+      - career.barogo.com
+      - career.gangnamunni.com
+      - career.hyundai-autoever.com
+      - career.kakaopaysec.com
+      - career.kakaostyle.com
+      - career.spartaclub.kr
+      - career.woowahan.com
+      - career.wrtn.io
+      - careers.bankwareglobal.com
+      - careers.codeit.com
+      - careers.devsisters.com
+      - careers.hybecorp.com
+      - careers.jnj.com
+      - careers.kakaoent.com
+      - careers.kakaoenterprise.com
+      - careers.kakaopay.com
+      - careers.lg.com
+      - careers.sktelecom.com
+      - careers.smilegate.com
+      - careers.upstage.ai
+      - careers.yanolja.co
+      - celltrion.recruiter.co.kr
+      - cj.net
+      - clo-set.com
+      - company.doctornow.co.kr
+      - corporate.sentbe.com
+      - daangn.com
+      - dongwon-recruit.com
+      - dongwon.com
+      - elice.io
+      - elice.page
+      - energyx.ai
+      - greetinghr.com
+      - hanwhain.com
+      - hlbpharma.co.kr
+      - hypebeast.kr
+      - igaworks.com
+      - jennifersoft.com
+      - job.shinsegae.com
+      - jobisnvillains.com
+      - jobkorea.co.kr
+      - jumpit.co.kr
+      - kcd.co.kr
+      - kisti.re.kr
+      - konantech.com
+      - kr.thisiseng.com
+      - labgenomics.co.kr
+      - lablup.com
+      - liner.com
+      - moloco.com
+      - musinsacareers.com
+      - ninehire.com
+      - ninehire.site
+      - pmirnc.com
+      - quadminers.com
+      - rainbow-robotics.com
+      - recruit.ab180.co
+      - recruit.chamc.co.kr
+      - recruit.coinonecorp.com
+      - recruit.eduwill.net
+      - recruit.ehyundai.com
+      - recruit.hd.com
+      - recruit.kakaogames.com
+      - recruit.navercloudcorp.com
+      - recruit.navercorp.com
+      - recruit.naverfincorp.com
+      - recruit.naverlabs.com
+      - recruit.naverz-corp.com
+      - recruit.snowcorp.com
+      - recruit.webtoonscorp.com
+      - rocketpunch.com
+      - samsungcareers.com
+      - saramin.co.kr
+      - scatterlab.co.kr
+      - skbroadband.com
+      - skcareers.com
+      - soomgo.team
+      - spacebring.com
+      - talent.hyundai.com
+      - team.backpac.kr
+      - thedotscorp.com
+      - thewc.co.kr
+      - toss.im
+      - wanted.co.kr
   cors:
     # 쉼표로 나눠 여러 개를 넣을 수 있다. 예: http://localhost:3000,https://example.com
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
@@ -112,6 +212,17 @@ app:
       ttl: 14d
       # 쿠키에 Secure 를 붙인다. 브라우저는 http://localhost 에서도 받는다.
       cookie-secure: true
+    # 소셜 로그인 앱 키. 비워 두면 앱은 켜지고 그 제공자의 로그인만 실패한다. 값은 환경변수로만 넣는다.
+    social:
+      kakao:
+        client-id: ${KAKAO_CLIENT_ID:}
+        client-secret: ${KAKAO_CLIENT_SECRET:}
+      naver:
+        client-id: ${NAVER_CLIENT_ID:}
+        client-secret: ${NAVER_CLIENT_SECRET:}
+      google:
+        client-id: ${GOOGLE_CLIENT_ID:}
+        client-secret: ${GOOGLE_CLIENT_SECRET:}
   ai:
     # 한 사람이 하루에 쓸 수 있는 횟수. 공고 요건 정리(REQUIREMENT)는 한도가 없어 적지 않는다.
     daily-limits:

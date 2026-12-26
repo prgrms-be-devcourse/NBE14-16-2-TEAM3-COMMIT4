@@ -10,6 +10,7 @@ import com.back.domain.posting.crawl.PostingBodyReader;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.repository.PostingRequirementSkillRepository;
+import com.back.domain.posting.requirement.RequirementCopier;
 import com.back.domain.posting.requirement.RequirementOrganizer;
 import com.back.domain.posting.requirement.RequirementProperties;
 import com.back.domain.reference.repository.SkillRepository;
@@ -24,6 +25,7 @@ import java.time.ZoneId;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
@@ -68,6 +70,12 @@ public class RequirementOrganizers {
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    private RequirementCopier requirementCopier;
+
+    @Autowired
+    private ApplicationEventPublisher events;
+
     public RequirementOrganizer organizer(
             AiClient aiClient, boolean realPostingsEnabled, PostingBodyReader bodyReader) {
         return organizer(aiClient, realPostingsEnabled, Integer.MAX_VALUE, bodyReader);
@@ -93,6 +101,7 @@ public class RequirementOrganizers {
                 aiCallService,
                 new RequirementProperties(realPostingsEnabled, collectedDailyCap),
                 bodyReader,
+                requirementCopier,
                 aiCallLogRepository,
                 clock,
                 jobPostingRepository,
@@ -102,6 +111,7 @@ public class RequirementOrganizers {
                 talentTagRepository,
                 transaction,
                 entityManager,
-                redis);
+                redis,
+                events);
     }
 }

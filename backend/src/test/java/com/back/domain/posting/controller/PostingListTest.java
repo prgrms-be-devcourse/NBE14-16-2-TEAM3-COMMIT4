@@ -105,29 +105,120 @@ class PostingListTest {
         JobPosting soon3 = crawled(today.plusDays(1));
         JobPosting open3 = crawled(null);
 
+        assertThat(readAll(2, true, 7))
+                .containsExactlyElementsOf(idsOf(List.of(soon1, soon2, soon3, later, open1, open2, open3)));
+        // 커서 모양은 배포 전과 같다. 마지막이 마감일 있는 공고면 "날짜_id", 상시 채용이면 "_id" 다.
+        filtered("size", "1").andExpect(jsonPath("$.data.nextCursor").value(today.plusDays(1) + "_" + soon1.getId()));
+        filtered("size", "5").andExpect(jsonPath("$.data.nextCursor").value("_" + open1.getId()));
+    }
+
+    @Test
+    @DisplayName("hideClosed=false 는 접수 중과 마감을 넘나들며 겹치거나 빠짐 없이 이어 받는다")
+    void pagesWithClosed() throws Exception {
+        List<JobPosting> expected = mixedPostings();
+
+        // 1개씩이면 모든 자리에서, 5개씩이면 접수 중의 마지막에서 한 쪽이 끝난다.
+        for (int size : List.of(1, 2, 5)) {
+            assertThat(readAll(size, false, expected.size())).containsExactlyElementsOf(idsOf(expected));
+        }
+    }
+
+    @Test
+    @DisplayName("접수 중인 공고에 원문이 내려간 시각이 남아 있어도 id 순으로 겹치거나 빠짐 없이 이어 받는다")
+    void openWithRemovedAt() throws Exception {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        JobPosting first = crawled(today);
+        JobPosting second = crawled(today);
+        em.flush();
+        jdbc.update("update job_postings set source_removed_at = ? where id = ?", today.atStartOfDay(), second.getId());
+        em.clear();
+
+        assertThat(readAll(1, false, 2)).containsExactlyElementsOf(idsOf(List.of(first, second)));
+    }
+
+    @Test
+    @DisplayName("배포 전의 커서는 200 이고 남은 공고를 빠뜨리지 않는다")
+    void oldCursorWithClosed() throws Exception {
+        List<JobPosting> all = mixedPostings();
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+
+        // 예전 순서에서 지난 마감일 공고까지 받은 화면: 접수 중 전체부터 다시 받는다.
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("hideClosed", "false")
+                        .param("cursor", today.minusDays(10) + "_0")),
+                all.toArray(JobPosting[]::new));
+        // 예전 순서에서 상시 채용까지 받은 화면: 남은 상시 채용과 마감된 공고를 받는다.
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("hideClosed", "false")
+                        .param("cursor", "_" + all.get(3).getId())),
+                all.subList(4, all.size()).toArray(JobPosting[]::new));
+    }
+
+    @Test
+    @DisplayName("마감 묶음의 커서를 hideClosed=true 로 보내면 빈 목록이다")
+    void closedCursorWhileHiding() throws Exception {
+        crawled(null);
+
+        filtered("cursor", "c_0")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    @DisplayName("SAVED 도 접수 중이 앞이고 마감된 것과 이어 받는다")
+    void savedWithClosed() throws Exception {
+        Long userId = PostingFixture.insertUser(jdbc, "list-saved-closed@example.com");
+        JobPosting past = crawled(LocalDate.now(ZoneId.systemDefault()).minusDays(1));
+        JobPosting open = crawled(null);
+        persist(new Application(userId, past));
+        persist(new Application(userId, open));
+
+        String body = mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("view", "SAVED")
+                        .param("hideClosed", "false")
+                        .param("size", "1")
+                        .with(login(userId)))
+                .andExpect(jsonPath("$.data.items[*].id", contains(open.getId().intValue())))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        assertListed(
+                mockMvc.perform(get(URL).param("query", COMPANY)
+                        .param("view", "SAVED")
+                        .param("hideClosed", "false")
+                        .param("cursor", JsonPath.<String>read(body, "$.data.nextCursor"))
+                        .with(login(userId))),
+                past);
+    }
+
+    /** nextCursor 를 따라 끝까지 읽은 id. */
+    private List<Integer> readAll(int size, boolean hideClosed, int total) throws Exception {
         List<Integer> ids = new ArrayList<>();
         String cursor = null;
         do {
-            MockHttpServletRequestBuilder request =
-                    get(URL).param("query", COMPANY).param("size", "2");
+            MockHttpServletRequestBuilder request = get(URL).param("query", COMPANY)
+                    .param("size", String.valueOf(size))
+                    .param("hideClosed", String.valueOf(hideClosed));
             if (cursor != null) {
                 request.param("cursor", cursor);
             }
             String body = mockMvc.perform(request)
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.totalCount").value(7))
+                    .andExpect(jsonPath("$.data.totalCount").value(total))
                     .andReturn()
                     .getResponse()
                     .getContentAsString();
             ids.addAll(JsonPath.<List<Integer>>read(body, "$.data.items[*].id"));
             cursor = JsonPath.read(body, "$.data.nextCursor");
             assertThat(JsonPath.<Boolean>read(body, "$.data.hasNext")).isEqualTo(cursor != null);
-        } while (cursor != null && ids.size() <= 7);
+        } while (cursor != null && ids.size() <= total);
+        return ids;
+    }
 
-        assertThat(ids)
-                .containsExactlyElementsOf(Stream.of(soon1, soon2, soon3, later, open1, open2, open3)
-                        .map(posting -> posting.getId().intValue())
-                        .toList());
+    private static List<Integer> idsOf(List<JobPosting> postings) {
+        return postings.stream().map(posting -> posting.getId().intValue()).toList();
     }
 
     @Test
@@ -141,7 +232,12 @@ class PostingListTest {
                 "+999999999-12-31_1",
                 "-999999999-01-01_1",
                 "+10000-01-01_1",
-                "0999-12-31_1")) {
+                "0999-12-31_1",
+                "c",
+                "c2026-13-01_1",
+                "c2026-12-01_x",
+                "c+10000-01-01_1",
+                "c0999-12-31_1")) {
             mockMvc.perform(get(URL).param("cursor", cursor))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
@@ -216,7 +312,16 @@ class PostingListTest {
         jdbc.update("update job_postings set status = 'CLOSED' where id = ?", closed.getId());
 
         assertListed(filtered("size", "50"), dueToday, open);
-        assertListed(filtered("hideClosed", "false"), past, dueToday, closed, open);
+        // 접수 중이 앞이다. 마감된 것 가운데 닫힌 날을 모르는 것은 뒤다.
+        assertListed(filtered("hideClosed", "false"), dueToday, open, past, closed);
+    }
+
+    @Test
+    @DisplayName("hideClosed=false 면 접수 중이 마감 빠른 순으로 앞, 마감된 것이 최근에 마감된 순으로 뒤다")
+    void closedLast() throws Exception {
+        List<JobPosting> expected = mixedPostings();
+
+        assertListed(filtered("hideClosed", "false"), expected.toArray(JobPosting[]::new));
     }
 
     @Test
@@ -315,7 +420,7 @@ class PostingListTest {
     }
 
     @Test
-    @DisplayName("RECOMMENDED 는 커리어 정보가 없으면 409, 있으면 추천 계산 전이라 빈 목록이다")
+    @DisplayName("RECOMMENDED 는 직무, 연차, 기술을 다 채우기 전에는 409, 채우면 추천 계산 전이라 빈 목록이다")
     void recommendedView() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "list-rec@example.com");
         crawled(null);
@@ -324,7 +429,15 @@ class PostingListTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
 
-        jdbc.update("insert into career_profiles (user_id) values (?)", userId);
+        jdbc.update("insert into career_profiles (user_id, career_years) values (?, 3)", userId);
+        jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", userId);
+        mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("CAREER_PROFILE_REQUIRED"));
+
+        jdbc.update(
+                "insert into career_profile_skills (user_id, skill_id) select ?, id from skills where name = 'Java'",
+                userId);
         mockMvc.perform(get(URL).param("view", "RECOMMENDED").with(login(userId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isEmpty())
@@ -438,6 +551,60 @@ class PostingListTest {
                             .andExpect(jsonPath("$.data.totalCount").value(1)),
                     crawled);
         }
+    }
+
+    /** 접수 중 5개, 마감된 9개. 돌려주는 순서가 hideClosed=false 의 순서다. */
+    private List<JobPosting> mixedPostings() {
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        // 만드는 순서(id)는 기대하는 순서와 다르게 섞는다.
+        JobPosting unknown1 = crawled(null);
+        JobPosting open1 = crawled(null);
+        JobPosting expired10 = crawled(today.minusDays(10));
+        JobPosting later = crawled(today.plusDays(5));
+        JobPosting removedNoDeadline = crawled(null);
+        JobPosting expired1 = crawled(today.minusDays(1));
+        JobPosting today1 = crawled(today);
+        JobPosting removedEarly = crawled(today.plusDays(30));
+        JobPosting removedAfterDeadline = crawled(today.minusDays(20));
+        JobPosting today2 = crawled(today);
+        JobPosting removedBeforeDeadline = crawled(today.minusDays(2));
+        JobPosting expired1Again = crawled(today.minusDays(1));
+        JobPosting open2 = crawled(null);
+        JobPosting unknown2 = crawled(today.plusDays(3));
+
+        // expired1, expired1Again 은 마감일이 지났지만 아직 OPEN 이다.
+        close(expired10, null);
+        close(removedNoDeadline, today.minusDays(3));
+        close(removedEarly, today.minusDays(5));
+        close(removedAfterDeadline, today);
+        close(removedBeforeDeadline, today.minusDays(7));
+        close(unknown1, null);
+        close(unknown2, null);
+        em.clear();
+
+        return List.of(
+                today1,
+                today2,
+                later,
+                open1,
+                open2,
+                expired1,
+                expired1Again,
+                removedNoDeadline,
+                removedEarly,
+                removedBeforeDeadline,
+                expired10,
+                removedAfterDeadline,
+                unknown1,
+                unknown2);
+    }
+
+    private void close(JobPosting posting, LocalDate removedOn) {
+        em.flush();
+        jdbc.update(
+                "update job_postings set status = 'CLOSED', source_removed_at = ? where id = ?",
+                removedOn == null ? null : removedOn.atTime(4, 0),
+                posting.getId());
     }
 
     private static RequestPostProcessor login(Long userId) {

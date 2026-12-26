@@ -41,6 +41,7 @@ public enum ErrorCode {
     // AI (API 명세 0-4, 4-5)
     AI_CONSENT_REQUIRED(HttpStatus.CONFLICT, "AI_CONSENT_REQUIRED", "외부 AI 처리에 먼저 동의해 주세요."),
     DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요."),
+    REQUIREMENTS_NOT_READY(HttpStatus.CONFLICT, "REQUIREMENTS_NOT_READY", "이 공고는 아직 요건이 정리되지 않아 분석할 수 없어요."),
     DAILY_AI_CALL_LIMIT_EXCEEDED(
             HttpStatus.TOO_MANY_REQUESTS, "DAILY_AI_CALL_LIMIT_EXCEEDED", "오늘 AI를 부를 수 있는 횟수를 다 썼어요."),
 
@@ -69,6 +70,15 @@ public enum ErrorCode {
 
     // 내 계정 (API 명세 1-12)
     WRONG_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "WRONG_CURRENT_PASSWORD", "현재 비밀번호가 맞지 않아요."),
+
+    // 소셜 로그인 (API 명세 1-6, 1-7). SOCIAL_EMAIL_REQUIRED 와 EMAIL_REGISTERED_WITH_SOCIAL 은 명세에 아직 없다 (제안).
+    SOCIAL_AUTH_FAILED(HttpStatus.BAD_REQUEST, "SOCIAL_AUTH_FAILED", "소셜 로그인에 실패했어요. 다시 시도해 주세요."),
+    SOCIAL_EMAIL_REQUIRED(HttpStatus.BAD_REQUEST, "SOCIAL_EMAIL_REQUIRED", "가입하려면 인증된 이메일이 필요해요. 이메일 제공에 동의해 주세요."),
+    EMAIL_REGISTERED_WITH_PASSWORD(
+            HttpStatus.CONFLICT, "EMAIL_REGISTERED_WITH_PASSWORD", "이미 이메일로 가입한 계정이 있어요. 이메일로 로그인해 주세요."),
+    EMAIL_REGISTERED_WITH_SOCIAL(
+            HttpStatus.CONFLICT, "EMAIL_REGISTERED_WITH_SOCIAL", "다른 소셜 계정으로 가입한 이메일이에요. 그 계정으로 로그인해 주세요."),
+    INVALID_SIGNUP_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_SIGNUP_TOKEN", "가입 시간이 지났어요. 소셜 로그인부터 다시 해 주세요."),
 
     // 파일 (API 명세 0-7)
     UNSUPPORTED_FILE_TYPE(
@@ -111,7 +121,15 @@ public enum ErrorCode {
     DOC_TYPE_MISMATCH(HttpStatus.BAD_REQUEST, "DOC_TYPE_MISMATCH", "이 칸에 붙일 수 없는 종류의 문서예요."),
 
     // 공고 (API 명세 2-1)
-    CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요.");
+    CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요."),
+
+    // 공고 가져오기 (API 명세 2-3, 2-4)
+    INVALID_URL(HttpStatus.BAD_REQUEST, "INVALID_URL", "주소를 확인해 주세요. https 로 시작하는 채용 공고 주소를 넣어 주세요."),
+    POSTING_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "POSTING_NOT_FOUND", "공고를 찾을 수 없어요."),
+    POSTING_UNREADABLE(HttpStatus.UNPROCESSABLE_CONTENT, "POSTING_UNREADABLE", "이 주소는 읽지 못했어요."),
+    IMPORT_IN_PROGRESS(HttpStatus.CONFLICT, "IMPORT_IN_PROGRESS", "앞에서 가져오는 공고를 처리하고 있어요."),
+    DAILY_IMPORT_LIMIT_EXCEEDED(
+            HttpStatus.TOO_MANY_REQUESTS, "DAILY_IMPORT_LIMIT_EXCEEDED", "오늘 새로 가져올 수 있는 공고를 다 가져왔어요.");
 
     /** fromStatus() 가 고를 수 있는 공통 코드. 도메인 코드는 넣지 않는다. */
     private static final Set<ErrorCode> COMMON = EnumSet.of(

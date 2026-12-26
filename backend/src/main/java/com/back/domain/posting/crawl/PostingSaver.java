@@ -7,6 +7,7 @@ import com.back.domain.posting.entity.PostingRequirement;
 import com.back.domain.posting.repository.CompanyRepository;
 import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.Region;
@@ -29,6 +30,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -63,6 +65,7 @@ public class PostingSaver {
     private final PostingRequirementRepository requirementRepository;
     private final CrawlProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
     private final EntityManager entityManager;
 
     @Transactional
@@ -89,16 +92,23 @@ public class PostingSaver {
                 // 고치기 전의 값과 비교한다.
                 changedPostingId = isVisiblyChanged(posting, content) ? posting.getId() : null;
                 posting.recollect(content);
+                // 요건을 다시 정리할 때까지 추천에서 뺀다
+                jobPostingRepository.clearRecommendations(posting.getId());
                 result = Result.UPDATED;
             } else if (posting.recategorize(content.jobCategory())) {
                 result = Result.UPDATED;
+                events.publishEvent(new RecommendationStale.Posting(posting.getId()));
             }
             syncEducation(posting, collected.minEducation());
             // 늘어난 마감일로 판단하도록 고친 뒤에 본다.
-            return new Saved(result, posting.seenAgain(LocalDate.now(clock)), changedPostingId);
+            boolean reopened = posting.seenAgain(LocalDate.now(clock));
+            if (reopened) {
+                events.publishEvent(new RecommendationStale.Posting(posting.getId()));
+            }
+            return new Saved(result, reopened, changedPostingId);
         }
         Company company = companyRepository
-                .findFirstByNameOrderById(companyName)
+                .findByExactName(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
         JobPosting created = jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
         syncEducation(created, collected.minEducation());
@@ -106,14 +116,14 @@ public class PostingSaver {
     }
 
     /**
-     * 회원에게 보이는 제목, 지역, 경력, 마감일이 바뀌었는지. 비어 있던 지역이 채워진 것은 뺀다. 지역 원문을 저장하지 않아 지역 표가 늘어난 것과 가려낼
-     * 수 없다.
+     * 회원에게 보이는 제목, 지역, 경력, 마감일이 바뀌었는지. 비어 있던 지역과 경력이 채워진 것은 뺀다. 지역 표가 늘거나 수집기가 값을 새로 읽게 된 것과
+     * 가려낼 수 없다.
      */
     private static boolean isVisiblyChanged(JobPosting posting, PostingContent content) {
         Region before = posting.getRegion();
         Long afterId = content.region() == null ? null : content.region().getId();
         return !Objects.equals(posting.getTitle(), content.title())
-                || !Objects.equals(posting.getExperience(), content.experience())
+                || (posting.getExperience() != null && !Objects.equals(posting.getExperience(), content.experience()))
                 || !Objects.equals(posting.getDeadline(), content.deadline())
                 || (before != null && !before.getId().equals(afterId));
     }
@@ -134,7 +144,9 @@ public class PostingSaver {
             // AI 가 정리한 줄의 학력 기준은 비워 두 번 세지 않는다. 고치는 쿼리는 방금 저장된 줄까지 본다.
             requirementRepository.clearOrganizedEducation(posting.getId());
         }
-        jobPostingRepository.deleteRecommendations(posting.getId());
+        // 알림을 보낸 시각은 남기고 새 학력 기준으로 다시 계산한다.
+        jobPostingRepository.clearRecommendations(posting.getId());
+        events.publishEvent(new RecommendationStale.Posting(posting.getId()));
     }
 
     private PostingContent content(CollectedPosting collected, String title) {
@@ -158,12 +170,17 @@ public class PostingSaver {
      * 추적용 값을 뺀 주소. https 주소가 아니거나 너무 길면 비어 있다. 상세 페이지가 없는 수집처가 공고를 구분하려고 붙인 '#' 뒤는
      * 남긴다.
      */
-    static Optional<String> normalize(String url) {
+    public static Optional<String> normalize(String url) {
         if (url == null) {
             return Optional.empty();
         }
+        // 한글을 먼저 바꿔, 수집한 것과 사용자가 넣은 것이 한 모양이 되고 길이도 바꾼 뒤에 잰다.
+        Optional<String> ascii = AsciiAddress.of(url);
+        if (ascii.isEmpty()) {
+            return Optional.empty();
+        }
         try {
-            URI uri = new URI(url.strip());
+            URI uri = new URI(ascii.get());
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
                 return Optional.empty();
             }

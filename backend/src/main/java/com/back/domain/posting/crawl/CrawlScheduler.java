@@ -1,5 +1,6 @@
 package com.back.domain.posting.crawl;
 
+import com.back.domain.recommendation.service.RecommendationNightlyJob;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
@@ -30,6 +31,7 @@ public class CrawlScheduler {
 
     private final CrawlRunner runner;
     private final PostingCloser closer;
+    private final RecommendationNightlyJob recommendations;
     private final StringRedisTemplate redis;
     private final Clock clock;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(task -> new Thread(task, "crawl"));
@@ -74,6 +76,8 @@ public class CrawlScheduler {
         }
         isolate("수집", () -> runner.run("all"));
         isolate("마감 처리", closer::closeExpired);
+        // 마감 처리와 겹치면 교착이 날 수 있어 끝난 뒤에 시작한다. 계산은 자기 스레드에서 돈다.
+        isolate("추천 계산", recommendations::start);
     }
 
     /** 한 단계가 실패해도 다음 단계는 돈다. 예외 메시지는 본문 조각을 담을 수 있어 남기지 않는다. */

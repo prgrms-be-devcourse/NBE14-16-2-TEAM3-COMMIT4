@@ -9,6 +9,7 @@ import static com.back.domain.reference.entity.QRegion.region;
 import static com.back.domain.reference.entity.QSkill.skill;
 
 import com.back.domain.application.entity.Application;
+import com.back.domain.career.repository.CareerProfileRepository;
 import com.back.domain.posting.dto.CareerRange;
 import com.back.domain.posting.dto.PostingCursor;
 import com.back.domain.posting.dto.PostingSearchRequest;
@@ -17,8 +18,10 @@ import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.JobPostingSkill;
 import com.back.domain.posting.entity.PostingStatus;
 import com.querydsl.core.BooleanBuilder;
+import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.core.types.dsl.CaseBuilder;
 import com.querydsl.core.types.dsl.DateExpression;
 import com.querydsl.core.types.dsl.Expressions;
 import com.querydsl.jpa.JPAExpressions;
@@ -35,6 +38,7 @@ import org.springframework.stereotype.Repository;
 public class PostingQueryRepository {
 
     private final JPAQueryFactory queryFactory;
+    private final CareerProfileRepository careerProfileRepository;
 
     public List<JobPosting> findPage(
             Long userId, PostingSearchRequest search, LocalDate today, PostingCursor cursor, int limit) {
@@ -44,10 +48,48 @@ public class PostingQueryRepository {
                 .fetchJoin()
                 .leftJoin(jobPosting.region, region)
                 .fetchJoin()
-                .where(filters(userId, search, today), after(cursor))
-                .orderBy(jobPosting.deadline.asc().nullsLast(), jobPosting.id.asc())
+                .where(filters(userId, search, today), after(search.hideClosed(), today, cursor))
+                .orderBy(search.hideClosed() ? openOrder() : openFirstOrder(today))
                 .limit(limit)
                 .fetch();
+    }
+
+    private static OrderSpecifier<?>[] openOrder() {
+        return new OrderSpecifier<?>[] {jobPosting.deadline.asc().nullsLast(), jobPosting.id.asc()};
+    }
+
+    /** 접수 중은 마감 빠른 순, 그 뒤에 마감된 것은 최근에 마감된 순. */
+    private static OrderSpecifier<?>[] openFirstOrder(LocalDate today) {
+        BooleanExpression open = stillOpen(today);
+        return new OrderSpecifier<?>[] {
+            new CaseBuilder().when(open).then(0).otherwise(1).asc(),
+            new CaseBuilder()
+                    .when(open)
+                    .then(jobPosting.deadline)
+                    .otherwise(Expressions.nullExpression())
+                    .asc()
+                    .nullsLast(),
+            // 접수 중이면 NULL 이라 커서처럼 id 만 본다. MySQL 은 DESC 에서 NULL 이 뒤다.
+            new CaseBuilder()
+                    .when(open.not())
+                    .then(closedOn(today))
+                    .otherwise(Expressions.nullExpression())
+                    .desc(),
+            jobPosting.id.asc()
+        };
+    }
+
+    /** 마감된 공고의 마감된 날. 지난 마감일과 원문이 내려간 날 가운데 이른 것이고, 둘 다 없으면 NULL 이다. */
+    private static DateExpression<LocalDate> closedOn(LocalDate today) {
+        DateExpression<LocalDate> removedOn =
+                Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);
+        return new CaseBuilder()
+                .when(jobPosting
+                        .deadline
+                        .lt(today)
+                        .and(jobPosting.sourceRemovedAt.isNull().or(removedOn.goe(jobPosting.deadline))))
+                .then(jobPosting.deadline)
+                .otherwise(removedOn);
     }
 
     public long count(Long userId, PostingSearchRequest search, LocalDate today) {
@@ -84,6 +126,10 @@ public class PostingQueryRepository {
         DateExpression<LocalDate> removedOn =
                 Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);
         BooleanExpression listed = notTakenDown().and(removedOn.isNull().or(removedOn.goe(jobPosting.deadline)));
+        // 추천은 직무, 연차, 기술을 다 채운 회원에게만 보인다. 아니면 점수 줄을 잇지 않는다(user_id 는 null 이 없다)
+        BooleanExpression ownScore = careerProfileRepository.isFilled(userId)
+                ? recommendationScore.userId.eq(userId)
+                : recommendationScore.userId.isNull();
         return queryFactory
                 .select(Projections.constructor(
                         PostingDeadline.class,
@@ -99,7 +145,7 @@ public class PostingQueryRepository {
                 .leftJoin(application)
                 .on(application.posting.eq(jobPosting), application.userId.eq(userId))
                 .leftJoin(recommendationScore)
-                .on(recommendationScore.posting.eq(jobPosting), recommendationScore.userId.eq(userId))
+                .on(recommendationScore.posting.eq(jobPosting), ownScore)
                 .where(
                         visibleTo(userId),
                         jobPosting.deadline.between(from, to),
@@ -189,20 +235,43 @@ public class PostingQueryRepository {
                 .exists();
     }
 
-    /** 마감 빠른 순, 상시 채용은 뒤, 같으면 id 순에서 커서 다음에 오는 것. */
-    private static BooleanExpression after(PostingCursor cursor) {
+    /** 정렬 순서에서 커서 다음에 오는 것. */
+    private static BooleanExpression after(boolean hideClosed, LocalDate today, PostingCursor cursor) {
         if (cursor == null) {
             return null;
         }
+        if (cursor.closed()) {
+            return stillOpen(today).not().and(afterClosed(today, cursor));
+        }
+        if (hideClosed) {
+            return afterOpen(cursor);
+        }
+        return stillOpen(today).and(afterOpen(cursor)).or(stillOpen(today).not());
+    }
+
+    /** 마감 빠른 순, 상시 채용은 뒤, 같으면 id 순. */
+    private static BooleanExpression afterOpen(PostingCursor cursor) {
         BooleanExpression laterId = jobPosting.id.gt(cursor.id());
-        if (cursor.deadline() == null) {
+        if (cursor.date() == null) {
             return jobPosting.deadline.isNull().and(laterId);
         }
         return jobPosting
                 .deadline
-                .gt(cursor.deadline())
-                .or(jobPosting.deadline.eq(cursor.deadline()).and(laterId))
+                .gt(cursor.date())
+                .or(jobPosting.deadline.eq(cursor.date()).and(laterId))
                 .or(jobPosting.deadline.isNull());
+    }
+
+    /** 최근에 마감된 순, 마감된 날을 모르면 뒤, 같으면 id 순. */
+    private static BooleanExpression afterClosed(LocalDate today, PostingCursor cursor) {
+        DateExpression<LocalDate> closedOn = closedOn(today);
+        BooleanExpression laterId = jobPosting.id.gt(cursor.id());
+        if (cursor.date() == null) {
+            return closedOn.isNull().and(laterId);
+        }
+        return closedOn.lt(cursor.date())
+                .or(closedOn.eq(cursor.date()).and(laterId))
+                .or(closedOn.isNull());
     }
 
     /** 수집한 공고와 내가 가져온 공고만 보인다. */

@@ -47,6 +47,8 @@ dependencies {
     // 공고 수집: HTML 읽기, robots.txt 해석
     implementation("org.jsoup:jsoup:$jsoupVersion")
     implementation("com.github.crawler-commons:crawler-commons:$crawlerCommonsVersion")
+    // 사용자가 넣은 주소는 검사한 IP 로만 접속한다 (이름 풀이를 끼워 넣을 수 있는 HTTP 클라이언트)
+    implementation("org.apache.httpcomponents.client5:httpclient5")
 
     // 로그인 토큰 (JWT)
     implementation("io.jsonwebtoken:jjwt-api:$jjwtVersion")

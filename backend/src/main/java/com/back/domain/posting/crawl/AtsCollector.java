@@ -2,6 +2,7 @@ package com.back.domain.posting.crawl;
 
 import com.back.domain.posting.crawl.CrawlException.Reason;
 import java.net.URI;
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -9,7 +10,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -18,12 +23,22 @@ import tools.jackson.databind.ObjectMapper;
  * 여러 회사가 함께 쓰는 채용 시스템의 공개 API. 회사 하나가 수집기 하나라서 켜기, 실패, 마감이 회사별로 나뉜다. 키가 없는 곳이라
  * robots.txt 를 확인한다.
  *
- * <p>회사 이름은 설정의 것을 쓴다. 응답의 본문과 담당자 정보는 읽지 않고, 예외에도 응답 글을 넣지 않는다.
+ * <p>회사 이름은 설정의 것을 쓴다. 응답의 본문과 담당자 정보는 읽지 않고, 예외에도 응답 글을 넣지 않는다. 로그에 남기는 응답 글은 한국이 아니라고
+ * 보고 뺀 근무지 가운데 연락처나 주소가 없는 짧은 것뿐이다.
  */
+@Slf4j
 abstract class AtsCollector implements PostingCollector {
 
     // 한국 공고만 세므로 회사 하나가 넘길 일이 없는 값
     private static final int MAX_POSTINGS = 1000;
+    // 로그 한 줄에 적는 뺀 근무지의 개수와 길이
+    private static final int MAX_LOGGED_LOCATIONS = 50;
+    private static final int MAX_LOGGED_LENGTH = 50;
+    // 이메일이나 계정(@), 주소(://, www., 이름.com 꼴), 전화번호(글자 없이 이어지는 숫자 7개 이상)
+    private static final Pattern CONTACT_OR_URL = Pattern.compile(
+            "@|://|www\\.|[\\p{L}\\p{Nd}-]\\.[a-z]{2,}|(\\p{Nd}[^\\p{L}\\p{Nd}]*){7}", Pattern.CASE_INSENSITIVE);
+    // 이 낱말이 있으면 짧아도 담당자 이름이 적혀 있을 수 있다.
+    private static final Pattern CONTACT_WORD = Pattern.compile("담당|문의|연락|contact|recruiter", Pattern.CASE_INSENSITIVE);
 
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
 
@@ -90,23 +105,67 @@ abstract class AtsCollector implements PostingCollector {
     }
 
     /**
-     * 한국 근무지의 공고만 작업으로 만든다.
+     * 한국 근무지의 공고만 작업으로 만든다. 마감은 걸러 낸 공고까지 넣은 회사 목록에 없는 것만 한다. 근무지 이름만 바뀐 공고를 내려간 것으로 보지
+     * 않으려는 것이다.
      *
      * @param complete 목록을 빠짐없이 받았는지. 아니면 실패 하나를 남겨 사라진 공고를 판단하지 않게 한다
      */
-    List<PostingTask> tasks(List<Job> jobs, boolean complete) {
+    List<PostingTask> tasks(CrawlSession session, List<Job> jobs, boolean complete) {
         // 근무지를 알 수 없는 공고는 해외인지 가릴 수 없다. 그대로 거르면 있던 공고가 사라진 것으로 보인다.
         complete &= jobs.stream().allMatch(Job::locationKnown);
-        List<PostingTask> tasks = new ArrayList<>(jobs.stream()
-                .filter(job -> job.korean() || KoreanLocations.isKorean(job.locations()))
-                .<PostingTask>map(job -> () -> posting(job))
-                .toList());
-        if (!complete) {
+        List<PostingTask> tasks = new ArrayList<>();
+        List<Job> dropped = new ArrayList<>();
+        for (Job job : jobs) {
+            if (job.korean() || KoreanLocations.isKorean(job.locations())) {
+                tasks.add(() -> posting(job));
+            } else {
+                dropped.add(job);
+            }
+        }
+        logDropped(dropped.stream().filter(job -> !job.foreign()).toList());
+        // 담는 공고의 링크는 저장할 때 본다. 걸러 낸 공고의 링크가 틀리면 어느 공고가 남아 있는지 알 수 없다.
+        complete &= dropped.stream().allMatch(job -> isOwnLink(job.url()));
+        if (complete) {
+            session.addListed(jobs.stream()
+                    .flatMap(job -> PostingSaver.normalize(job.url()).stream())
+                    .toList());
+        } else {
             tasks.add(() -> {
                 throw new IllegalStateException("목록을 다 받지 못함");
             });
         }
         return tasks;
+    }
+
+    /** 모르는 한국 지명이면 지명 표(KoreanLocations)에 더할 수 있게 남긴다. 해외 지명과 가릴 수 없어 함께 적힌다. */
+    private void logDropped(List<Job> dropped) {
+        Map<Boolean, List<String>> locations = dropped.stream()
+                .flatMap(job -> job.locations().stream())
+                // 전각 글자를 맞추고, 줄바꿈 같은 글자로 로그의 줄이 나뉘지 않게 한다.
+                .map(location -> Normalizer.normalize(location, Normalizer.Form.NFKC)
+                        .replaceAll("[\\s\\p{C}]+", " ")
+                        .strip())
+                .filter(location -> !location.isEmpty())
+                .distinct()
+                .sorted()
+                .collect(Collectors.partitioningBy(AtsCollector::loggable));
+        List<String> shown = locations.get(true);
+        int hidden = locations.get(false).size();
+        if (!shown.isEmpty() || hidden > 0) {
+            log.info(
+                    "한국이 아니라고 보고 뺀 근무지 collector={} kinds={} hidden={} locations=[{}]",
+                    key,
+                    shown.size(),
+                    hidden,
+                    String.join(" | ", shown.subList(0, Math.min(shown.size(), MAX_LOGGED_LOCATIONS))));
+        }
+    }
+
+    /** 근무지 칸에 연락처나 안내 글이 적혀 있을 수 있다. */
+    private static boolean loggable(String location) {
+        return location.length() <= MAX_LOGGED_LENGTH
+                && !CONTACT_OR_URL.matcher(location).find()
+                && !CONTACT_WORD.matcher(location).find();
     }
 
     private CollectedPosting posting(Job job) {

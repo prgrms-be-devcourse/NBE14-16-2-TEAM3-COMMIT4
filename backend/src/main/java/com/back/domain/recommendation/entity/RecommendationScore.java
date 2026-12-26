@@ -20,7 +20,7 @@ import lombok.NoArgsConstructor;
 import org.springframework.data.domain.Persistable;
 
 /**
- * 사용자와 공고 하나의 추천 점수. 둘의 조합마다 한 줄뿐이다.
+ * 사용자와 공고 하나의 추천 점수. 둘의 조합마다 한 줄뿐이다. 점수를 줄 수 없게 되면 점수 칸이 모두 null 이 된다.
  *
  * <p>다시 계산할 때는 새로 만들어 저장하지 말고, 읽어 온 줄에 recalculate 를 부른다. 이미 있는 줄을 새로 만들어 저장하면 기본 키 중복으로
  * 실패한다. 덮어쓰면 알림을 보낸 시각(notifiedAt)이 지워져 같은 공고를 또 알리게 되기 때문이다.
@@ -45,18 +45,18 @@ public class RecommendationScore implements Persistable<RecommendationScoreId> {
     private JobPosting posting;
 
     /** 필수 요건 점수. 60점 만점. */
-    @Column(name = "required_score", nullable = false, precision = 5, scale = 2)
+    @Column(name = "required_score", precision = 5, scale = 2)
     private BigDecimal requiredScore;
 
     /** 우대사항 점수. 25점 만점. */
-    @Column(name = "preferred_score", nullable = false, precision = 5, scale = 2)
+    @Column(name = "preferred_score", precision = 5, scale = 2)
     private BigDecimal preferredScore;
 
     /** 인재상 점수. 15점 만점. */
-    @Column(name = "talent_score", nullable = false, precision = 5, scale = 2)
+    @Column(name = "talent_score", precision = 5, scale = 2)
     private BigDecimal talentScore;
 
-    @Column(name = "total_score", nullable = false, precision = 5, scale = 2)
+    @Column(name = "total_score", precision = 5, scale = 2)
     private BigDecimal totalScore;
 
     @Column(name = "is_recommended", nullable = false)

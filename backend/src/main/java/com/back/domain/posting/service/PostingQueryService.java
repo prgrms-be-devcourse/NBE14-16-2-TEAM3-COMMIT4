@@ -7,6 +7,7 @@ import com.back.domain.posting.dto.PostingListResponse;
 import com.back.domain.posting.dto.PostingSearchRequest;
 import com.back.domain.posting.dto.PostingSummaryResponse;
 import com.back.domain.posting.dto.PostingSummaryResponse.MyApplication;
+import com.back.domain.posting.dto.PostingSummaryResponse.Recommendation;
 import com.back.domain.posting.dto.PostingView;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingRequirement;
@@ -14,6 +15,8 @@ import com.back.domain.posting.repository.JobPostingRepository;
 import com.back.domain.posting.repository.PostingQueryRepository;
 import com.back.domain.posting.repository.PostingRequirementRepository;
 import com.back.domain.posting.repository.PostingRequirementSkillRepository;
+import com.back.domain.recommendation.RecommendationProperties;
+import com.back.domain.recommendation.repository.RecommendationScoreRepository;
 import com.back.domain.reference.dto.ReferenceResponse;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -34,6 +37,8 @@ public class PostingQueryService {
 
     private final PostingQueryRepository postingQueryRepository;
     private final CareerProfileRepository careerProfileRepository;
+    private final RecommendationScoreRepository recommendationScoreRepository;
+    private final RecommendationProperties recommendationProperties;
     private final JobPostingRepository jobPostingRepository;
     private final PostingRequirementRepository postingRequirementRepository;
     private final PostingRequirementSkillRepository postingRequirementSkillRepository;
@@ -57,7 +62,7 @@ public class PostingQueryService {
 
         return new PostingListResponse(
                 summarize(userId, page),
-                hasNext ? PostingCursor.after(page.getLast()) : null,
+                hasNext ? PostingCursor.after(page.getLast(), today) : null,
                 hasNext,
                 postingQueryRepository.count(userId, request, today));
     }
@@ -67,11 +72,13 @@ public class PostingQueryService {
         LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
         Map<Long, List<ReferenceResponse>> skills = skillsOf(postings);
         Map<Long, MyApplication> applications = applicationsOf(userId, postings);
+        Map<Long, Recommendation> recommendations = recommendationsOf(userId, postings);
         return postings.stream()
                 .map(posting -> PostingSummaryResponse.of(
                         posting,
                         skills.getOrDefault(posting.getId(), List.of()),
                         applications.get(posting.getId()),
+                        recommendations.get(posting.getId()),
                         now))
                 .toList();
     }
@@ -99,9 +106,9 @@ public class PostingQueryService {
                                 Collectors.toList())));
     }
 
-    /** 추천 점수를 아직 계산하지 않아 커리어 정보가 있으면 빈 목록이다. */
+    /** 추천 점수를 아직 계산하지 않아 커리어 정보를 다 채웠으면 빈 목록이다. */
     private PostingListResponse recommended(Long userId) {
-        if (!careerProfileRepository.existsById(userId)) {
+        if (!careerProfileRepository.isFilled(userId)) {
             throw new BusinessException(ErrorCode.CAREER_PROFILE_REQUIRED);
         }
         return new PostingListResponse(List.of(), null, false, 0);
@@ -114,6 +121,18 @@ public class PostingQueryService {
         return postingQueryRepository.findApplications(userId, postings).stream()
                 .collect(
                         Collectors.toMap(application -> application.getPosting().getId(), MyApplication::from));
+    }
+
+    private Map<Long, Recommendation> recommendationsOf(Long userId, List<JobPosting> postings) {
+        // 직무, 연차, 기술을 다 채운 회원에게만 보여 준다. 비우기 전에 계산한 점수가 남아 있을 수 있다
+        if (userId == null || !careerProfileRepository.isFilled(userId)) {
+            return Map.of();
+        }
+        return recommendationScoreRepository.findByUserIdAndPostingInAndTotalScoreIsNotNull(userId, postings).stream()
+                .collect(Collectors.toMap(
+                        score -> score.getPosting().getId(),
+                        score -> Recommendation.from(
+                                score, score.getPosting().getStatus(), recommendationProperties.recommendScore())));
     }
 
     private Map<Long, List<ReferenceResponse>> skillsOf(List<JobPosting> postings) {

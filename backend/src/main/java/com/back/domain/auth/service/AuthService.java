@@ -4,6 +4,7 @@ import com.back.domain.auth.config.RefreshTokenProperties;
 import com.back.domain.auth.repository.RefreshTokenRepository;
 import com.back.domain.auth.repository.RefreshTokenRepository.RefreshSession;
 import com.back.domain.user.entity.User;
+import com.back.domain.user.repository.SocialAccountRepository;
 import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,7 @@ public class AuthService {
     public static final Duration REFRESH_REUSE_GRACE = Duration.ofSeconds(10);
 
     private final UserRepository userRepository;
+    private final SocialAccountRepository socialAccountRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -48,11 +51,13 @@ public class AuthService {
 
     public AuthService(
             UserRepository userRepository,
+            SocialAccountRepository socialAccountRepository,
             PasswordEncoder passwordEncoder,
             JwtProvider jwtProvider,
             RefreshTokenRepository refreshTokenRepository,
             RefreshTokenProperties refreshTokenProperties) {
         this.userRepository = userRepository;
+        this.socialAccountRepository = socialAccountRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtProvider = jwtProvider;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -74,7 +79,13 @@ public class AuthService {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
         if (!user.hasPassword()) {
-            throw new BusinessException(ErrorCode.SOCIAL_ACCOUNT);
+            throw new BusinessException(
+                    ErrorCode.SOCIAL_ACCOUNT,
+                    socialAccountRepository
+                            .findFirstByUserIdOrderById(user.getId())
+                            .map(account ->
+                                    Map.of("provider", account.getProvider().name()))
+                            .orElse(Map.of()));
         }
         if (!passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
