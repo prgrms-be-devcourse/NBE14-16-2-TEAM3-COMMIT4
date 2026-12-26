@@ -218,7 +218,7 @@ main>.job-list .tag,.board-card .tag,.week-day .tag{background:var(--color-surfa
 .timeline>div:before{content:"";position:absolute;left:-25px;top:6px;width:12px;height:12px;border-radius:6px;background:var(--tone,var(--color-text));box-shadow:0 0 0 4px var(--color-surface)}
 .timeline b{font-weight:600}
 /* 창 */
-dialog{border:0;padding:0;background:none;color:var(--color-text);max-width:min(600px,92vw);width:100%;margin:auto}
+dialog{border:0;padding:0;overflow:visible;background:none;color:var(--color-text);max-width:min(600px,92vw);width:100%;margin:auto}
 dialog.wide{max-width:min(860px,94vw)}
 dialog::backdrop{background:color-mix(in srgb,var(--color-ink) 38%,transparent);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 dialog .card{max-height:88vh;overflow:auto;padding:28px;border-radius:var(--radius-dialog);box-shadow:var(--shadow-dialog)}
