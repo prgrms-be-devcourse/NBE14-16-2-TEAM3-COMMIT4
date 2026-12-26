@@ -35,6 +35,15 @@ class ContactRemoverTest {
     }
 
     @Test
+    @DisplayName("영어 표지와 같은 줄의 담당자 이름과 이메일, 전화번호는 지운다")
+    void nameOnTheSameLineAsAnEnglishLabelIsRemoved() {
+        assertThat(ContactRemover.remove("Office manager wanted\nRecruiter: Jane Doe\nHiring Manager : John Roe\n"
+                        + "Contact：Mary Major, +82 10-1234-5678\nSend to jane@sample.example\nExcel required"))
+                .contains("Office manager wanted", "Excel required")
+                .doesNotContain("Jane", "John", "Mary", "1234", "@");
+    }
+
+    @Test
     @DisplayName("영어 표지만 있는 줄 다음의 한 줄은 요건이어도 지우고, 그 다음 줄부터는 남긴다")
     void onlyOneLineAfterAnEnglishLabelIsRemoved() {
         assertThat(ContactRemover.remove("Contact:\n- SQL / Python\n- Excel required"))

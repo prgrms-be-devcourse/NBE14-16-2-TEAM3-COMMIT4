@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 /**
  * 담당자 이름, 전화번호, 이메일을 지운다. AI 에 보내는 글과 AI 가 낸 답에 같이 쓴다.
  *
- * <p>사람 이름은 글자만으로 알 수 없어 '담당자', '문의', '연락처' 뒤, 줄 처음의 직급 앞, '주무관' 앞, 연락처 바로 옆에 있는 것만 지운다. 그 밖의
+ * <p>사람 이름은 글자만으로 알 수 없어 '담당자', '문의', '연락처' 뒤, 줄 처음의 직급 앞, '주무관' 앞, 연락처 바로 옆에 있는 것만 지운다. 영어 이름은 'Recruiter:', 'Hiring Manager:', 'Contact:' 뒤에 있는 것만 지운다. 그 밖의
  * 곳에 적힌 이름은 남는다.
  */
 public final class ContactRemover {
@@ -53,6 +53,8 @@ public final class ContactRemover {
 
     // 순서대로 지운다. 이름은 연락처가 남아 있어야 자리를 알 수 있어 먼저 지운다.
     private static final List<Pattern> PATTERNS = List.of(
+            // 영어 공고의 "Recruiter:" 뒤는 그 줄 끝까지
+            Pattern.compile("(?i)(?<![a-z])(?:recruiter|hiring manager|contact person|contact)[ \\t]*[:：][^\\n]*"),
             // "문의:" 뒤는 그 줄이나 항목 끝, 또는 다음 요건 앞까지
             Pattern.compile(CONTACT_WORD + "[ \\t]*[:：](?:(?!" + NEXT_REQUIREMENT + ")[^\\n" + BULLETS + "])*"),
             Pattern.compile("(?:담당자|문의처|연락처)[ \\t]+" + NAME + "[ \\t]?" + TITLE),
