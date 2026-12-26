@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,9 +60,15 @@ public class PostingCloser {
     }
 
     /** 마감일이 오늘(한국 시간)보다 앞인 공고를 닫는다. 마감일 당일은 열어 둔다. */
-    @Transactional
     public void closeExpired() {
-        int closed = jobPostingRepository.closeExpired(LocalDate.now(clock));
+        LocalDate today = LocalDate.now(clock);
+        int closed;
+        try {
+            closed = jobPostingRepository.closeExpired(today);
+        } catch (ConcurrencyFailureException e) {
+            // 회원의 추천 계산과 겹치면 교착이 날 수 있다. 하루 한 번뿐인 일이라 새 트랜잭션에서 한 번 더 한다
+            closed = jobPostingRepository.closeExpired(today);
+        }
         metrics.expired(closed);
         log.info("마감일 지난 공고 닫음 count={}", closed);
     }
