@@ -758,6 +758,33 @@ class RequirementOrganizerTest {
         assertThat(fixture.requirements(postingId)).hasSize(3);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "전국 지점의 비품 구매 계획을\n세우고 협력 업체와 단가를\n조정하며 분기마다 재고를\n점검해 본 경험이 있는 분",
+                "전국 지점의 비품 구매 계획,\n협력 업체 단가 조정 및\n분기마다 재고 점검까지\n직접 맡아 본 경험이 있는 분"
+            })
+    @DisplayName("수집한 공고에서 한 문장이 줄로 나뉜 것을 줄마다 옮긴 답은 버린다")
+    void rejectsCopiedSentenceBrokenIntoCollectedLines(String sentence) {
+        Long postingId = fixture.crawled("https://example.com/jobs/broken-lines");
+        aiClient.reply(requirements(sentence.split("\n")));
+
+        assertThat(reading(postingId, "지원 자격:\n" + sentence).organize(postingId))
+                .isEqualTo(Outcome.FAILED);
+
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("글머리표로 나눈 항목은 조사처럼 끝나도 따로 본다")
+    void keepsMarkedItemsThatEndLikeParticles() {
+        Long postingId = fixture.crawled("https://example.com/jobs/marked-lines");
+        String body = "지원 자격:\n- 제조업 원가 관리와 결산 평가\n- 부서별 예산 편성과 집행 협의\n- 정부 지원 사업 정산과 보고";
+        aiClient.reply(requirements("제조업 원가 관리와 결산 평가", "부서별 예산 편성과 집행 협의", "정부 지원 사업 정산과 보고"));
+
+        assertThat(reading(postingId, body).organize(postingId)).isEqualTo(Outcome.DONE);
+    }
+
     @Test
     @DisplayName("수집한 공고라도 긴 줄을 그대로 옮긴 답은 버린다")
     void rejectsCopiedLongCollectedLines() {

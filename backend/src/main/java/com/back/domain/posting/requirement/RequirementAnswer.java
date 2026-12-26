@@ -41,6 +41,10 @@ record RequirementAnswer(
     // 글머리표나 번호로 시작하거나 구분 기호로 나눈 줄만 나열한 항목으로 본다. 그런 표시가 없는 짧은 줄은 긴 문장이 끊긴 것일 수 있다.
     private static final Pattern LIST_LINE =
             Pattern.compile("^\\s*(?:[-*·ㆍ▶□◇▷☞①-⑳]|\\d{1,2}[.)]\\s|[가-하][.)]\\s)|[/|•●▪■○◦※]");
+    // 조사, 연결 어미, 쉼표로 끝난 줄은 글머리표 없는 다음 줄과 한 문장이다. 명사에서 끊긴 문장은 가려내지 못한다.
+    private static final Pattern CONTINUED_LINE =
+            Pattern.compile("(?<=(?:[을를이가은는와과의에로고며서여게할,、]|및|마다|부터|까지)[ \\t]{0,4})\\r?\\n"
+                    + "(?![ \\t]*(?:[-*·ㆍ•●▪■○◦※▶□◇▷☞①-⑳]|\\d{1,2}[.)]\\s|[가-하][.)]\\s))");
     private static final Pattern NUMBERING = Pattern.compile("^\\s*\\d{1,2}[.)]\\s+");
 
     /** 목록에 없는 값이면 null. 잘못 적은 직무 하나 때문에 요건까지 버리지 않도록 글자로 받는다. */
@@ -56,12 +60,13 @@ record RequirementAnswer(
      * 여러 항목에 나눠 옮긴 것도 원문에서 이어지는 자리를 덮으면 옮긴 것으로 본다. 다만 원문에서 나열한 짧은 항목 하나와 똑같은 문장은 세지 않는다. 사람 이름은
      * 여기서 거르지 못한다.
      *
-     * @param everyLineListed 수집한 공고의 자격 글은 표시 없이 줄만 나눠 오기도 해, 줄마다 나열한 항목으로 본다
+     * @param everyLineListed 수집한 공고의 자격 글은 표시 없이 줄만 나눠 오기도 해, 한 문장이 이어지는 줄이 아니면 줄마다 나열한 항목으로 본다
      */
     boolean isRewrittenFrom(String source, boolean everyLineListed) {
         String compactSource = compact(source);
         boolean[] copied = new boolean[compactSource.length()];
-        Set<String> listed = source.lines()
+        String lines = everyLineListed ? CONTINUED_LINE.matcher(source).replaceAll(" ") : source;
+        Set<String> listed = lines.lines()
                 .filter(line -> everyLineListed || LIST_LINE.matcher(line).find())
                 .flatMap(SEGMENT::splitAsStream)
                 .map(segment -> compact(NUMBERING.matcher(segment).replaceFirst("")))
