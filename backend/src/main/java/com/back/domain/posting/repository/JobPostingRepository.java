@@ -29,6 +29,12 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     /** 수집한 공고(주인 없음) 가운데 같은 주소의 것. */
     Optional<JobPosting> findByOwnerUserIdIsNullAndSourceUrl(String sourceUrl);
 
+    /** 주인과 주소로 찾는다. 수집 공고의 주인은 0 이다. 유일 키 색인을 쓰려고 그 식 그대로 적는다. */
+    @Query(
+            value = "select * from job_postings where ifnull(owner_user_id, 0) = :owner and source_url in (:urls)",
+            nativeQuery = true)
+    List<JobPosting> findByOwnerKeyAndSourceUrls(long owner, Collection<String> urls);
+
     /** 요건을 정리할 공고. 열려 있고 내려가지 않은 것 가운데 대기 중이거나 실패한 것. 몇 번까지 다시 해 볼지는 정리기가 본다. */
     @Query("select p.id as id, p.ownerUserId as ownerUserId, p.sourceUrl as sourceUrl from JobPosting p"
             + " where p.status = com.back.domain.posting.entity.PostingStatus.OPEN and p.sourceUrl not like 'removed:%'"

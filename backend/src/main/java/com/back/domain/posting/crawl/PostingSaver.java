@@ -97,7 +97,7 @@ public class PostingSaver {
             return new Saved(result, reopened, changedPostingId);
         }
         Company company = companyRepository
-                .findFirstByNameOrderById(companyName)
+                .findByExactName(companyName)
                 .orElseGet(() -> companyRepository.save(new Company(companyName, null, null)));
         jobPostingRepository.save(JobPosting.crawled(company, url.get(), content));
         return new Saved(Result.CREATED, false, null);
@@ -137,12 +137,17 @@ public class PostingSaver {
      * 추적용 값을 뺀 주소. https 주소가 아니거나 너무 길면 비어 있다. 상세 페이지가 없는 수집처가 공고를 구분하려고 붙인 '#' 뒤는
      * 남긴다.
      */
-    static Optional<String> normalize(String url) {
+    public static Optional<String> normalize(String url) {
         if (url == null) {
             return Optional.empty();
         }
+        // 한글을 먼저 바꿔, 수집한 것과 사용자가 넣은 것이 한 모양이 되고 길이도 바꾼 뒤에 잰다.
+        Optional<String> ascii = AsciiAddress.of(url);
+        if (ascii.isEmpty()) {
+            return Optional.empty();
+        }
         try {
-            URI uri = new URI(url.strip());
+            URI uri = new URI(ascii.get());
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) {
                 return Optional.empty();
             }

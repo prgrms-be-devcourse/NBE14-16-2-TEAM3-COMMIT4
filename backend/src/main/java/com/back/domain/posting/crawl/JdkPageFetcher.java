@@ -12,9 +12,12 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 /** JDK 의 HttpClient 로 읽는다. 제한 시간은 본문을 다 받을 때까지이고, 크기가 넘으면 끊는다. */
+// 수집기가 쓴다. 사용자가 넣은 주소는 PinnedPageFetcher 가 읽는다.
+@Primary
 @Component
 public class JdkPageFetcher implements PageFetcher {
 
@@ -54,7 +57,16 @@ public class JdkPageFetcher implements PageFetcher {
         } catch (TimeoutException e) {
             future.cancel(true);
             throw new IOException("제한 시간 초과", e);
+        } catch (InterruptedException e) {
+            // 부르는 쪽이 전체 시간을 넘겨 끊었다. 남은 요청도 취소한다.
+            future.cancel(true);
+            throw e;
         } catch (ExecutionException e) {
+            // JDK 는 크기 초과를 따로 알려 주지 않아 메시지로 가른다.
+            String message = e.getCause() == null ? null : e.getCause().getMessage();
+            if (message != null && message.startsWith("body exceeds capacity")) {
+                throw new PageTooLargeException(e.getCause());
+            }
             throw new IOException("요청 실패", e.getCause());
         }
     }

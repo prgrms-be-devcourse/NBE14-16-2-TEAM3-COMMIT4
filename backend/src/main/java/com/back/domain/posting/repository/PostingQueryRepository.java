@@ -69,8 +69,12 @@ public class PostingQueryRepository {
                     .otherwise(Expressions.nullExpression())
                     .asc()
                     .nullsLast(),
-            // MySQL 은 DESC 에서 NULL 이 뒤다.
-            closedOn(today).desc(),
+            // 접수 중이면 NULL 이라 커서처럼 id 만 본다. MySQL 은 DESC 에서 NULL 이 뒤다.
+            new CaseBuilder()
+                    .when(open.not())
+                    .then(closedOn(today))
+                    .otherwise(Expressions.nullExpression())
+                    .desc(),
             jobPosting.id.asc()
         };
     }
