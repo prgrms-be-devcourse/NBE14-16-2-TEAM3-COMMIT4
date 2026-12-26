@@ -33,6 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -395,6 +396,71 @@ class DocumentFileParserTest {
                 current.close();
             }
         }
+    }
+
+    @Test
+    @DisabledOnOs(value = OS.WINDOWS, disabledReason = "윈도우에서는 자바가 다른 프로세스의 인자를 알려 주지 않는다")
+    @DisplayName("정상 파일의 글자를 뽑은 뒤에도 추출 프로세스와 임시 폴더가 남지 않는다")
+    void cleanUpAfterSuccess() throws Exception {
+        try (ExecutorService callers = Executors.newCachedThreadPool()) {
+            Future<Optional<String>> result = callers.submit(() -> extract("application/pdf", TestFiles.pdf()));
+            ProcessHandle extractor = await().until(DocumentFileParserTest::extractor, Optional::isPresent)
+                    .orElseThrow();
+            Path folder = extractorFolder(extractor).orElseThrow();
+
+            assertThat(result.get()).contains(TestFiles.TEXT);
+            assertThat(extractor.isAlive()).isFalse();
+            assertThat(folder).doesNotExist();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"추출하는 중", "결과를 쓰는 중", "결과를 쓴 직후"})
+    @DisplayName("서버와 연결이 끊기면 추출 프로세스가 임시 폴더를 지우고 끝난다")
+    void serverGone(String moment, @TempDir Path parent) throws Exception {
+        boolean extracting = moment.equals("추출하는 중");
+        Path folder = Files.createDirectory(parent.resolve("work"));
+        Path input = folder.resolve("input");
+        Path output = folder.resolve("output");
+        // 글이 길어야 쓰는 도중에 끊을 수 있다
+        Files.write(input, extracting ? TestFiles.formPdf() : TestFiles.html("가".repeat(9_000_000)));
+        if (moment.equals("결과를 쓰는 중")) {
+            // 폴더를 지우는 데 시간이 걸리게 해서, 다 쓴 쪽이 지우는 도중에 프로세스를 끝내 버리는지 본다
+            for (int i = 0; i < 5_000; i++) {
+                Files.createFile(folder.resolve("other" + i));
+            }
+        }
+        Process process =
+                DocumentFileParser.startExtractor(folder, extracting ? "application/pdf" : "text/html", input, output);
+        try {
+            switch (moment) {
+                case "추출하는 중" ->
+                    assertThat(process.waitFor(1, TimeUnit.SECONDS)).isFalse();
+                case "결과를 쓰는 중" -> {
+                    while (process.isAlive()
+                            && isEmptyOrMissing(folder.resolve("output.writing"))
+                            && isEmptyOrMissing(output)) {
+                        Thread.onSpinWait();
+                    }
+                }
+                default -> {
+                    await().until(() -> Files.exists(output) || !process.isAlive());
+                    // 서버가 읽고 정리할 때까지 스스로 끝나지 않는다
+                    assertThat(process.waitFor(500, TimeUnit.MILLISECONDS)).isFalse();
+                }
+            }
+
+            process.getOutputStream().close(); // 서버가 죽으면 이 연결이 끊긴다
+
+            assertThat(process.waitFor(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(folder).doesNotExist();
+        } finally {
+            process.destroyForcibly().onExit().join();
+        }
+    }
+
+    private static boolean isEmptyOrMissing(Path file) {
+        return file.toFile().length() == 0;
     }
 
     @Test

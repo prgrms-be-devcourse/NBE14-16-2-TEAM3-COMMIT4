@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.extractor.EmbeddedDocumentExtractor;
 import org.apache.tika.io.TikaInputStream;
@@ -26,19 +27,48 @@ final class DocumentTextExtractor {
 
     private DocumentTextExtractor() {}
 
-    /** args: mime type, 읽을 파일, 글자를 쓸 파일. 성공하면 0, 읽지 못하는 파일이면 2 로 끝난다. 1 은 자바가 이 클래스를 켜지 못했을 때 쓰는 번호라 비워 둔다. */
+    /**
+     * args: mime type, 읽을 파일, 글자를 쓸 파일. 읽지 못하는 파일이면 2 로 끝난다. 1 은 자바가 이 클래스를 켜지 못했을 때도 나오는 번호라 쓰지 않는다.
+     *
+     * <p>글자를 다 쓴 뒤에도 스스로 끝나지 않는다. 서버가 결과를 읽고 임시 폴더를 지운 다음 이 프로세스를 끝낸다. 그 전에 서버가 죽으면 폴더를 지울
+     * 쪽이 이 프로세스뿐이다.
+     */
     public static void main(String[] args) {
         Path input = Path.of(args[1]);
         dieBeforeServer();
-        exitWithServer(input.getParent());
-        int status = 2;
+        Thread serverWatcher = exitWithServer(input.getParent());
         try {
-            Files.write(Path.of(args[2]), extract(args[0], input).getBytes(StandardCharsets.UTF_8));
-            status = 0;
+            writeResult(Path.of(args[2]), extract(args[0], input).getBytes(StandardCharsets.UTF_8));
+            serverWatcher.join();
         } catch (Exception | StackOverflowError e) {
             // 암호가 걸렸거나 깨진 파일이다. 메시지에 문서 내용이 섞일 수 있어 남기지 않는다.
         }
-        Runtime.getRuntime().halt(status);
+        cleanAndExit(input.getParent(), 2);
+    }
+
+    /** 서버는 output 이 보이면 다 쓴 것으로 안다. 그래서 다른 이름으로 다 쓴 뒤에 이름을 바꾼다. */
+    private static synchronized void writeResult(Path output, byte[] text) throws IOException {
+        Path writing = output.resolveSibling("output.writing");
+        Files.write(writing, text);
+        Files.move(writing, output, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** 임시 폴더를 지우고 끝난다. writeResult() 와 같은 잠금을 쥔 채 끝나므로, 지운 뒤에 결과가 다시 생기지 않는다. */
+    private static synchronized void cleanAndExit(Path folder, int status) {
+        try {
+            // 추출이 아직 돌고 있으면 지우는 사이에 Tika 의 임시 파일이 생겨 실패할 수 있다. 폴더가 없어지면 더 생기지 않는다.
+            for (int i = 0; i < 20; i++) {
+                FileSystemUtils.deleteRecursively(folder.toFile());
+                if (Files.notExists(folder)) {
+                    break;
+                }
+                Thread.sleep(100);
+            }
+        } catch (InterruptedException e) {
+            // 아래에서 바로 끝난다
+        } finally {
+            Runtime.getRuntime().halt(status);
+        }
     }
 
     private static String extract(String mimeType, Path file) throws IOException, SAXException, TikaException {
@@ -64,15 +94,14 @@ final class DocumentTextExtractor {
     }
 
     /** 서버가 갑자기 죽으면 이어진 표준 입력이 끊긴다. 그때는 치워 줄 서버가 없으므로 임시 폴더를 직접 지우고 끝난다. */
-    private static void exitWithServer(Path folder) {
-        Thread.ofPlatform().daemon().start(() -> {
+    private static Thread exitWithServer(Path folder) {
+        return Thread.ofPlatform().daemon().start(() -> {
             try {
                 System.in.read();
             } catch (IOException e) {
                 // 읽지 못하는 것도 끊긴 것이다
             }
-            FileSystemUtils.deleteRecursively(folder.toFile());
-            Runtime.getRuntime().halt(1);
+            cleanAndExit(folder, 1);
         });
     }
 

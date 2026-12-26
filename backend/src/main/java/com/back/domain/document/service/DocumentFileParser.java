@@ -177,7 +177,7 @@ public class DocumentFileParser {
     }
 
     /**
-     * 전용 스레드에서 돈다. 자식 프로세스에 추출을 맡기고 끝날 때까지 기다린다. 중단 신호를 받으면(제한 시간, 서버 종료) 자식을 바로 끝낸다.
+     * 전용 스레드에서 돈다. 자식 프로세스에 추출을 맡기고 결과가 나올 때까지 기다린다. 중단 신호를 받으면(제한 시간, 서버 종료) 자식을 바로 끝낸다.
      *
      * @return 뽑은 글자. 자식이 실패했으면 빈 글
      */
@@ -191,25 +191,30 @@ public class DocumentFileParser {
                 Files.copy(content, input);
             }
             process = startExtractor(folder, mimeType, input, output);
-            int status = process.waitFor();
-            if (status != 0) {
-                // 1: 자식을 제대로 켜지 못함(설정 문제), 2: 읽지 못하는 파일, 3: 자식의 메모리 부족, 137: 커널이 끝냄
-                log.warn("글자 추출 프로세스가 실패했습니다. mimeType={}, 종료 번호={}", mimeType, status);
-                return "";
+            // 성공한 자식은 output 을 만든 뒤 끝나지 않고 기다린다. 먼저 끝났으면 실패한 것이다.
+            while (!process.waitFor(20, TimeUnit.MILLISECONDS)) {
+                if (Files.exists(output)) {
+                    return readResult(output);
+                }
             }
-            return readResult(output);
+            // 1: 자식을 제대로 켜지 못함(설정 문제), 2: 읽지 못하는 파일, 3: 자식의 메모리 부족, 137: 커널이 끝냄
+            log.warn("글자 추출 프로세스가 실패했습니다. mimeType={}, 종료 번호={}", mimeType, process.exitValue());
+            return "";
         } finally {
+            // 자식이 살아 있을 때 먼저 지운다. 이때 서버가 죽어도 자식이 마저 지운다.
+            FileSystemUtils.deleteRecursively(folder.toFile());
             if (process != null) {
-                // 끝난 것을 확인해야 임시 폴더를 지울 수 있다
                 process.destroyForcibly().onExit().join();
+                // 추출 중에 멈춘 자식이 그사이 만든 파일이 있으면 마저 지운다
+                FileSystemUtils.deleteRecursively(folder.toFile());
             }
-            if (!FileSystemUtils.deleteRecursively(folder.toFile())) {
+            if (Files.exists(folder)) {
                 log.warn("글자 추출 임시 폴더를 지우지 못했습니다. folder={}", folder);
             }
         }
     }
 
-    private static Process startExtractor(Path folder, String mimeType, Path input, Path output) throws IOException {
+    static Process startExtractor(Path folder, String mimeType, Path input, Path output) throws IOException {
         List<String> options = new ArrayList<>(EXTRACTOR_OPTIONS);
         // Tika 가 만드는 임시 파일도 이 폴더에 두어 함께 지운다
         options.addAll(List.of("-Djava.io.tmpdir=" + folder, "-cp", System.getProperty("java.class.path")));
