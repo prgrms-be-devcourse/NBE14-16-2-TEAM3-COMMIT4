@@ -1,6 +1,12 @@
 package com.back.domain.posting.crawl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
@@ -17,6 +23,7 @@ import java.time.ZoneId;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,5 +84,32 @@ class PostingCloserTest {
                         .orElseThrow()
                         .getSourceRemovedAt())
                 .isNull();
+    }
+
+    @Test
+    @DisplayName("다른 작업과 잠금이 겹쳐 실패하면 한 번 더 닫는다")
+    void retriesOnceWhenLockConflicts() {
+        JobPostingRepository repository = mock(JobPostingRepository.class);
+        when(repository.closeExpired(any()))
+                .thenThrow(new CannotAcquireLockException("교착"))
+                .thenReturn(3);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+        new PostingCloser(repository, new CrawlMetrics(registry), CLOCK).closeExpired();
+
+        verify(repository, times(2)).closeExpired(any());
+        assertThat(registry.counter("crawl.expired").count()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("다시 해도 실패하면 더 하지 않고 던진다")
+    void givesUpAfterSecondConflict() {
+        JobPostingRepository repository = mock(JobPostingRepository.class);
+        when(repository.closeExpired(any())).thenThrow(new CannotAcquireLockException("교착"));
+        PostingCloser closer = new PostingCloser(repository, new CrawlMetrics(new SimpleMeterRegistry()), CLOCK);
+
+        assertThatThrownBy(closer::closeExpired).isInstanceOf(CannotAcquireLockException.class);
+
+        verify(repository, times(2)).closeExpired(any());
     }
 }

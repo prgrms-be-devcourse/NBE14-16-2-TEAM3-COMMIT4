@@ -6,6 +6,7 @@ import com.back.domain.career.dto.CareerProfileSaveRequest.SkillScore;
 import com.back.domain.career.entity.CareerProfile;
 import com.back.domain.career.entity.CareerProfileSkill;
 import com.back.domain.career.repository.CareerProfileRepository;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.reference.entity.Region;
 import com.back.domain.reference.entity.Skill;
 import com.back.domain.reference.repository.RegionRepository;
@@ -25,6 +26,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +42,7 @@ public class CareerProfileService {
     private final SkillRepository skillRepository;
     private final RegionRepository regionRepository;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     /** 아직 없으면 빈 모양을 준다. */
     public CareerProfileResponse get(long userId) {
@@ -83,6 +86,7 @@ public class CareerProfileService {
                 skills,
                 // DB 는 마이크로초까지만 담는다. 미리 잘라야 응답과 저장된 값이 같다.
                 LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
+        eventPublisher.publishEvent(new RecommendationStale.User(userId));
         return CareerProfileResponse.from(careerProfileRepository.save(profile));
     }
 

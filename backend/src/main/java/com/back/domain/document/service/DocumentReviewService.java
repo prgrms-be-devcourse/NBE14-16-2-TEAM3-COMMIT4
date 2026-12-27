@@ -24,6 +24,7 @@ import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.NormalizedDocumentRepository;
 import com.back.domain.document.repository.StoredFileRepository;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.reference.entity.Education;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.domain.reference.entity.TalentTag;
@@ -43,6 +44,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +63,7 @@ public class DocumentReviewService {
     private final CareerProfileService careerProfileService;
     private final ReviewStatusReader reviewStatusReader;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     public DocumentReviewResponse get(Long userId, Long versionId) {
         // 상태를 결과보다 먼저 읽는다 (find 설명 참고)
@@ -133,8 +136,12 @@ public class DocumentReviewService {
                 .forEach(item -> review.addExperience(item.content(), ItemOrigin.USER));
         normalizedDocumentRepository.flush(); // 새 경험의 id 가 응답에 들어가야 한다
         Long versionId = review.getDocumentVersion().getId();
-        return toResponse(
+        DocumentReviewResponse response = toResponse(
                 review, reviewStatusReader.find(List.of(versionId)).getOrDefault(versionId, ReviewStatus.DONE));
+        if (response.isBase()) {
+            eventPublisher.publishEvent(new RecommendationStale.User(userId));
+        }
+        return response;
     }
 
     private void lockUser(Long userId) {
