@@ -14,6 +14,7 @@ import com.back.domain.auth.service.PasswordResetService;
 import com.back.domain.auth.service.SignupService;
 import com.back.domain.career.service.CareerProfileService;
 import com.back.global.response.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -39,8 +40,9 @@ public class AuthController {
 
     /** 1-1. 공개. 가입 이메일로 6자리 코드를 보낸다. */
     @PostMapping("/email-codes")
-    public ResponseEntity<Void> sendEmailCode(@Valid @RequestBody EmailCodeRequest request) {
-        signupService.sendEmailCode(request.email());
+    public ResponseEntity<Void> sendEmailCode(
+            @Valid @RequestBody EmailCodeRequest request, HttpServletRequest httpRequest) {
+        signupService.sendEmailCode(request.email(), httpRequest.getRemoteAddr());
         return ResponseEntity.noContent().build();
     }
 
@@ -100,8 +102,9 @@ public class AuthController {
 
     /** 1-8. 공개. 가입한 이메일로 비밀번호 재설정 링크를 보낸다. */
     @PostMapping("/password-reset")
-    public ResponseEntity<Void> sendPasswordResetLink(@Valid @RequestBody PasswordResetRequest request) {
-        passwordResetService.sendResetLink(request.email());
+    public ResponseEntity<Void> sendPasswordResetLink(
+            @Valid @RequestBody PasswordResetRequest request, HttpServletRequest httpRequest) {
+        passwordResetService.sendResetLink(request.email(), httpRequest.getRemoteAddr());
         return ResponseEntity.noContent().build();
     }
 

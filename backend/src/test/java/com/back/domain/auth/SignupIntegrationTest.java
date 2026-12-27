@@ -10,6 +10,7 @@ import com.back.domain.auth.controller.RefreshTokenCookie;
 import com.back.domain.auth.dto.SignupRequest;
 import com.back.domain.auth.repository.EmailCodeRepository;
 import com.back.domain.auth.service.SignupService;
+import com.back.domain.auth.support.MailLimits;
 import com.back.domain.auth.support.RecordingEmailSender;
 import com.back.domain.auth.support.RecordingMailConfig;
 import com.back.domain.notification.entity.NotificationSetting;
@@ -38,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -82,10 +84,14 @@ class SignupIntegrationTest {
     @Autowired
     private EmailCodeRepository emailCodeRepository;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
     private String email;
 
     @BeforeEach
     void setUp() {
+        MailLimits.clear(redis);
         email = "signup" + SEQUENCE.incrementAndGet() + "-" + System.nanoTime() + "@example.com";
     }
 

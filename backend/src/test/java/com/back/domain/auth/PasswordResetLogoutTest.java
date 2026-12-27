@@ -13,7 +13,9 @@ import com.back.domain.auth.dto.PasswordResetConfirmRequest;
 import com.back.domain.auth.repository.PasswordResetTokenRepository;
 import com.back.domain.auth.repository.RefreshTokenRepository;
 import com.back.domain.auth.service.AuthService;
+import com.back.domain.auth.service.MailSendLimiter;
 import com.back.domain.auth.service.PasswordResetService;
+import com.back.domain.auth.support.MailLimits;
 import com.back.domain.auth.support.RecordingEmailSender;
 import com.back.domain.auth.support.RecordingMailConfig;
 import com.back.domain.user.entity.User;
@@ -60,6 +62,9 @@ class PasswordResetLogoutTest {
     private PasswordResetService passwordResetService;
 
     @Autowired
+    private MailSendLimiter mailSendLimiter;
+
+    @Autowired
     private RecordingEmailSender emailSender;
 
     @Autowired
@@ -94,6 +99,7 @@ class PasswordResetLogoutTest {
 
     @BeforeEach
     void setUp() {
+        MailLimits.clear(redis);
         email = "logout-" + System.nanoTime() + "@example.com";
         userId = userRepository
                 .save(User.withPassword(email, "지원", passwordEncoder.encode(PASSWORD)))
@@ -190,6 +196,7 @@ class PasswordResetLogoutTest {
                 passwordResetTokenRepository,
                 disconnected,
                 emailSender,
+                mailSendLimiter,
                 passwordEncoder,
                 "http://localhost:3000");
 
@@ -220,7 +227,7 @@ class PasswordResetLogoutTest {
     }
 
     private void resetPassword(PasswordResetService service) {
-        service.sendResetLink(email);
+        service.sendResetLink(email, "127.0.0.1");
         String token = UriComponentsBuilder.fromUriString(emailSender.lastLink(email))
                 .build()
                 .getQueryParams()
