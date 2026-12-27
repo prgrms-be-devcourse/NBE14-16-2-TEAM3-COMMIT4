@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.back.domain.auth.support.MailLimits;
 import com.back.domain.auth.support.RecordingEmailSender;
 import com.back.domain.auth.support.RecordingMailConfig;
 import com.back.domain.user.entity.User;
@@ -58,6 +59,7 @@ class PasswordResetIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        MailLimits.clear(redis);
         email = "reset" + SEQUENCE.incrementAndGet() + "-" + System.nanoTime() + "@example.com";
         userRepository.save(User.withPassword(email, "지원", passwordEncoder.encode(PASSWORD)));
     }

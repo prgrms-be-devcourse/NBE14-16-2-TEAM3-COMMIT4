@@ -47,6 +47,7 @@ public class PasswordResetService {
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final EmailSender emailSender;
+    private final MailSendLimiter mailSendLimiter;
     private final PasswordEncoder passwordEncoder;
     private final String frontendUrl;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -56,6 +57,7 @@ public class PasswordResetService {
             PasswordResetTokenRepository passwordResetTokenRepository,
             RefreshTokenRepository refreshTokenRepository,
             EmailSender emailSender,
+            MailSendLimiter mailSendLimiter,
             PasswordEncoder passwordEncoder,
             @Value("${app.frontend-url:http://localhost:3000}") String frontendUrl) {
         if (!isHttpUrl(frontendUrl)) {
@@ -65,6 +67,7 @@ public class PasswordResetService {
         this.passwordResetTokenRepository = passwordResetTokenRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.emailSender = emailSender;
+        this.mailSendLimiter = mailSendLimiter;
         this.passwordEncoder = passwordEncoder;
         this.frontendUrl = frontendUrl;
     }
@@ -76,9 +79,10 @@ public class PasswordResetService {
      * 메일함이라, 적힌 주소로 보내면 남의 링크를 받을 수 있다. 다시 보내기 대기도 같은 까닭으로 이메일이 아니라 계정에 건다.
      *
      * @throws BusinessException 가입하지 않은 이메일이면 {@link ErrorCode#EMAIL_NOT_FOUND}, 소셜 계정이면 {@link
-     *     ErrorCode#SOCIAL_ACCOUNT_NO_PASSWORD}, 1분 안에 다시 부르면 {@link ErrorCode#TOO_MANY_REQUESTS}
+     *     ErrorCode#SOCIAL_ACCOUNT_NO_PASSWORD}, 1분 안에 다시 부르면 {@link ErrorCode#TOO_MANY_REQUESTS}, IP 나 서버 전체의 상한이면
+     *     {@link ErrorCode#MAIL_LIMIT_EXCEEDED}
      */
-    public void sendResetLink(String rawEmail) {
+    public void sendResetLink(String rawEmail, String clientIp) {
         String email = AuthService.normalizeEmail(rawEmail);
         User user =
                 userRepository.findByEmail(email).orElseThrow(() -> new BusinessException(ErrorCode.EMAIL_NOT_FOUND));
@@ -91,8 +95,10 @@ public class PasswordResetService {
         }
         String token = newToken();
         try {
-            passwordResetTokenRepository.save(token, userId, TOKEN_TTL);
-            emailSender.sendPasswordResetLink(user.getEmail(), resetLink(token), TOKEN_TTL);
+            mailSendLimiter.sendPasswordReset(
+                    clientIp,
+                    () -> passwordResetTokenRepository.save(token, userId, TOKEN_TTL),
+                    () -> emailSender.sendPasswordResetLink(user.getEmail(), resetLink(token), TOKEN_TTL));
         } catch (RuntimeException e) {
             // 메일을 못 보냈으면 새 토큰을 버리고, 대기 표시를 지워 바로 다시 받을 수 있게 한다 (가입 코드와 같다).
             passwordResetTokenRepository.clearCooldown(userId);
