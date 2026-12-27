@@ -225,6 +225,38 @@ class ContactRemoverTest {
             String removed = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));
             assertThat(removed).contains("Excel required").doesNotContain("Jane", "홍길동", "가가");
         }
+        // 지운 자리에 공백이 쌓이던 모양. 이름 뒤에 다른 말이 붙은 줄은 이름을 지우지 못해 시간만 본다.
+        String[] piling = {
+            "담당자:\nJane Doe " + "문의\n".repeat(6_600) + "Excel required",
+            "담당자:\nJane Doe 문의\n".repeat(1_100) + "Excel required"
+        };
+        for (String text : piling) {
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));
+        }
+    }
+
+    @Test
+    @DisplayName("지운 자리에 공백과 줄바꿈이 쌓이는 글도 금방 끝난다")
+    void removalsDoNotPileUpSpaces() {
+        String[] units = {
+            "문의\n",
+            "Jane Doe 문의\n",
+            "문의 ",
+            "홍길동\n",
+            "010-1234-5678\n",
+            "010-1234-5678 ",
+            "jane@sample.example\n",
+            "Recruiter: Jane\n",
+            "담당: 홍길동\n",
+            "문의: 홍길동 • ",
+            "홍길동 팀장\n",
+            "김철수 주무관 ",
+            "- 문의\n\n"
+        };
+        for (String unit : units) {
+            String text = "담당자:\nJane Doe " + unit.repeat(20_000 / unit.length());
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text), unit);
+        }
     }
 
     @ParameterizedTest

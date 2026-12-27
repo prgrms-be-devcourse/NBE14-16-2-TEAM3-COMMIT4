@@ -116,17 +116,26 @@ public final class ContactRemover {
     public static String remove(String text) {
         String result = normalize(text);
         // 같은 줄 규칙이 표지를 지우기 전에 본다.
-        result = LINE_AFTER_ENGLISH_LABEL.matcher(result).replaceAll("");
-        result = NAME_AFTER_LABEL_LINE.matcher(result).replaceAll("");
+        result = erase(LINE_AFTER_ENGLISH_LABEL, result, "");
+        result = erase(NAME_AFTER_LABEL_LINE, result, "");
         for (Pattern pattern : REST_OF_LINE) {
-            result = pattern.matcher(result).replaceAll("");
+            result = erase(pattern, result, "");
         }
-        result = NAME_AFTER_WEAK_LABEL.matcher(result).replaceAll("");
-        result = NAME_AFTER_CONTACT.matcher(result).replaceAll("$1");
+        result = erase(NAME_AFTER_WEAK_LABEL, result, "");
+        result = erase(NAME_AFTER_CONTACT, result, "$1");
         for (Pattern pattern : PATTERNS) {
-            result = pattern.matcher(result).replaceAll("");
+            result = erase(pattern, result, "");
         }
         return result;
+    }
+
+    // 지운 자리 앞뒤의 공백과 줄바꿈이 이어져 쌓이므로 지울 때마다 다시 줄인다. 그대로 두면 뒤의 "\\s*" 가 그 긴 공백에서 세제곱으로 느려진다.
+    private static String erase(Pattern pattern, String text, String replacement) {
+        return collapse(pattern.matcher(text).replaceAll(replacement));
+    }
+
+    private static String collapse(String text) {
+        return LINE_BREAKS.matcher(SPACES.matcher(text).replaceAll(" ")).replaceAll("\n");
     }
 
     /** 지울 것이 있는지. 전각 글자, 공백, 붙임표 모양만 다른 것은 세지 않는다. */
@@ -139,9 +148,7 @@ public final class ContactRemover {
                 .matcher(text)
                 .replaceAll(match -> Matcher.quoteReplacement(
                         String.valueOf((char) (match.group().charAt(0) - 0xFEE0))));
-        result = SPACES.matcher(result).replaceAll(" ");
-        result = LINE_BREAKS.matcher(result).replaceAll("\n");
-        return DASHES.matcher(result).replaceAll("-");
+        return DASHES.matcher(collapse(result)).replaceAll("-");
     }
 
     /** 글머리표와 부호 말고 남은 글이 있는지. */
