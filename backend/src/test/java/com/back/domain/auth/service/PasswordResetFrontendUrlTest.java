@@ -61,6 +61,7 @@ class PasswordResetFrontendUrlTest {
                 .withBean(PasswordResetTokenRepository.class, () -> mock(PasswordResetTokenRepository.class))
                 .withBean(RefreshTokenRepository.class, () -> mock(RefreshTokenRepository.class))
                 .withBean(EmailSender.class, () -> mock(EmailSender.class))
+                .withBean(MailSendLimiter.class, () -> mock(MailSendLimiter.class))
                 .withBean(PasswordEncoder.class, () -> mock(PasswordEncoder.class))
                 .withUserConfiguration(PasswordResetService.class);
     }
