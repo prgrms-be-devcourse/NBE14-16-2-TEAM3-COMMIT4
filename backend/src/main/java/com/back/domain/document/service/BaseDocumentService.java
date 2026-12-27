@@ -9,6 +9,7 @@ import com.back.domain.document.repository.BaseDocumentInfo;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.StoredFileRepository;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.time.ZoneOffset;
@@ -16,6 +17,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +32,7 @@ public class BaseDocumentService {
     private final DocumentVersionRepository documentVersionRepository;
     private final StoredFileRepository storedFileRepository;
     private final ReviewStatusReader reviewStatusReader;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 세 종류를 항상 준다. 베이스가 없는 종류는 null 이다.
@@ -74,6 +77,7 @@ public class BaseDocumentService {
         }
         // 기본 키가 (회원, 종류)라 없으면 넣고, 있으면 버전만 바꾸고, 같은 버전이면 아무것도 쓰지 않는다
         baseDocumentRepository.save(new BaseDocument(userId, docType, version));
+        eventPublisher.publishEvent(new RecommendationStale.User(userId));
         return getAll(userId);
     }
 

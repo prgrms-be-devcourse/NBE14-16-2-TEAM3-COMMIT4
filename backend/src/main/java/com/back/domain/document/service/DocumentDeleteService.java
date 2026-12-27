@@ -8,11 +8,13 @@ import com.back.domain.document.repository.DocumentRepository.Attachment;
 import com.back.domain.document.repository.DocumentVersionRepository;
 import com.back.domain.document.repository.StoredFileRepository;
 import com.back.domain.document.repository.VersionFile;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +33,7 @@ public class DocumentDeleteService {
     private final BaseDocumentRepository baseDocumentRepository;
     private final StoredFileRepository storedFileRepository;
     private final StoredFileCleaner storedFileCleaner;
+    private final ApplicationEventPublisher eventPublisher;
 
     /** 마지막 남은 버전이면 문서도 함께 지운다. */
     public void deleteVersion(Long userId, Long documentId, Long versionId) {
@@ -67,6 +70,9 @@ public class DocumentDeleteService {
         documentRepository.delete(document); // 버전, 베이스, 검토 결과는 DB 가 함께 지운다 (CASCADE)
         storedFileCleaner.deleteUnused(
                 versions.stream().map(VersionFile::storedFileId).toList());
+        if (isBase) {
+            eventPublisher.publishEvent(new RecommendationStale.User(userId));
+        }
         return new DocumentDeleteResponse(isBase ? document.getDocType() : null);
     }
 

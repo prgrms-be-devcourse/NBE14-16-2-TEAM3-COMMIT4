@@ -13,6 +13,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
 
@@ -120,6 +121,7 @@ public interface JobPostingRepository extends JpaRepository<JobPosting, Long> {
     int closeRemoved(List<Long> ids, LocalDateTime removedAt);
 
     /** 마감일이 지난 열린 공고를 닫는다. 가져온 공고도 함께 닫는다. */
+    @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update JobPosting p set p.status = com.back.domain.posting.entity.PostingStatus.CLOSED"
             + " where p.status = com.back.domain.posting.entity.PostingStatus.OPEN and p.deadline < :today")
