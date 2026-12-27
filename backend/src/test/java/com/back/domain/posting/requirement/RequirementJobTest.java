@@ -347,4 +347,27 @@ class RequirementJobTest {
 
         verify(organizer, times(2)).organize(anyLong());
     }
+
+    @Test
+    @DisplayName("공고 하나가 Error 로 실패해도 그 공고만 실패로 세고 다음 공고를 정리하며, 세 번이면 다시 하지 않는다")
+    void errorFailsOnlyThatPosting() {
+        fixture = new RequirementFixture(entityManager, transaction, jdbcTemplate);
+        Long broken = posting("PENDING");
+        Long fine = posting("PENDING");
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        when(reader.read(eq(broken.longValue()), anyString(), anyString())).thenThrow(new StackOverflowError());
+        when(reader.read(eq(fine.longValue()), anyString(), anyString())).thenReturn(Optional.of("지어낸 원문"));
+        ScriptedAiClient aiClient = new ScriptedAiClient();
+        aiClient.reply("{\"requirements\": []}");
+        RequirementOrganizer organizer = only(organizers.organizer(aiClient, false, reader), broken, fine);
+        RequirementJob job = new RequirementJob(organizer, redis);
+
+        for (int round = 0; round < 4; round++) {
+            job.runRound();
+        }
+
+        assertThat(fixture.status(broken)).isEqualTo("FAILED");
+        assertThat(fixture.status(fine)).isEqualTo("DONE");
+        verify(reader, times(3)).read(eq(broken.longValue()), anyString(), anyString());
+    }
 }

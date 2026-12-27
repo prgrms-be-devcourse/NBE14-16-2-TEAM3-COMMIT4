@@ -47,22 +47,23 @@ public final class ContactRemover {
             "(?:지원\\s?자격|응시\\s?자격|자격\\s?요건|자격|우대\\s?사항|우대\\s?내용|우대\\s?조건|우대|필수|학력|경력)[ \\t]*[:：]";
 
     private static final String LINE_MARK = "[ \\t\\-*·" + BULLETS + "]*";
+    // 묶음을 되풀이하는 곳은 "++", "*+" 로 쓴다. 되돌아갈 자리를 쌓으면 같은 모양이 수천 번 이어지는 본문에서 스택이 넘친다.
     // 영어 표지로 줄이 끝나거나 그 줄에 표지만 있으면 글이 있는 다음 한 줄을 모양과 상관없이 지운다. 이름 모양은 맞힐 수 없다.
     // 'Contact:' 바로 뒤가 요건 한 줄이면 함께 지워지지만, 개인 정보를 지키는 것이 먼저라 받아들인다.
     private static final Pattern LINE_AFTER_ENGLISH_LABEL =
             Pattern.compile("(?im)(?:(?:(?<![a-z])(?:recruiter|hiring manager|contact person|contact)[ \\t]*[:：]"
                     + "|^" + LINE_MARK + "(?:recruiter|hiring manager|contact person|contact))"
-                    + "[ \\t]*(?:\\r?\\n" + LINE_MARK + ")+)+[^\\r\\n]*");
+                    + "[ \\t]*(?:\\r?\\n" + LINE_MARK + ")++)++[^\\r\\n]*");
     // 대문자로 시작하는 영어 낱말 2~3개(쉼표로 나눈 성, 이름 포함) 뒤에 메일이나 전화만 있는 줄. 'Microsoft Excel' 같은 요건도 이 모양이면
     // 지워지지만 받아들인다.
     private static final String ENGLISH_WORD = "[\\p{Lu}&&\\p{IsLatin}][\\p{IsLatin}'’\\-]*\\.?";
     private static final String ENGLISH_NAME_LINE = ENGLISH_WORD + "(?:(?:[ \\t]*,[ \\t]*|[ \\t]+)" + ENGLISH_WORD
-            + "){1,2}(?=(?:[ \\t,:\\-<(\\[☎]*(?:" + EMAIL + "|" + PHONE + ")[ \\t>)\\]]*)*[ \\t]*$)";
+            + "){1,2}(?=(?:[ \\t,:\\-<(\\[☎]*(?:" + EMAIL + "|" + PHONE + ")[ \\t>)\\]]*)*+[ \\t]*$)";
     // "담당자" 뒤는 요건이 오는 일이 있어, 다음 줄이 한글 이름이나 영어 이름 줄 모양일 때만 지운다. 콜론이 없으면 '회계 담당자' 같은 직무 제목과
     // 가리려고 그 줄에 표지만 있을 때만 본다.
     private static final Pattern NAME_AFTER_LABEL_LINE = Pattern.compile("(?m)(?:" + NAME_LABEL + "[ \\t]*[:：]"
             + "|^" + LINE_MARK + "(?:(?:채용|인사)[ \\t]*){0,2}" + NAME_LABEL + ")"
-            + "[ \\t]*(?:\\r?\\n[ \\t]*)+" + LINE_MARK
+            + "[ \\t]*(?:\\r?\\n[ \\t]*)++" + LINE_MARK
             + "(?:(?:[가-힣A-Za-z]{1,10}(?:팀|부|과|실|센터)[ \\t]+)?"
             + "(?!(?:신입|전공|성별|연령|서류|마감)(?![가-힣]))" + PERSON + "(?:[ \\t]?" + TITLE + ")?"
             + "(?=[ \\t]*(?:$|[,(/|\\[☎]|" + PHONE + "|" + EMAIL + "))"
@@ -71,7 +72,7 @@ public final class ContactRemover {
     // "담당: 홍길동", "담당자(홍길동)". '담당'만 있는 표지는 '담당 업무'가 흔해 콜론이나 괄호가 있고 이름 모양일 때만 지운다.
     private static final Pattern NAME_AFTER_WEAK_LABEL =
             Pattern.compile("(?:(?<![가-힣])(?:(?:채용|인사) ?)?담당|" + NAME_LABEL + ") ?[:(\\[] ?\\n?" + FULL_NAME + "(?: ?"
-                    + TITLE + ")?(?: ?(?:[,·/]|및|와|과) ?" + FULL_NAME + "(?: ?" + TITLE + ")?)*[)\\]]?");
+                    + TITLE + ")?(?: ?(?:[,·/]|및|와|과) ?" + FULL_NAME + "(?: ?" + TITLE + ")?)*+[)\\]]?");
     // 전화번호나 메일 바로 뒤의 이름. 연락처는 남겨 두고(1번 묶음) 이름만 지운다.
     private static final Pattern NAME_AFTER_CONTACT = Pattern.compile(
             "((?:" + PHONE + "|" + EMAIL
@@ -85,7 +86,7 @@ public final class ContactRemover {
             // 영어 공고의 "Recruiter:" 뒤는 그 줄 끝까지
             Pattern.compile("(?i)(?<![a-z])(?:recruiter|hiring manager|contact person|contact)[ \\t]*[:：][^\\n]*"),
             // "문의:" 뒤는 그 줄이나 항목 끝, 또는 다음 요건 앞까지
-            Pattern.compile(CONTACT_WORD + "[ \\t]*[:：](?:(?!" + NEXT_REQUIREMENT + ")[^\\n" + BULLETS + "])*"));
+            Pattern.compile(CONTACT_WORD + "[ \\t]*[:：](?:(?!" + NEXT_REQUIREMENT + ")[^\\n" + BULLETS + "])*+"));
 
     // 순서대로 지운다. 이름은 연락처가 남아 있어야 자리를 알 수 있어 먼저 지운다.
     private static final List<Pattern> PATTERNS = List.of(

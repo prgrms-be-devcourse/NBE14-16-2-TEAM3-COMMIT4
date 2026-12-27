@@ -194,6 +194,17 @@ public class RequirementOrganizer {
         if (target == null) {
             return Outcome.SKIPPED;
         }
+        try {
+            return organize(target);
+        } catch (RuntimeException | Error e) {
+            // 본문을 다루다 StackOverflowError 가 나는 것처럼 AI 호출 밖에서 난 실패도 세어, 같은 공고를 회차마다 다시 해 보지 않게 한다.
+            countFailure(target.errorsKey(), TRANSIENT_KEPT);
+            transaction.executeWithoutResult(status -> markFailed(target));
+            throw e;
+        }
+    }
+
+    private Outcome organize(Target target) {
         if (target.sourceType() == SourceType.USER && transaction.execute(status -> copyFromSameUrl(target))) {
             return Outcome.DONE;
         }

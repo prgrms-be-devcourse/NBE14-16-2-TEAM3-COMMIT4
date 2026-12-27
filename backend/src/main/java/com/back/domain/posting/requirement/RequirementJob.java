@@ -105,7 +105,8 @@ public class RequirementJob {
             Outcome outcome;
             try {
                 outcome = organizer.organize(postingId);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
+                // 공고 하나의 실패는 종류와 상관없이 그 공고에서 끝낸다.
                 // 예외 메시지에는 본문 조각이 섞일 수 있어 종류만 남긴다.
                 log.warn(
                         "요건을 정리하지 못함 postingId={} error={}",

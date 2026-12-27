@@ -210,6 +210,23 @@ class ContactRemoverTest {
         }
     }
 
+    @Test
+    @DisplayName("같은 모양이 수천 번 이어지는 본문도 스택이 넘치지 않고 지운다")
+    void longRepeatsDoNotOverflow() {
+        String[] texts = {
+            "Contact:\n" + "•\n".repeat(5_000) + "Jane Doe\nExcel required",
+            "Contact:\n" + "*\n·\n".repeat(3_000) + "Jane Doe\nExcel required",
+            "Contact:\n".repeat(2_500) + "Jane Doe\nExcel required",
+            "담당: " + "홍길동,".repeat(5_000) + "\nExcel required",
+            "문의: " + "가".repeat(20_000) + "\nExcel required",
+            "담당자:\nJane Doe" + " jane@sample.example".repeat(1_000) + "\nExcel required"
+        };
+        for (String text : texts) {
+            String removed = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));
+            assertThat(removed).contains("Excel required").doesNotContain("Jane", "홍길동", "가가");
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(
             strings = {
