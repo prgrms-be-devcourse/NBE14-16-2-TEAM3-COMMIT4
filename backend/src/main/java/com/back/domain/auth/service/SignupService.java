@@ -68,10 +68,10 @@ public class SignupService {
         String code = String.format("%06d", secureRandom.nextInt(CODE_BOUND));
         try {
             // 상한이면 코드를 저장하지 않아, 전에 받은 코드를 그대로 쓸 수 있다.
-            mailSendLimiter.sendSignup(clientIp, () -> {
-                emailCodeRepository.save(email, code, CODE_TTL);
-                emailSender.sendSignupCode(email, code, CODE_TTL);
-            });
+            mailSendLimiter.sendSignup(
+                    clientIp,
+                    () -> emailCodeRepository.save(email, code, CODE_TTL),
+                    () -> emailSender.sendSignupCode(email, code, CODE_TTL));
         } catch (RuntimeException e) {
             // 메일을 못 보냈으면 대기 표시를 지워 바로 다시 받을 수 있게 한다. 저장한 코드는 받은 사람이 없으니 그대로 둬도 된다.
             emailCodeRepository.clearCooldown(email);

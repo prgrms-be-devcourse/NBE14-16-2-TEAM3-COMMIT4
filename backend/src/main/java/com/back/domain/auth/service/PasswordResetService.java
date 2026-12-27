@@ -95,10 +95,10 @@ public class PasswordResetService {
         }
         String token = newToken();
         try {
-            mailSendLimiter.sendPasswordReset(clientIp, () -> {
-                passwordResetTokenRepository.save(token, userId, TOKEN_TTL);
-                emailSender.sendPasswordResetLink(user.getEmail(), resetLink(token), TOKEN_TTL);
-            });
+            mailSendLimiter.sendPasswordReset(
+                    clientIp,
+                    () -> passwordResetTokenRepository.save(token, userId, TOKEN_TTL),
+                    () -> emailSender.sendPasswordResetLink(user.getEmail(), resetLink(token), TOKEN_TTL));
         } catch (RuntimeException e) {
             // 메일을 못 보냈으면 새 토큰을 버리고, 대기 표시를 지워 바로 다시 받을 수 있게 한다 (가입 코드와 같다).
             passwordResetTokenRepository.clearCooldown(userId);

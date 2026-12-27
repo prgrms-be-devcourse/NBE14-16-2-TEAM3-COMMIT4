@@ -26,7 +26,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>날짜가 아니라 최근 24시간으로 센다. 날짜로 세면 자정 앞뒤로 상한의 두 배가 나가 Gmail 의 24시간 한도를 넘을 수 있다.
  *
- * <p>메일 서버에 연결하거나 로그인하지 못한 것처럼 나가지 않은 것이 확실할 때만 횟수를 되돌린다. 그 밖의 실패는 메일이 나갔을 수 있어 그대로 센다.
+ * <p>횟수를 세거나 코드, 토큰을 저장하다 실패했거나, 메일 서버에 연결하거나 로그인하지 못한 것처럼 나가지 않은 것이 확실할 때만 횟수를 되돌린다. 그 밖의 실패는 메일이 나갔을 수 있어
+ * 그대로 센다.
  */
 @Slf4j
 @Component
@@ -66,24 +67,42 @@ public class MailSendLimiter {
             return counts
             """, List.class);
 
+    /** KEYS 전체, IP. ARGV 메일의 id. 나눠 보내면 첫 답이 늦을 때 IP 횟수가 남으므로 한 번에 지운다. */
+    private static final RedisScript<Long> GIVE_BACK = RedisScript.of("""
+            return redis.call('ZREM', KEYS[1], ARGV[1]) + redis.call('ZREM', KEYS[2], ARGV[1])
+            """, Long.class);
+
     private final StringRedisTemplate redis;
     private final MailLimitProperties limits;
     private final Clock clock;
 
-    /** 가입 코드 한 통을 보낸다. 상한이면 {@code send} 를 부르지 않고 {@link ErrorCode#MAIL_LIMIT_EXCEEDED}. */
-    void sendSignup(String clientIp, Runnable send) {
-        send(clientIp, limits.signup(), send);
+    /**
+     * 가입 코드를 저장하고({@code save}) 한 통을 보낸다({@code send}). 상한이면 둘 다 부르지 않고 {@link
+     * ErrorCode#MAIL_LIMIT_EXCEEDED}.
+     */
+    void sendSignup(String clientIp, Runnable save, Runnable send) {
+        send(clientIp, limits.signup(), save, send);
     }
 
-    /** 비밀번호 재설정 메일 한 통을 보낸다. 상한이면 {@code send} 를 부르지 않고 {@link ErrorCode#MAIL_LIMIT_EXCEEDED}. */
-    void sendPasswordReset(String clientIp, Runnable send) {
-        send(clientIp, limits.total(), send);
+    /**
+     * 재설정 토큰을 저장하고({@code save}) 메일 한 통을 보낸다({@code send}). 상한이면 둘 다 부르지 않고 {@link
+     * ErrorCode#MAIL_LIMIT_EXCEEDED}.
+     */
+    void sendPasswordReset(String clientIp, Runnable save, Runnable send) {
+        send(clientIp, limits.total(), save, send);
     }
 
-    private void send(String clientIp, int totalLimit, Runnable send) {
+    private void send(String clientIp, int totalLimit, Runnable save, Runnable send) {
         List<String> keys = List.of(TOTAL_KEY, IP_KEY_PREFIX + network(clientIp));
         String mailId = UUID.randomUUID().toString();
         List<?> counts = take(keys, mailId, totalLimit);
+        try {
+            save.run();
+        } catch (RuntimeException e) {
+            // 메일을 보내기 전이라 어떤 오류든 나가지 않았다.
+            giveBack(keys, mailId);
+            throw e;
+        }
         try {
             send.run();
         } catch (MailException e) {
@@ -109,7 +128,7 @@ public class MailSendLimiter {
 
     private void giveBack(List<String> keys, String mailId) {
         try {
-            keys.forEach(key -> redis.opsForZSet().remove(key, mailId));
+            redis.execute(GIVE_BACK, keys, mailId);
         } catch (RuntimeException e) {
             // 메일을 못 보낸 원래 오류를 가리지 않는다.
             log.warn("보내지 못한 인증 메일의 횟수를 되돌리지 못했습니다. error={}", e.getClass().getName());
@@ -117,14 +136,21 @@ public class MailSendLimiter {
     }
 
     private List<?> take(List<String> keys, String mailId, int totalLimit) {
-        List<?> counts = redis.execute(
-                TAKE,
-                keys,
-                Long.toString(clock.millis()),
-                Long.toString(WINDOW.toMillis()),
-                mailId,
-                Integer.toString(totalLimit),
-                Integer.toString(limits.perIp()));
+        List<?> counts;
+        try {
+            counts = redis.execute(
+                    TAKE,
+                    keys,
+                    Long.toString(clock.millis()),
+                    Long.toString(WINDOW.toMillis()),
+                    mailId,
+                    Integer.toString(totalLimit),
+                    Integer.toString(limits.perIp()));
+        } catch (RuntimeException e) {
+            // 답만 늦었고 Redis 는 이미 셌을 수 있다.
+            giveBack(keys, mailId);
+            throw e;
+        }
         if (counts.isEmpty()) {
             throw new BusinessException(ErrorCode.MAIL_LIMIT_EXCEEDED);
         }
