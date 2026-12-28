@@ -46,6 +46,7 @@ public class SignupService {
     private final UserRegistrar userRegistrar;
     private final EmailCodeRepository emailCodeRepository;
     private final EmailSender emailSender;
+    private final MailSendLimiter mailSendLimiter;
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -54,9 +55,9 @@ public class SignupService {
      * 6자리 코드를 만들어 메일로 보낸다. 다시 부르면 새 코드를 보내고 이전 코드는 무효가 된다.
      *
      * @throws BusinessException 이미 가입한 이메일이면 {@link ErrorCode#EMAIL_ALREADY_EXISTS}, 1분 안에 다시 부르면 {@link
-     *     ErrorCode#TOO_MANY_REQUESTS}
+     *     ErrorCode#TOO_MANY_REQUESTS}, IP 나 서버 전체의 상한이면 {@link ErrorCode#MAIL_LIMIT_EXCEEDED}
      */
-    public void sendEmailCode(String rawEmail) {
+    public void sendEmailCode(String rawEmail, String clientIp) {
         String email = AuthService.normalizeEmail(rawEmail);
         if (userRepository.existsByEmail(email)) {
             throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
@@ -66,8 +67,11 @@ public class SignupService {
         }
         String code = String.format("%06d", secureRandom.nextInt(CODE_BOUND));
         try {
-            emailCodeRepository.save(email, code, CODE_TTL);
-            emailSender.sendSignupCode(email, code, CODE_TTL);
+            // 상한이면 코드를 저장하지 않아, 전에 받은 코드를 그대로 쓸 수 있다.
+            mailSendLimiter.sendSignup(
+                    clientIp,
+                    () -> emailCodeRepository.save(email, code, CODE_TTL),
+                    () -> emailSender.sendSignupCode(email, code, CODE_TTL));
         } catch (RuntimeException e) {
             // 메일을 못 보냈으면 대기 표시를 지워 바로 다시 받을 수 있게 한다. 저장한 코드는 받은 사람이 없으니 그대로 둬도 된다.
             emailCodeRepository.clearCooldown(email);

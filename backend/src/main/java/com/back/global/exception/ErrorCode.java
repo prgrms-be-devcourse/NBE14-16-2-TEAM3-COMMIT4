@@ -70,6 +70,9 @@ public enum ErrorCode {
             HttpStatus.CONFLICT, "SOCIAL_ACCOUNT", "소셜 로그인으로 가입한 계정이라 비밀번호가 없어요. 가입한 소셜 계정으로 로그인해 주세요."),
     INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN", "재설정 링크가 맞지 않거나 만료됐어요. 링크를 다시 받아 주세요."),
 
+    // 인증 메일 (API 명세 1-1, 1-8). 1분 안에 다시 요청한 것(TOO_MANY_REQUESTS)과 달리 보낸 메일이 없다.
+    MAIL_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "MAIL_LIMIT_EXCEEDED", "지금은 인증 메일을 더 보낼 수 없어요. 나중에 다시 시도해 주세요."),
+
     // 내 계정 (API 명세 1-12)
     WRONG_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "WRONG_CURRENT_PASSWORD", "현재 비밀번호가 맞지 않아요."),
 
