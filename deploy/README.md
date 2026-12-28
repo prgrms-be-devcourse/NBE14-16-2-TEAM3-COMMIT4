@@ -169,7 +169,8 @@ cd ~/commit4; D=backup-날짜
   docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -e "DROP DATABASE IF EXISTS \`$MYSQL_DATABASE\`; CREATE DATABASE \`$MYSQL_DATABASE\`"'
   gunzip -c "$D/db.sql.gz" | docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot "$MYSQL_DATABASE"'
   docker run --rm -i --memory 256m -v commit4-files:/data/files --entrypoint sh redis:8.4 -c 'find /data/files -mindepth 1 -delete && tar -C /data/files -xpf -' < "$D/files.tar"
-  docker compose up -d --wait backend      # start 로 켜면 새 JWT_SECRET 이 안 들어갑니다
+  # start 로 켜면 새 JWT_SECRET 이 안 들어갑니다. 백엔드와 프론트를 모두 .env 의 IMAGE_TAG 판으로 켭니다
+  docker compose up -d --wait
   echo "되살리기 끝"
 )
 ```
@@ -181,6 +182,8 @@ cd ~/commit4; D=backup-날짜
 1. 먼저 `docker compose logs backend | grep 'failed migration'`을 봅니다. **나오면 DB가 반만 바뀐 것입니다.** 이전 판이 켜지더라도 `IMAGE_TAG`를 이전 번호로 바꾸고 배포 전 백업으로 되살립니다.
 2. 안 나오면 `.env`의 `IMAGE_TAG`를 이전 커밋 번호로 바꾸고 `docker compose up -d --wait`
 3. 새 판이 DB의 칸을 지우거나, 이름을 바꾸거나, 필수 칸을 더했다면 이전 판이 켜지지 않거나 저장이 실패할 수 있습니다. 그때도 배포 전 백업으로 되살립니다.
+
+되돌린 뒤 `docker compose ps`에서 `commit4-backend`와 `commit4-frontend`의 번호가 둘 다 이전 커밋 번호인지 봅니다. 다르면 `IMAGE_TAG`를 확인하고 `docker compose up -d --wait`를 다시 돌립니다.
 
 백업 뒤에 쌓인 데이터는 없어집니다. 이미지는 최근 3개만 남기고 태그를 골라 지웁니다: `docker image rm commit4-backend:옛번호 commit4-frontend:옛번호`
 
