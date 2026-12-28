@@ -32,6 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class RecommendationNoticeJob {
 
+    private static final Duration RETRY_PERIOD = Duration.ofDays(3);
+
     private final RecommendationService service;
     private final RecommendationNoticeRepository notices;
     private final RecommendationScoreRepository scores;
@@ -94,23 +96,36 @@ public class RecommendationNoticeJob {
             return;
         }
         List<Long> postingIds = postings.stream().map(NewPosting::id).toList();
-        scores.findAllUserIdsToCalculate().forEach(userId -> {
+        boolean failed = false;
+        for (long userId : scores.findAllUserIdsToCalculate()) {
             // 한 회원의 실패로 남은 회원을 거르지 않는다. 메시지에는 값이 섞일 수 있어 종류만 남긴다
             try {
                 // 정리가 막 끝났거나 계산이 빠진 공고도 점수가 생긴 뒤에 고른다. 계산하지 못한 공고는 옛 점수로 보내지 않는다
+                List<Long> uncalculated = service.calculateForPostings(userId, postingIds);
+                failed |= !uncalculated.isEmpty();
                 List<Long> calculated = new ArrayList<>(postingIds);
-                calculated.removeAll(new HashSet<>(service.calculateForPostings(userId, postingIds)));
+                calculated.removeAll(new HashSet<>(uncalculated));
                 if (!calculated.isEmpty()) {
                     notify(userId, calculated);
                 }
             } catch (RuntimeException e) {
+                failed = true;
                 metrics.noticeFailed();
                 log.warn(
                         "추천 알림을 보내지 못함 userId={} error={}", userId, e.getClass().getName());
             }
-        });
-        // 끝까지 돈 뒤에 적는다. 중간에 꺼지면 다음 날 이어지고, 이미 받은 회원은 알린 시각이 막는다
-        notices.markProcessed(postings, now());
+        }
+        // 끝까지 돈 뒤에 적는다. 중간에 꺼지거나 실패가 있으면 다음 날 이어지고, 이미 받은 회원은 알린 시각이 막는다
+        LocalDateTime now = now();
+        notices.markProcessed(failed ? olderThanRetryPeriod(postings, now) : postings, now);
+    }
+
+    // 늘 실패하는 회원이 있어도 공고가 끝없이 남지 않게 한다. 요건 정리가 늦게 끝난 공고도 다시 보도록 수집 시각이 아니라 고친 시각으로 센다
+    private static List<NewPosting> olderThanRetryPeriod(List<NewPosting> postings, LocalDateTime now) {
+        LocalDateTime limit = now.minus(RETRY_PERIOD);
+        return postings.stream()
+                .filter(posting -> posting.updatedAt().isBefore(limit))
+                .toList();
     }
 
     /** 알림 저장과 알린 시각 기록이 함께 남거나 함께 취소된다. */

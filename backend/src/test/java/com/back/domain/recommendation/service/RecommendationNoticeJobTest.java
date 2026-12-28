@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.reset;
 
 import com.back.domain.career.dto.CareerProfileSaveRequest;
 import com.back.domain.career.dto.CareerProfileSaveRequest.SkillScore;
@@ -463,6 +464,82 @@ class RecommendationNoticeJobTest {
         assertThat(fixture.scores(userId, bad)).containsExactly("100.00|1|-");
         assertThat(fixture.scores(userId, good)).noneMatch(row -> row.endsWith("-"));
         assertThat(count("recommendation.scores", "result", "failed")).isGreaterThan(failedBefore);
+
+        // 다음 날: 계산하지 못했던 공고만 그 회원이 받고, 이미 받은 회원은 다시 받지 않는다
+        reset(writer);
+        newDay();
+        job.run();
+
+        assertThat(sent(userId)).hasSize(2);
+        assertThat(sent(userId).getLast().companyNames()).containsExactly("실패묶음");
+        assertThat(sent(other)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("도중에 저장하지 못한 회원이 있으면 다음 날 그 회원만 지난 공고를 받는다")
+    void failedUserGetsItNextDay() {
+        jdbc.update("insert into notification_settings (user_id, recommend_enabled) values (?, true)", userId);
+        long other = member();
+        long posting = posting("가나");
+        failSaving(userId);
+
+        job.run();
+
+        assertThat(processedAt(posting)).isNull();
+        assertThat(notificationCounts(userId)).isEmpty();
+        assertThat(sent(other)).hasSize(1);
+
+        reset(notifications);
+        posting("다라");
+        newDay();
+        job.run();
+
+        assertThat(notificationCounts(userId)).containsExactly(2);
+        assertThat(sent(other)).hasSize(2);
+        assertThat(sent(other).getLast().companyNames()).containsExactly("다라");
+        assertThat(processedAt(posting)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("실패가 있어도 고친 지 3일 지난 공고는 처리됨으로 적고, 늦게 정리한 공고는 남긴다")
+    void oldPostingIsProcessedDespiteFailure() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        long old = posting("오래됨");
+        long late = posting("늦은정리");
+        collectedAt(old, now.minusDays(10));
+        collectedAt(late, now.minusDays(10));
+        updatedAt(old, now.minusDays(3).minusMinutes(1));
+        updatedAt(late, now.minusDays(1));
+        failSaving(userId);
+
+        job.run();
+
+        assertThat(processedAt(old)).isNotNull();
+        assertThat(processedAt(late)).isNull();
+    }
+
+    @Test
+    @DisplayName("실패가 없으면 새 공고를 바로 처리됨으로 적는다")
+    void processedWithoutFailure() {
+        long posting = posting("가나");
+
+        job.run();
+
+        assertThat(processedAt(posting)).isNotNull();
+    }
+
+    private void failSaving(long user) {
+        doThrow(new IllegalStateException("boom"))
+                .when(notifications)
+                .save(argThat(event -> event != null && event.userId() == user));
+    }
+
+    private List<Integer> notificationCounts(long user) {
+        return jdbc.queryForList("select recommend_count from notifications where user_id = ?", Integer.class, user);
+    }
+
+    private void updatedAt(long posting, LocalDateTime time) {
+        jdbc.update("update job_postings set updated_at = ? where id = ?", time, posting);
     }
 
     private void requirementStatus(long posting, String status) {
