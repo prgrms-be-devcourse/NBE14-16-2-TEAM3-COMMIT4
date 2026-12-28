@@ -7,9 +7,18 @@ app:
       seoulrobotics: { company: 서울로보틱스, checked: 2026-12-24, terms: 못 찾음, terms-url: "", robots: 허용 }
       moloco: { company: 몰로코, checked: 2026-12-24, terms: 적용 범위 밖, terms-url: "https://www.moloco.com/ko/terms-and-policies/terms-of-use", robots: 허용 }
       casetify: { company: 케이스티파이, checked: 2026-12-24, terms: 적용 범위 밖, terms-url: "https://www.casetify.com/ko_KR/terms", robots: 허용 }
-      sendbird: { company: 센드버드, link-prefix: "https://sendbird.com/careers?gh_jid=", checked: 2026-12-24, terms: 금지 없음, terms-url: "https://sendbird.com/terms-of-service", robots: 허용 }
+      sendbird: { company: 센드버드, link-prefix: "https://sendbird.com/careers?gh_jid=", checked: 2026-12-28, terms: 못 찾음, terms-url: "", robots: 허용 }
       coupang: { company: 쿠팡, link-prefix: "https://www.coupang.jobs/en/jobs/?gh_jid=", checked: 2026-12-24, terms: 적용 범위 밖, terms-url: "https://www.aboutcoupang.com/terms-of-use/", robots: 허용 }
+      commvault: { company: Commvault, checked: 2026-12-28, terms: 금지 없음, terms-url: "https://www.commvault.com/ip", robots: 허용 }
+      workato: { company: Workato, link-prefix: "https://www.workato.com/careers?gh_jid=", checked: 2026-12-28, terms: 못 찾음, terms-url: "", robots: 허용 }
+      guidepoint: { company: Guidepoint, checked: 2026-12-28, terms: 못 찾음, terms-url: "", robots: 허용 }
+      minio: { company: MinIO, checked: 2026-12-28, terms: 못 찾음, terms-url: "", robots: 허용 }
+      verifone: { company: Verifone, checked: 2026-12-28, terms: 적용 범위 밖, terms-url: "https://www.verifone.com/legal/website-use", robots: 허용 }
+      imc: { company: IMC, link-prefix: "https://job-boards.eu.greenhouse.io/imc/jobs/", checked: 2026-12-28, terms: 적용 범위 밖, terms-url: "https://www.imc.com/ap/disclaimer-cookie-policy", robots: 허용 }
+      braze: { company: Braze, checked: 2026-12-28, terms: 못 찾음, terms-url: "", robots: 허용 }
     lever:
-      zoyi: { company: 채널톡, checked: 2026-12-24, terms: 금지 없음, terms-url: "https://channel.io/kr/terms", robots: 허용 }
+      zoyi: { company: 채널톡, checked: 2026-12-24, terms: 적용 범위 밖, terms-url: "https://channel.io/kr/terms", robots: 허용 }
       matchgroup: { company: 매치그룹, checked: 2026-12-24, terms: 적용 범위 밖, terms-url: "https://mtch.com/terms/", robots: 허용 }
       hypebeast: { company: 하입비스트, checked: 2026-12-24, terms: 적용 범위 밖, terms-url: "https://hypebeast.kr/terms", robots: 허용 }
+      xsolla: { company: Xsolla, checked: 2026-12-28, terms: 금지 없음, terms-url: "https://xsolla.com/general-terms", robots: 허용 }
+      rws: { company: RWS, checked: 2026-12-28, terms: 적용 범위 밖, terms-url: "https://www.rws.com/legal/terms-and-conditions/use-of-the-rws-website/", robots: 허용 }
