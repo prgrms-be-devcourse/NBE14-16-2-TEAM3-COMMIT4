@@ -107,6 +107,10 @@ public class JobPosting {
     @Column(name = "requirement_status", nullable = false, length = 10)
     private RequirementStatus requirementStatus;
 
+    /** 아침 추천 알림에서 처리한 시각. 알림이 SQL 로만 적으므로 공고를 저장할 때 덮어쓰지 않게 읽기만 한다. */
+    @Column(name = "recommend_notified_at", insertable = false, updatable = false)
+    private LocalDateTime recommendNotifiedAt;
+
     @CreatedDate
     @Column(name = "first_collected_at", nullable = false, updatable = false)
     private LocalDateTime firstCollectedAt;

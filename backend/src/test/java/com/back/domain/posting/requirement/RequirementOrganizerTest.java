@@ -278,7 +278,7 @@ class RequirementOrganizerTest {
                 .isEqualTo(Outcome.SKIPPED);
 
         assertThat(aiClient.prompts()).isEmpty();
-        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+        assertThat(fixture.status(postingId)).isEqualTo("FAILED");
     }
 
     @ParameterizedTest
@@ -535,28 +535,58 @@ class RequirementOrganizerTest {
     }
 
     @Test
-    @DisplayName("실제 공고를 켜도 공공기관에서 수집한 공고만 AI 에 보낸다")
-    void onlyPublicInstitutionsWhenOn() {
+    @DisplayName("실제 공고를 켜면 수집한 공고와 가져온 공고를 모두 AI 에 보낸다")
+    void collectedAndImportedPostingsWhenOn() {
         String alio = "https://job.alio.go.kr/recruitview.do?idx=";
         Long company = fixture.crawled("https://jobs.real-company.co.kr/on-1");
-        Long lookalike = fixture.crawled("https://job.alio.go.kr.real-company.co.kr/recruitview.do?idx=1");
         Long imported = fixture.imported(userId, "https://jobs.real-company.co.kr/on-2", BODY);
-        // 주소가 공공기관 것이어도 사용자가 가져온 글은 무엇인지 알 수 없다.
-        Long importedAlio = fixture.imported(userId, alio + "9000001", BODY);
         Long publicPosting = fixture.crawled(alio + "9000002");
         PostingBodyReader reader = mock(PostingBodyReader.class);
         when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
         RequirementOrganizer organizer = organizers.organizer(aiClient, true, reader);
+        aiClient.reply(EMPTY).reply(EMPTY).reply(EMPTY);
+
+        assertThat(organizer.targets().ids()).contains(company, imported, publicPosting);
+        for (Long postingId : List.of(company, imported, publicPosting)) {
+            assertThat(organizer.organize(postingId)).isEqualTo(Outcome.DONE);
+        }
+
+        assertThat(aiClient.prompts()).hasSize(3);
+        // 가져온 공고는 저장해 둔 본문을 쓰고 원문을 다시 열지 않는다.
+        verify(reader, times(2)).read(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("띄어 적은 메일과 옆의 이름은 AI 에 보내지 않고, 답에 있으면 저장하지 않는다")
+    void spacedEmailIsNeitherSentNorStored() {
+        String contact = "채용팀 홍길동 jobs @ sample.co.kr";
+        Long postingId = fixture.imported(userId, URL, BODY + "\n" + contact);
+        aiClient.reply(requirements(contact));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.content()).doesNotContain("홍길동", "jobs", "sample"));
+        assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("가져온 공고의 담당자 이름과 연락처는 빼고 보내고, 저장한 본문은 그대로 둔다")
+    void removesContactFromImportedPosting() {
+        String body = BODY + "\n담당자: 홍길동\n문의 02-123-4567, hong@real-company.co.kr";
+        Long imported = fixture.imported(userId, "https://jobs.real-company.co.kr/contact", body);
         aiClient.reply(EMPTY);
 
-        for (Long blocked : List.of(company, lookalike, imported, importedAlio)) {
-            assertThat(organizer.organize(blocked)).isEqualTo(Outcome.SKIPPED);
-        }
-        assertThat(organizer.targets()).contains(publicPosting).doesNotContain(company, lookalike);
-        assertThat(organizer.organize(publicPosting)).isEqualTo(Outcome.DONE);
+        assertThat(organizer(aiClient, true).organize(imported)).isEqualTo(Outcome.DONE);
 
-        assertThat(aiClient.prompts()).hasSize(1);
-        verify(reader, times(1)).read(anyLong(), anyString(), anyString());
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt ->
+                        assertThat(prompt.content()).contains("컴퓨터활용능력").doesNotContain("홍길동", "02-123-4567", "hong@"));
+        assertThat(jdbcTemplate.queryForObject(
+                        "select description from job_postings where id = ?", String.class, imported))
+                .isEqualTo(body);
     }
 
     @Test
@@ -754,6 +784,18 @@ class RequirementOrganizerTest {
         aiClient.reply(requirements("운전면허 1종 보통 소지자", "관련 분야 경력 3년 이상", "컴퓨터활용능력 2급 이상"));
 
         assertThat(reading(postingId, body).organize(postingId)).isEqualTo(Outcome.DONE);
+
+        assertThat(fixture.requirements(postingId)).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("가져온 공고도 표시 없이 줄만 나뉜 항목을 그대로 답할 수 있다")
+    void keepsImportedLinesWithoutMarks() {
+        String body = "지원 자격:\n운전면허 1종 보통 소지자\n관련 분야 경력 3년 이상\n컴퓨터활용능력 2급 이상";
+        Long postingId = fixture.imported(userId, URL, body);
+        aiClient.reply(requirements("운전면허 1종 보통 소지자", "관련 분야 경력 3년 이상", "컴퓨터활용능력 2급 이상"));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
 
         assertThat(fixture.requirements(postingId)).hasSize(3);
     }

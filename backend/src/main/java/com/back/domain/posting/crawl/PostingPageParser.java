@@ -3,6 +3,7 @@ package com.back.domain.posting.crawl;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -32,8 +33,9 @@ final class PostingPageParser {
             JsonNode organization = posting.path("hiringOrganization");
             company = text(organization.isObject() ? organization.path("name") : organization);
             deadline = date(text(posting.path("validThrough")));
-            String html = text(posting.path("description"));
-            description = html == null ? null : clean(Jsoup.parse(html).text());
+            JsonNode body = posting.path("description");
+            String html = body.isString() ? body.stringValue() : null;
+            description = html == null ? null : lines(html);
         }
         if (title == null) {
             title = Stream.of(meta(document, "og:title"), clean(document.title()), first(document, "h1"))
@@ -119,7 +121,23 @@ final class PostingPageParser {
         Document copy = document.clone();
         copy.select("nav, header, footer, script, style, noscript").remove();
         Element main = copy.selectFirst("main, article");
-        return clean((main == null ? copy.body() : main).text());
+        return cleanLines(AtsCollector.plain(main == null ? copy.body() : main));
+    }
+
+    // 태그 없는 글은 적힌 줄바꿈이 경계다.
+    private static String lines(String html) {
+        return cleanLines(
+                AtsCollector.plain(Jsoup.parseBodyFragment(html.contains("<") ? html : html.replace("\n", "<br>"))
+                        .body()));
+    }
+
+    /** 줄마다 {@link #clean} 한다. 한 줄로 합치면 "Recruiter:" 처럼 줄 끝까지 지우는 규칙이 뒤의 요건까지 지운다. */
+    private static String cleanLines(String value) {
+        String joined = value.lines()
+                .map(PostingPageParser::clean)
+                .filter(line -> line != null)
+                .collect(Collectors.joining("\n"));
+        return joined.isEmpty() ? null : joined;
     }
 
     /** 빈칸을 하나로 모은다. 보이는 글자가 남지 않으면 null. */

@@ -6,6 +6,8 @@ import java.time.LocalDate;
 import org.jsoup.Jsoup;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PostingPageParserTest {
 
@@ -23,7 +25,7 @@ class PostingPageParserTest {
                 """);
 
         assertThat(content)
-                .isEqualTo(new PageContent("지어낸상사", "백엔드 개발자", LocalDate.of(2027, 1, 15), "주요업무 API 만들기", true));
+                .isEqualTo(new PageContent("지어낸상사", "백엔드 개발자", LocalDate.of(2027, 1, 15), "주요업무\n- API 만들기", true));
     }
 
     @Test
@@ -55,6 +57,48 @@ class PostingPageParserTest {
         assertThat(content).isEqualTo(new PageContent("지어낸회사", "프론트 개발자", null, "자격요건 React", false));
         assertThat(parse("<title> 창 제목 </title>").title()).isEqualTo("창 제목");
         assertThat(parse("<h1>큰 제목</h1>").title()).isEqualTo("큰 제목");
+    }
+
+    @Test
+    @DisplayName("문단, 목록, 줄바꿈, 표의 경계는 줄로 남겨 담당자 표지 뒤의 요건이 함께 지워지지 않는다")
+    void keepsBlockLines() {
+        String html = "<p>Recruiter: Jane Doe</p><ul><li>자격요건 React</li></ul>우대사항<br>SQL 가능자"
+                + "<table><tr><td>근무지</td><td>서울</td></tr></table>";
+
+        String description = parse("<main>" + html + "</main>").description();
+
+        assertThat(description).isEqualTo("Recruiter: Jane Doe\n- 자격요건 React\n우대사항\nSQL 가능자\n근무지 서울");
+        assertThat(ContactRemover.remove(description))
+                .contains("React", "SQL 가능자")
+                .doesNotContain("Jane");
+    }
+
+    @Test
+    @DisplayName("JSON-LD 본문이 태그 없는 글이면 적힌 줄바꿈을 남긴다")
+    void keepsPlainTextLines() {
+        PageContent content = parse("""
+                <script type="application/ld+json">
+                {"@type":"JobPosting","title":"개발자","description":"Recruiter: Jane Doe\\n\\n자격요건  React"}
+                </script>
+                """);
+
+        assertThat(content.description()).isEqualTo("Recruiter: Jane Doe\n자격요건 React");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<p>담당:</p><p>홍길동</p>",
+                "<p>문의 010-1234-5678</p><p>홍길동</p>",
+                "<table><tr><td>담당자</td><td>홍길동</td></tr></table>",
+                "<dl><dt>담당자</dt><dd>홍길동</dd></dl>",
+                "<dl><dt>Recruiter</dt><dd>Jane Doe</dd></dl>"
+            })
+    @DisplayName("표지와 이름이 다른 칸이나 줄에 있어도 AI 에 보내는 글에서 지운다")
+    void namesAcrossBlocksAreRemoved(String html) {
+        assertThat(ContactRemover.remove(parse(html + "<p>엑셀 가능자</p>").description()))
+                .contains("엑셀 가능자")
+                .doesNotContain("홍길동", "Jane", "1234");
     }
 
     @Test

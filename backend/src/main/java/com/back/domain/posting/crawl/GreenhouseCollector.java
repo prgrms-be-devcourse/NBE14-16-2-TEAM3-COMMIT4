@@ -3,6 +3,8 @@ package com.back.domain.posting.crawl;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import org.jsoup.parser.Parser;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -12,9 +14,11 @@ class GreenhouseCollector extends AtsCollector {
     private static final String HOST = "boards-api.greenhouse.io";
 
     private final URI list;
+    private final String single;
 
     GreenhouseCollector(String board, String companyName, String linkPrefix, ObjectMapper objectMapper) {
         super("greenhouse-" + board, companyName, linkPrefix, HOST, objectMapper);
+        this.single = "https://" + HOST + "/v1/boards/" + board + "/jobs/";
         this.list = URI.create("https://" + HOST + "/v1/boards/" + board + "/jobs");
     }
 
@@ -42,5 +46,20 @@ class GreenhouseCollector extends AtsCollector {
         long distinct = jobs.stream().map(Job::url).distinct().count();
         return tasks(
                 session, jobs, total.isIntegralNumber() && total.asInt() == jobs.size() && distinct == jobs.size());
+    }
+
+    /** content 는 HTML 을 한 번 더 이스케이프한 글이다. */
+    @Override
+    public Optional<String> readBody(CrawlSession session, String url) {
+        String number = postingNumber(url);
+        if (!number.matches("\\d+")) {
+            return Optional.empty();
+        }
+        URI uri = URI.create(single + number);
+        JsonNode item = read(session, uri);
+        if (!number.equals(item.path("id").asString("")) || !item.has("content")) {
+            throw unreadable(uri);
+        }
+        return Optional.of(plain(Parser.unescapeEntities(text(item.path("content")), false)));
     }
 }

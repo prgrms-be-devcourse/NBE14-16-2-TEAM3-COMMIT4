@@ -2,6 +2,7 @@ package com.back.domain.schedule.entity;
 
 import com.back.domain.application.entity.Application;
 import com.back.domain.application.entity.ApplicationStatusHistory;
+import com.back.global.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -25,7 +26,7 @@ import org.hibernate.type.SqlTypes;
 @Entity
 @Table(name = "schedules")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class Schedule {
+public class Schedule extends BaseEntity {
 
     public static final int MAX_TITLE_LENGTH = 100;
 

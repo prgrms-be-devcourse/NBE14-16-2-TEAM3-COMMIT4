@@ -10,6 +10,7 @@ import com.back.domain.ai.service.AiCallService;
 import com.back.domain.ai.service.AiSaved;
 import com.back.domain.posting.crawl.ContactRemover;
 import com.back.domain.posting.crawl.PostingBodyReader;
+import com.back.domain.posting.crawl.PostingCollector;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.MatchMode;
 import com.back.domain.posting.entity.PostingRequirement;
@@ -33,13 +34,16 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -81,7 +85,7 @@ public class RequirementOrganizer {
             규칙:
             - REQUIRED 는 필수 요건, PREFERRED 는 우대사항, TALENT 는 인재상이다. 해당 내용이 없으면 만들지 않는다.
             - 공고에 적혀 있지 않은 요건, 기술, 연차, 학력을 지어내지 않는다.
-            - content 는 원문을 옮기지 말고 80자 안으로 짧게 새로 쓴다. 사람 이름과 연락처는 쓰지 않는다.
+            - content 는 영어 공고여도 한국어로 쓴다. 원문을 옮기지 말고 80자 안으로 짧게 새로 쓴다. 사람 이름과 연락처는 쓰지 않는다.
             - talentTag 는 TALENT 요건에만 쓴다.
             - jobCategory 는 아래 목록에서 공고의 직무가 분명할 때만 이름 그대로 하나 고른다. 분명하지 않으면 null.
               DEV_OTHER 는 그 밖의 개발, ENGINEERING 은 소프트웨어가 아닌 기계·전기·화학·바이오 연구와 공학, OTHER 는 목록의 다른 값이 아닌 직무다.
@@ -117,6 +121,16 @@ public class RequirementOrganizer {
     private static final Duration TRANSIENT_KEPT = Duration.ofDays(1);
     private static final Duration FAILURES_KEPT = Duration.ofDays(30);
 
+    /** 해 볼 공고. 가져온 공고, 수집한 회사 공고, 수집한 공공기관 공고. */
+    public record Targets(List<Long> imported, List<Long> company, List<Long> publicJobs) {
+
+        public List<Long> ids() {
+            return Stream.of(imported, company, publicJobs)
+                    .flatMap(List::stream)
+                    .toList();
+        }
+    }
+
     private record Target(
             long id,
             SourceType sourceType,
@@ -141,18 +155,36 @@ public class RequirementOrganizer {
      * 이번 회차에 해 볼 수 있는 공고. AI 연결이 없으면 조회하지 않는다. 가져온 공고는 AI 없이 복사될 수 있어 늘 넣고, 수집 공고는 AI 에 보낼 수 있고 하루
      * 상한이 남았을 때만 넣는다.
      */
-    public List<Long> targets() {
+    public Targets targets() {
         if (!aiClient.isConnected()) {
-            return List.of();
+            return new Targets(List.of(), List.of(), List.of());
         }
         boolean capFull = collectedCapReached();
-        Set<String> exhausted = bodyReader.exhaustedPrefixes();
-        return jobPostingRepository.findRequirementTargets().stream()
+        // 읽는 법이 없거나 막혀서 쉬는 수집처, 원문 읽기 한도가 찬 수집처(다음 날까지)의 공고는 고르지 않는다.
+        Set<String> skipped = new HashSet<>(bodyReader.unreadablePrefixes());
+        skipped.addAll(bodyReader.pausedPrefixes());
+        skipped.addAll(bodyReader.exhaustedPrefixes());
+        List<JobPostingRepository.RequirementTarget> targets = jobPostingRepository.findRequirementTargets().stream()
+                .filter(target ->
+                        target.getOwnerUserId() != null || (!capFull && properties.allows(target.getSourceUrl())))
                 .filter(target -> target.getOwnerUserId() != null
-                        || (!capFull && properties.allows(target.getSourceUrl(), target.getOwnerUserId())))
-                // 원문 읽기 한도가 찬 수집처의 공고는 다음 날까지 고르지 않는다.
-                .filter(target -> target.getOwnerUserId() != null
-                        || exhausted.stream().noneMatch(target.getSourceUrl()::startsWith))
+                        || skipped.stream().noneMatch(target.getSourceUrl()::startsWith))
+                .toList();
+        return new Targets(
+                ids(targets, target -> target.getOwnerUserId() != null),
+                ids(targets, target -> target.getOwnerUserId() == null && !isPublicJobs(target)),
+                ids(targets, target -> target.getOwnerUserId() == null && isPublicJobs(target)));
+    }
+
+    private static boolean isPublicJobs(JobPostingRepository.RequirementTarget target) {
+        return target.getSourceUrl().startsWith(PostingCollector.PUBLIC_JOBS_PREFIX);
+    }
+
+    private static List<Long> ids(
+            List<JobPostingRepository.RequirementTarget> targets,
+            Predicate<JobPostingRepository.RequirementTarget> side) {
+        return targets.stream()
+                .filter(side)
                 .map(JobPostingRepository.RequirementTarget::getId)
                 .toList();
     }
@@ -162,12 +194,21 @@ public class RequirementOrganizer {
         if (target == null) {
             return Outcome.SKIPPED;
         }
+        try {
+            return organize(target);
+        } catch (RuntimeException | Error e) {
+            // 본문을 다루다 StackOverflowError 가 나는 것처럼 AI 호출 밖에서 난 실패도 세어, 같은 공고를 회차마다 다시 해 보지 않게 한다.
+            countFailure(target.errorsKey(), TRANSIENT_KEPT);
+            transaction.executeWithoutResult(status -> markFailed(target));
+            throw e;
+        }
+    }
+
+    private Outcome organize(Target target) {
         if (target.sourceType() == SourceType.USER && transaction.execute(status -> copyFromSameUrl(target))) {
             return Outcome.DONE;
         }
-        if (!aiClient.isConnected()
-                || !properties.allows(target.sourceUrl(), target.ownerUserId())
-                || failedTooOften(target)) {
+        if (!aiClient.isConnected() || !properties.allows(target.sourceUrl()) || failedTooOften(target)) {
             return Outcome.SKIPPED;
         }
         // 상한이 찼으면 원문을 열지 않는다. 상한을 지키는 확인은 부르기 직전에 다시 한다.
@@ -184,16 +225,18 @@ public class RequirementOrganizer {
                     .read(target.id(), target.sourceUrl(), target.companyName())
                     .orElse(null);
             if (body == null) {
+                if (bodyReader.gaveUp(target.id())) {
+                    transaction.executeWithoutResult(status -> markFailed(target));
+                }
                 return bodyReader.exhausted(target.sourceUrl()) ? Outcome.EXHAUSTED : Outcome.SKIPPED;
             }
         }
-        // 수집 공고의 글은 연락처를 지우고 보낸다. 가져온 공고는 본문을 그대로 보낸다.
-        if (target.sourceType() == SourceType.CRAWLED) {
-            body = ContactRemover.remove(body);
-        }
+        // 누가 넣은 글이든 연락처를 지우고 보낸다. 저장해 둔 본문은 바꾸지 않는다.
+        body = ContactRemover.remove(body);
         if (!ContactRemover.hasText(body)) {
             // 정리할 글이 없는 공고다. 요건을 지어내지 않고, 내용이 바뀌기 전에는 다시 읽지 않는다.
             redis.opsForValue().set(target.failuresKey(), String.valueOf(MAX_FAILURES), FAILURES_KEPT);
+            transaction.executeWithoutResult(status -> markFailed(target));
             return Outcome.SKIPPED;
         }
         return ask(target, body);
@@ -265,7 +308,7 @@ public class RequirementOrganizer {
                 INSTRUCTIONS,
                 content,
                 RequirementAnswer.class,
-                answer -> answer.isRewrittenFrom(content, target.sourceType() != SourceType.USER));
+                answer -> answer.isRewrittenFrom(content));
         try {
             aiCallService.call(request, () -> takeCollectedSlot(target), answer -> {
                 save(target, answer);

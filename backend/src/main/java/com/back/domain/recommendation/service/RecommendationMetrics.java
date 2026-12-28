@@ -40,6 +40,20 @@ public class RecommendationMetrics {
                 .record(Duration.ofNanos(System.nanoTime() - startedNanos)));
     }
 
+    /** 아침 알림을 보낸 회원 하나와 그 알림에 담은 공고 수. */
+    void noticeSent(int postings) {
+        record(() -> {
+            registry.counter("recommendation.notice.users", "result", "sent").increment();
+            registry.counter("recommendation.notice.postings").increment(postings);
+        });
+    }
+
+    /** 아침 알림을 보내지 못한 회원 수. */
+    void noticeFailed() {
+        record(() -> registry.counter("recommendation.notice.users", "result", "failed")
+                .increment());
+    }
+
     /** 숫자를 남기지 못해도 계산 결과는 바뀌지 않는다. */
     private static void record(Runnable metric) {
         try {
