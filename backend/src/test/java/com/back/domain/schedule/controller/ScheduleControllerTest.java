@@ -14,6 +14,8 @@ import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -317,6 +319,44 @@ class ScheduleControllerTest {
     }
 
     @Test
+    @DisplayName("추가하면 생성 시각과 수정 시각이 한국 시간으로 채워진다")
+    void timestampsOnAdd() throws Exception {
+        Long applicationId = saveApplication("토스");
+        LocalDateTime before = nowInKorea();
+
+        Integer id = addedId(applicationId, schedule("2026-12-23", null, null));
+
+        LocalDateTime after = nowInKorea();
+        assertThat(timestamp(id, "created_at")).isBetween(before, after);
+        assertThat(timestamp(id, "updated_at")).isBetween(before, after);
+    }
+
+    @Test
+    @DisplayName("고치면 수정 시각만 바뀐다")
+    void timestampsOnUpdate() throws Exception {
+        Integer id = addedId(saveApplication("토스"), schedule("2026-12-23", null, null));
+        LocalDateTime added = backdate(id);
+        LocalDateTime before = nowInKorea();
+
+        update(id, "{\"date\": \"2026-12-24\"}").andExpect(status().isOk());
+
+        assertThat(timestamp(id, "created_at")).isEqualTo(added);
+        assertThat(timestamp(id, "updated_at")).isBetween(before, nowInKorea());
+    }
+
+    @Test
+    @DisplayName("같은 값으로 다시 저장하면 수정 시각도 그대로다")
+    void timestampsOnUpdateWithoutChange() throws Exception {
+        Integer id = addedId(saveApplication("토스"), schedule("2026-12-23", "14:00", "15:00"));
+        LocalDateTime added = backdate(id);
+
+        update(id, schedule("2026-12-23", "14:00", "15:00")).andExpect(status().isOk());
+
+        assertThat(timestamp(id, "created_at")).isEqualTo(added);
+        assertThat(timestamp(id, "updated_at")).isEqualTo(added);
+    }
+
+    @Test
     @DisplayName("없는 일정과 다른 사용자의 일정은 고칠 수 없다")
     void updateMissingSchedule() throws Exception {
         Integer othersId = addedId(saveApplication("토스"), schedule("2026-12-23", null, null));
@@ -406,6 +446,23 @@ class ScheduleControllerTest {
 
     private Integer addedId(Long applicationId, String schedule) throws Exception {
         return JsonPath.read(body(add(applicationId, schedule).andExpect(status().isCreated())), "$.data.schedule.id");
+    }
+
+    /** 시각을 돌려주는 API 가 없어 DB 에서 읽는다. */
+    private LocalDateTime timestamp(Integer scheduleId, String column) {
+        return jdbc.queryForObject(
+                "select %s from schedules where id = ?".formatted(column), LocalDateTime.class, scheduleId);
+    }
+
+    /** 방금 만든 일정을 예전에 만든 것처럼 바꾸고 그 시각을 돌려준다. */
+    private LocalDateTime backdate(Integer scheduleId) {
+        LocalDateTime past = LocalDateTime.of(2026, 1, 2, 3, 4, 5);
+        jdbc.update("update schedules set created_at = ?, updated_at = ? where id = ?", past, past, scheduleId);
+        return past;
+    }
+
+    private static LocalDateTime nowInKorea() {
+        return LocalDateTime.now(ZoneId.of("Asia/Seoul"));
     }
 
     private static String titleOf(ResultActions result) throws Exception {
