@@ -646,7 +646,7 @@ function ChooseForm({
       ))}
       {unreadable.map((option) => (
         <div key={valueOf(option)} className="row wrap">
-          <p className="hint">{option.label} · 글자를 읽지 못한 파일이에요</p>
+          <p className={`hint ${styles.name}`}>{option.label} · 글자를 읽지 못한 파일이에요</p>
           {/* 확인 화면이 생기면 잇는다. 공고 안 버전에는 두지 않는다. */}
           {option.source === "DOCUMENT_VERSION" && (
             <button type="button" className="btn sm" disabled>
