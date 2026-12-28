@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -355,6 +356,17 @@ class HomeControllerTest {
         addRegions("서울", "부산", "대구");
 
         assertThat(conditionTextOf(home())).isEqualTo("백엔드, 프론트엔드 외 3개 · 신입 · 서울, 부산 외 1개");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"HR_ADMIN, 인사·총무", "ENGINEERING, 연구·공학", "PUBLIC_WELFARE, 공공·복지"})
+    @DisplayName("conditionText 는 두 분야를 묶은 직무 이름을 가운뎃점으로 나눠 적는다")
+    void conditionTextCombinedJobCategory(String jobCategory, String name) throws Exception {
+        fillProfile();
+        setBaseResume();
+        addJobCategories(jobCategory);
+
+        assertThat(conditionTextOf(home())).isEqualTo("백엔드, " + name + " · 신입");
     }
 
     @Test
