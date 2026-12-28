@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { type SyntheticEvent, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type SyntheticEvent, useEffect, useRef, useState } from "react";
 
 import { Dialog } from "@/components/dialog";
 import dialogStyles from "@/components/dialog.module.css";
@@ -16,6 +16,9 @@ import { requireSameUser } from "@/lib/auth/token";
 
 import { addPosting, previewPosting } from "../_lib/api";
 import type { PostingImportPreview, PostingImportRequest } from "../_lib/types";
+
+/** 확인 칸이 나온 뒤 이 시간 동안은 '추가'를 눌러도 받지 않는다. */
+const CONFIRM_GUARD_MS = 500;
 
 /** '공고 가져오기' 버튼과 창. */
 export function ImportPosting() {
@@ -66,6 +69,7 @@ function ImportDialog({ userId, onClose }: { userId: number; onClose: () => void
   const locked = useRef(false);
   const shown = useRef(true);
   const reading = useRef<AbortController>(null);
+  const confirmShownAt = useRef(0);
 
   // 닫으면 읽기는 끊는다. 이미 보낸 추가는 끊지 않는다.
   useEffect(() => {
@@ -89,6 +93,7 @@ function ImportDialog({ userId, onClose }: { userId: number; onClose: () => void
       // 추가 요청은 회사와 제목이 있어야 한다. 비었으면 있는 공고라도 채우게 한다.
       const complete = found.companyName?.trim() && found.title?.trim();
       if (found.existingPostingId === null || !complete) {
+        confirmShownAt.current = Date.now();
         setPreview(found);
       } else {
         // 이미 있는 공고는 고칠 것이 없어 바로 담는다.
@@ -164,6 +169,14 @@ function ImportDialog({ userId, onClose }: { userId: number; onClose: () => void
     });
   }
 
+  // '가져오기' 자리에 '추가'가 나온다. 기다리다 다시 누른 것이 확인 없이 담기지 않게 한다.
+  // 키보드로 누른 클릭(`detail` 0)은 막지 않는다.
+  function ignoreEarlyClick(event: MouseEvent) {
+    if (preview && event.detail > 0 && Date.now() - confirmShownAt.current < CONFIRM_GUARD_MS) {
+      event.preventDefault();
+    }
+  }
+
   const adding = busy === "adding";
 
   return (
@@ -222,6 +235,7 @@ function ImportDialog({ userId, onClose }: { userId: number; onClose: () => void
             type="submit"
             className={`btn primary ${busy ? dialogStyles.waiting : ""}`}
             aria-disabled={busy !== null}
+            onClick={ignoreEarlyClick}
           >
             {preview ? "추가" : "가져오기"}
           </button>

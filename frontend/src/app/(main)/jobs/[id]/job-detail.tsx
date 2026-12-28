@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { AnalyzeButton } from "../../analyses/_components/analyze-button";
 import { DdayBadge } from "../_components/dday-badge";
 import { Lock } from "../_components/icons";
 import { MyStatus } from "../_components/my-status";
@@ -40,11 +41,8 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
               <Lock />
             </button>
           )}
-          {/* 맞춤 요약 카드는 API 가 생긴 뒤, 분석 창은 CM4-81 에서 붙인다. */}
-          <button type="button" className="btn primary" disabled>
-            맞춤 서류 분석하기
-            <Lock />
-          </button>
+          {/* 맞춤 요약 카드는 API 가 생긴 뒤에 붙인다. */}
+          <AnalyzeButton postingId={posting.id} />
         </div>
       </div>
 

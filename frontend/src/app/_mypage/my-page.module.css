@@ -29,7 +29,7 @@
 @media (max-width: 860px) {
   .layout {
     grid-template-rows: auto minmax(0, 1fr);
-    max-height: 88vh;
+    max-height: 88dvh;
   }
 
   /* 메뉴가 닫기 버튼 아래로 들어가지 않게 한다. */
