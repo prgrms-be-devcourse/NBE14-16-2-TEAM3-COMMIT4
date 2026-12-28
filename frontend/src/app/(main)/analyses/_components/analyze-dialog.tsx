@@ -111,6 +111,9 @@ export function AnalyzeDialog({
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
+    // 못 읽은 것을 나중에 다시 읽으면 기다리던 결과가 '앞의 결과'가 될 수 있다.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   // 남은 횟수와 동의 여부가 옛것이면 안 되므로 받아 둔 값을 남기지 않는다.
   const options = useQuery({
@@ -132,24 +135,20 @@ export function AnalyzeDialog({
     setWaiting({ startedAt: null });
   }
   const known = before.isError ? null : before.data;
-  // 그사이 다른 공고의 결과가 더 늦게 왔으면, 이 공고의 결과는 목록에서 찾는다.
+  const judge = (after: AnalysisSummary | null | undefined | "unreadable") =>
+    waiting ? outcomeOf(current.data, postingId, waiting.startedAt, known, after) : null;
+  // 상태만으로 새 결과가 안 보이면, 끝을 알리기 전에 이 공고의 마지막 분석을 읽는다.
   const after = useQuery({
-    queryKey: ["analysis-after", postingId],
+    // 끝난 상태가 달라지면 다시 읽는다.
+    queryKey: ["analysis-after", postingId, current.data?.finishedAt],
     queryFn: ({ signal }) => fetchLatestAnalysis(postingId, signal),
-    enabled: waiting !== null && hidden(current.data, postingId, waiting.startedAt, known),
+    enabled: judge(undefined)?.kind === "check",
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
   });
-  const outcome = waiting
-    ? outcomeOf(
-        current.data,
-        postingId,
-        waiting.startedAt,
-        known,
-        after.isError ? null : after.data,
-      )
-    : null;
+  const judged = judge(after.isError ? "unreadable" : after.data);
+  const outcome = judged?.kind === "check" ? null : judged;
 
   const refresh = useCallback(
     (keys: string[]) => keys.forEach((key) => client.invalidateQueries({ queryKey: [key] })),
@@ -353,53 +352,38 @@ type Outcome =
 /**
  * 기다리던 분석이 어떻게 끝났는지. 아직이면 null.
  *
+ * 상태는 마지막으로 끝난 분석 하나만 알려 주어, 그 뒤에 끝난 다른 분석이 내 결과를 가릴 수 있다.
+ * 그래서 상태에 새 결과가 없으면 이 공고의 마지막 분석을 읽어 본 뒤에만 실패를 알린다.
+ *
  * @param before 이어 보기를 시작할 때의 마지막 결과 id. 읽는 중이면 undefined, 못 읽었으면 null
- * @param after 다른 공고의 결과에 가렸을 때 읽은 이 공고의 마지막 분석. 읽는 중이면 undefined,
- *     없거나 못 읽었으면 null
+ * @param after 지금 이 공고의 마지막 분석. 아직 안 읽었으면 undefined, 없으면 null
  */
 function outcomeOf(
   data: AnalysisCurrent | undefined,
   postingId: number,
   startedAt: string | null,
   before: number | null | undefined,
-  after: AnalysisSummary | null | undefined,
-): Outcome | null {
+  after: AnalysisSummary | null | undefined | "unreadable",
+): Outcome | { kind: "check" } | null {
   if (data === undefined || data?.status === "PENDING") return null;
-  if (hidden(data, postingId, startedAt, before)) {
-    if (after === undefined) return null;
-    const found =
-      after !== null &&
-      (startedAt !== null ? notBefore(after.createdAt, startedAt) : after.id > before!);
-    return found ? { kind: "result", analysisId: after.id } : { kind: "unknown" };
+  if (startedAt === null && before === undefined) return null;
+  const isNew = (id: number, finishedAt: string | null) =>
+    startedAt !== null ? notBefore(finishedAt, startedAt) : before !== null && id > before!;
+  const mine = data?.postingId === postingId;
+  if (mine && data.analysisId !== null && isNew(data.analysisId, data.finishedAt)) {
+    return { kind: "result", analysisId: data.analysisId };
   }
-  // 이어 보기 전의 마지막 결과를 아직 읽는 중이거나 못 읽었으면, 다른 공고의 결과에 가렸는지도 모른다.
-  if (data !== null && data.postingId !== postingId && startedAt === null) {
-    return before === undefined ? null : { kind: "unknown" };
-  }
-  if (data === null || data.postingId !== postingId || data.analysisId === null) {
-    return { kind: "failed" };
-  }
-  const result: Outcome = { kind: "result", analysisId: data.analysisId };
-  // 기록 없이 끝나면 그 앞의 결과가 온다.
-  if (startedAt !== null) {
-    return notBefore(data.finishedAt, startedAt) ? result : { kind: "failed" };
-  }
-  if (before === undefined) return null;
-  return before !== null && data.analysisId > before ? result : { kind: "unknown" };
-}
-
-/**
- * 기다리던 분석 뒤에 끝난 다른 공고의 결과가 와서, 이 공고가 어떻게 끝났는지 안 보인다.
- * 이어 보던 분석은 시작한 시각을 몰라, 앞의 결과를 읽었을 때만 목록에서 가릴 수 있다.
- */
-function hidden(
-  data: AnalysisCurrent | undefined,
-  postingId: number,
-  startedAt: string | null,
-  before: number | null | undefined,
-) {
-  if (!data || data.status === "PENDING" || data.postingId === postingId) return false;
-  return startedAt !== null ? notBefore(data.finishedAt, startedAt) : typeof before === "number";
+  // 앞의 결과를 모르면 목록을 읽어도 새 것인지 가릴 수 없다.
+  if (startedAt === null && before === null) return { kind: "unknown" };
+  if (after === undefined) return { kind: "check" };
+  if (after === "unreadable") return { kind: "unknown" };
+  if (after && isNew(after.id, after.createdAt)) return { kind: "result", analysisId: after.id };
+  // 이 공고가 실패했다고 하거나, 내 분석을 시작한 뒤로 아무 기록도 없으면 실패다.
+  const failed =
+    data === null ||
+    (mine && data.status === "FAILED") ||
+    (startedAt !== null && !notBefore(data.finishedAt, startedAt));
+  return failed ? { kind: "failed" } : { kind: "unknown" };
 }
 
 function notBefore(time: string | null, startedAt: string) {

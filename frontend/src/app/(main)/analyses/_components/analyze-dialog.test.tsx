@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -788,6 +793,113 @@ describe("기다리는 사이에 다른 공고의 결과가 더 늦게 온 때",
       expect(await screen.findByText(UNKNOWN)).toBeTruthy();
       expect(router.push).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("실패로 알리기 전에 이 공고의 새 결과를 확인", () => {
+  const list = (...items: { id: number; createdAt: string }[]) =>
+    ok({ items, nextCursor: null, hasNext: false });
+  const mine = { id: 31, createdAt: "2026-12-26T10:00:20+09:00" };
+  const old = { id: 20, createdAt: "2026-12-25T10:00:00+09:00" };
+  const down = () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.");
+  const FAILED_TEXT = "분석하지 못했어요. 횟수는 쓰지 않았어요.";
+  const UNKNOWN = "분석 결과를 확인하지 못했어요.";
+
+  /** 같은 공고를 다시 분석한 것이 실패해, 마지막 상태가 이 공고의 FAILED 다. */
+  async function laterFailed(answer: () => Response | Promise<Response>) {
+    await startAndWait();
+    answers["GET /analyses"] = answer;
+    now(finished("FAILED"));
+    await nextPoll();
+  }
+
+  async function reopen() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    now(current());
+    show();
+    press("맞춤 서류 분석하기");
+    await screen.findByRole("progressbar");
+    await vi.waitFor(() => expect(calls).toContain("GET /analyses"));
+  }
+
+  async function expectUnknown() {
+    expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+    expect(screen.queryByText(FAILED_TEXT)).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  }
+
+  it("같은 공고가 뒤에 실패했어도 새 결과가 있으면 그리로 간다", async () => {
+    await laterFailed(() => list(mine));
+
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+  });
+
+  it("목록을 못 읽으면 실패라고 하지 않는다", async () => {
+    await laterFailed(down);
+
+    await expectUnknown();
+  });
+
+  it("목록이 늦으면 실패라고 하지 않는다", async () => {
+    await laterFailed(() => new Promise<Response>(() => {}));
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    await expectUnknown();
+  });
+
+  it("이어 보던 분석도 새 결과가 있으면 그리로 간다", async () => {
+    await reopen();
+    answers["GET /analyses"] = () => list({ ...old, id: 21 });
+    now(finished("FAILED"));
+    await nextPoll();
+
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/21"));
+  });
+
+  it("이어 보던 분석에 새 결과가 없으면 실패를 알린다", async () => {
+    await reopen();
+    now(finished("FAILED"));
+    await nextPoll();
+
+    expect(await screen.findByText(FAILED_TEXT)).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("앞의 목록을 못 읽었으면 화면에 돌아와도 다시 읽지 않고, 실패라고 하지 않는다", async () => {
+    answers["GET /analyses"] = down;
+    await reopen();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    // 그사이 분석이 끝나, 지금 읽으면 그 결과가 '앞의 결과'가 된다.
+    answers["GET /analyses"] = () => list(mine);
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    focusManager.setFocused(undefined);
+    now(finished("FAILED"));
+    await nextPoll();
+
+    await expectUnknown();
+  });
+
+  it("앞서 확인한 답을 다음에 끝난 상태에 다시 쓰지 않는다", async () => {
+    await startAndWait();
+    // 실패를 알린 뒤 다시 읽으면 같은 공고를 또 분석하고 있다.
+    answers["GET /analyses/current"] = () => {
+      now(current());
+      return ok(finished("FAILED"));
+    };
+    await nextPoll();
+    await vi.waitFor(() => expect(percent()).toBe("30"));
+
+    answers["GET /analyses"] = () => list(mine);
+    now(
+      finished("DONE", { postingId: 8, analysisId: 32, finishedAt: "2026-12-26T10:05:00+09:00" }),
+    );
+    await nextPoll();
+
+    await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
   });
 });
 
