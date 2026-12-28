@@ -1,5 +1,6 @@
 package com.back.domain.application.controller;
 
+import com.back.domain.application.dto.ApplicationApplyToBaseResponse;
 import com.back.domain.application.dto.ApplicationCreateRequest;
 import com.back.domain.application.dto.ApplicationDeletePreviewResponse;
 import com.back.domain.application.dto.ApplicationDetailResponse;
@@ -161,6 +162,13 @@ public class ApplicationController {
             @Valid @ModelAttribute DocumentUploadRequest request) {
         return ApiResponse.ok(
                 applicationDocumentService.uploadAndAttach(loginUser.id(), applicationId, docType, request));
+    }
+
+    @PostMapping("/application-document-versions/{versionId}/apply-to-base")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ApiResponse<ApplicationApplyToBaseResponse> applyToBase(
+            @AuthenticationPrincipal LoginUser loginUser, @PathVariable Long versionId) {
+        return ApiResponse.ok(applicationDocumentService.applyToBase(loginUser.id(), versionId));
     }
 
     @GetMapping("/application-document-versions/{versionId}/file")

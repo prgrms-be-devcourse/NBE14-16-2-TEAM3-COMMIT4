@@ -70,8 +70,9 @@ public class DocumentService {
         if (!uploaded.autoBase() || uploaded.version().extractFailed()) {
             return uploaded;
         }
-        return uploaded.withReviewStatus(documentAiReviewService.startIfPossible(
-                userId, uploaded.version().id()));
+        return uploaded.withReviewStatus(documentAiReviewService
+                .startIfPossible(userId, uploaded.version().id())
+                .status());
     }
 
     public VersionUploadResponse uploadVersion(Long userId, Long documentId, VersionUploadRequest request) {

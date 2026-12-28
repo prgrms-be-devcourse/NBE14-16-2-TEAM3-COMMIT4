@@ -14,6 +14,8 @@ public interface ApplicationDocumentVersionRepository extends JpaRepository<Appl
     Optional<ApplicationDocumentVersion> findFirstByApplicationDocumentIdOrderByVersionNoDesc(
             Long applicationDocumentId);
 
+    Optional<ApplicationDocumentVersion> findByIdAndApplicationDocumentApplicationUserId(Long id, Long userId);
+
     @Query(
             "select v.storedFile.id from ApplicationDocumentVersion v where v.applicationDocument.id = :applicationDocumentId")
     List<Long> findStoredFileIds(Long applicationDocumentId);

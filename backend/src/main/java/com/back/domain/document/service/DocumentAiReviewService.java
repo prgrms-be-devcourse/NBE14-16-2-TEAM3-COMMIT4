@@ -162,20 +162,27 @@ public class DocumentAiReviewService {
     }
 
     /**
-     * 할 수 있을 때만 시작한다. 동의하지 않았거나 횟수를 다 썼거나 Redis 가 끊겨도 부른 쪽의 일(올리기)은 성공해야 해서 예외를 던지지 않는다.
-     *
-     * @return 시작했으면 PROCESSING, 아니면 null
+     * 할 수 있을 때만 시작한다. 동의하지 않았거나 횟수를 다 썼거나 Redis 가 끊겨도 부른 쪽의 일(올리기, 베이스에 반영)은 성공해야 해서 예외를 던지지 않는다.
      */
-    public ReviewStatus startIfPossible(Long userId, Long versionId) {
+    public AutoReview startIfPossible(Long userId, Long versionId) {
         try {
-            return start(userId, versionId).isEmpty() ? ReviewStatus.PROCESSING : null;
+            return new AutoReview(start(userId, versionId).isEmpty() ? ReviewStatus.PROCESSING : null, null);
         } catch (BusinessException e) {
             log.info("자동 검토를 하지 않음: {}", e.getErrorCode());
+            return new AutoReview(null, e.getErrorCode());
         } catch (RuntimeException e) {
             log.warn("자동 검토를 시작하지 못함: {}", e.getClass().getName());
+            return new AutoReview(null, ErrorCode.INTERNAL_ERROR);
         }
-        return null;
     }
+
+    /**
+     * {@link #startIfPossible} 의 결과.
+     *
+     * @param status 시작했으면 PROCESSING, 아니면 null
+     * @param skipped 시작하지 못한 까닭. 시작했으면 null
+     */
+    public record AutoReview(ReviewStatus status, ErrorCode skipped) {}
 
     /** 이 버전이나, 직접 쓴 버전이라면 같은 파일로 만든 다른 버전에 AI 결과가 있으면 그 버전의 id. */
     private Optional<Long> findReviewedVersionId(Long versionId) {
