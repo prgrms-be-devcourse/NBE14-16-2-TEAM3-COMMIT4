@@ -446,7 +446,10 @@ describe("분석 기다리기", () => {
   it.each([
     ["실패하면", finished("FAILED")],
     ["시작 전의 결과가 오면", finished("DONE", { finishedAt: "2026-12-26T09:00:00+09:00" })],
-    ["다른 공고의 결과가 오면", finished("DONE", { postingId: 8 })],
+    [
+      "시작 전에 끝난 다른 공고의 결과가 오면",
+      finished("DONE", { postingId: 8, finishedAt: "2026-12-26T09:00:00+09:00" }),
+    ],
   ])("%s 실패를 알리고 다시 할 수 있다", async (_, data) => {
     await startAndWait();
     now(data);
@@ -715,6 +718,65 @@ describe("이어 보던 분석의 끝", () => {
 
     expect(await screen.findByText("분석 결과를 확인하지 못했어요.")).toBeTruthy();
     expect(router.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("기다리는 사이에 다른 공고의 결과가 더 늦게 온 때", () => {
+  const list = (...items: { id: number; createdAt: string }[]) =>
+    ok({ items, nextCursor: null, hasNext: false });
+  const mine = { id: 31, createdAt: "2026-12-26T10:00:20+09:00" };
+  const old = { id: 20, createdAt: "2026-12-25T10:00:00+09:00" };
+  const UNKNOWN = "분석 결과를 확인하지 못했어요.";
+
+  async function otherEnded(status: string, answer: () => Response) {
+    await startAndWait();
+    answers["GET /analyses"] = answer;
+    now(finished(status, { postingId: 8, analysisId: status === "FAILED" ? null : 32 }));
+    await nextPoll();
+  }
+
+  it.each(["DONE", "UNAVAILABLE", "FAILED"])(
+    "그 결과가 %s여도 이 공고의 새 결과가 있으면 그리로 간다",
+    async (status) => {
+      await otherEnded(status, () => list(mine));
+
+      await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/31"));
+    },
+  );
+
+  it.each([
+    ["예전 결과만 있으면", () => list(old)],
+    ["결과가 하나도 없으면", () => list()],
+    ["목록을 못 읽으면", () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.")],
+  ])("%s 확인하지 못했다고 알린다", async (_, answer) => {
+    await otherEnded("DONE", answer);
+
+    expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+    expect(screen.queryByText("분석하지 못했어요. 횟수는 쓰지 않았어요.")).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["새 결과가 생겼으면 그리로 간다", 21],
+    ["앞서 있던 결과뿐이면 열지 않는다", 20],
+  ])("이어 보던 분석도 %s", async (_, latest) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    now(current());
+    show();
+    press("맞춤 서류 분석하기");
+    await screen.findByRole("progressbar");
+    await vi.waitFor(() => expect(calls).toContain("GET /analyses"));
+
+    answers["GET /analyses"] = () => list({ ...old, id: latest });
+    now(finished("DONE", { postingId: 8, analysisId: 32 }));
+    await nextPoll();
+
+    if (latest === 21) {
+      await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith("/analyses/21"));
+    } else {
+      expect(await screen.findByText(UNKNOWN)).toBeTruthy();
+      expect(router.push).not.toHaveBeenCalled();
+    }
   });
 });
 

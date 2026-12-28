@@ -36,14 +36,14 @@ export function fetchAnalysisOptions(postingId: number, signal: AbortSignal) {
   return apiFetch<AnalysisOptions>(`/analyses/options?postingId=${postingId}`, { signal });
 }
 
-/** 이 공고의 가장 최근 분석 id. 없으면 0 */
-export async function fetchLatestAnalysisId(postingId: number, signal: AbortSignal) {
+/** 이 공고의 가장 최근 분석. 없으면 null */
+export async function fetchLatestAnalysis(postingId: number, signal: AbortSignal) {
   const page = await apiFetch<CursorPageResponse<AnalysisSummary>>(
     `/analyses?postingId=${postingId}&size=1`,
     // 답이 없으면 끝난 분석을 가리지 못해 창이 멈추므로 시간을 정한다.
     { signal, timeoutMs: QUICK_TIMEOUT_MS },
   );
-  return page.items[0]?.id ?? 0;
+  return page.items[0] ?? null;
 }
 
 /** 맞춤 서류 분석 요청 (API 명세 4-5). */

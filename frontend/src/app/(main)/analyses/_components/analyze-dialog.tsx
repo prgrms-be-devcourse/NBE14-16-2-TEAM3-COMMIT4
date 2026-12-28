@@ -17,13 +17,14 @@ import {
   consentToAi,
   fetchAnalysisOptions,
   fetchCurrentAnalysis,
-  fetchLatestAnalysisId,
+  fetchLatestAnalysis,
   startAnalysis,
 } from "../_lib/api";
 import type {
   AnalysisCurrent,
   AnalysisOptions,
   AnalysisStart,
+  AnalysisSummary,
   DocType,
   DocumentOption,
   DocumentSelection,
@@ -105,7 +106,7 @@ export function AnalyzeDialog({
   // 이어 보는 분석은 시작한 시각을 몰라, 지금까지의 마지막 결과 뒤에 생긴 것만 그 결과로 본다.
   const before = useQuery({
     queryKey: ["analysis-before", postingId],
-    queryFn: ({ signal }) => fetchLatestAnalysisId(postingId, signal),
+    queryFn: async ({ signal }) => (await fetchLatestAnalysis(postingId, signal))?.id ?? 0,
     enabled: waiting !== null && waiting.startedAt === null,
     staleTime: Infinity,
     gcTime: 0,
@@ -130,8 +131,24 @@ export function AnalyzeDialog({
   if (!waiting && isMine(latest)) {
     setWaiting({ startedAt: null });
   }
+  const known = before.isError ? null : before.data;
+  // 그사이 다른 공고의 결과가 더 늦게 왔으면, 이 공고의 결과는 목록에서 찾는다.
+  const after = useQuery({
+    queryKey: ["analysis-after", postingId],
+    queryFn: ({ signal }) => fetchLatestAnalysis(postingId, signal),
+    enabled: waiting !== null && hidden(current.data, postingId, waiting.startedAt, known),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
   const outcome = waiting
-    ? outcomeOf(current.data, postingId, waiting.startedAt, before.isError ? null : before.data)
+    ? outcomeOf(
+        current.data,
+        postingId,
+        waiting.startedAt,
+        known,
+        after.isError ? null : after.data,
+      )
     : null;
 
   const refresh = useCallback(
@@ -238,6 +255,7 @@ export function AnalyzeDialog({
           onRetry={() => {
             setWaiting(null);
             client.removeQueries({ queryKey: ["analysis-before", postingId] });
+            client.removeQueries({ queryKey: ["analysis-after", postingId] });
             start.reset();
             options.refetch();
           }}
@@ -336,25 +354,56 @@ type Outcome =
  * 기다리던 분석이 어떻게 끝났는지. 아직이면 null.
  *
  * @param before 이어 보기를 시작할 때의 마지막 결과 id. 읽는 중이면 undefined, 못 읽었으면 null
+ * @param after 다른 공고의 결과에 가렸을 때 읽은 이 공고의 마지막 분석. 읽는 중이면 undefined,
+ *     없거나 못 읽었으면 null
  */
 function outcomeOf(
   data: AnalysisCurrent | undefined,
   postingId: number,
   startedAt: string | null,
   before: number | null | undefined,
+  after: AnalysisSummary | null | undefined,
 ): Outcome | null {
   if (data === undefined || data?.status === "PENDING") return null;
+  if (hidden(data, postingId, startedAt, before)) {
+    if (after === undefined) return null;
+    const found =
+      after !== null &&
+      (startedAt !== null ? notBefore(after.createdAt, startedAt) : after.id > before!);
+    return found ? { kind: "result", analysisId: after.id } : { kind: "unknown" };
+  }
+  // 이어 보기 전의 마지막 결과를 아직 읽는 중이거나 못 읽었으면, 다른 공고의 결과에 가렸는지도 모른다.
+  if (data !== null && data.postingId !== postingId && startedAt === null) {
+    return before === undefined ? null : { kind: "unknown" };
+  }
   if (data === null || data.postingId !== postingId || data.analysisId === null) {
     return { kind: "failed" };
   }
   const result: Outcome = { kind: "result", analysisId: data.analysisId };
   // 기록 없이 끝나면 그 앞의 결과가 온다.
   if (startedAt !== null) {
-    const fresh = Date.parse(data.finishedAt ?? "") >= Date.parse(startedAt);
-    return fresh ? result : { kind: "failed" };
+    return notBefore(data.finishedAt, startedAt) ? result : { kind: "failed" };
   }
   if (before === undefined) return null;
   return before !== null && data.analysisId > before ? result : { kind: "unknown" };
+}
+
+/**
+ * 기다리던 분석 뒤에 끝난 다른 공고의 결과가 와서, 이 공고가 어떻게 끝났는지 안 보인다.
+ * 이어 보던 분석은 시작한 시각을 몰라, 앞의 결과를 읽었을 때만 목록에서 가릴 수 있다.
+ */
+function hidden(
+  data: AnalysisCurrent | undefined,
+  postingId: number,
+  startedAt: string | null,
+  before: number | null | undefined,
+) {
+  if (!data || data.status === "PENDING" || data.postingId === postingId) return false;
+  return startedAt !== null ? notBefore(data.finishedAt, startedAt) : typeof before === "number";
+}
+
+function notBefore(time: string | null, startedAt: string) {
+  return Date.parse(time ?? "") >= Date.parse(startedAt);
 }
 
 function isClientError(error: Error) {
