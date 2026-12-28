@@ -166,7 +166,12 @@ export function AnalyzeDialog({
     setWaiting({ startedAt });
   }
 
+  // 화면이 '요청 중'으로 다시 그려지기 전에 또 누르면 버튼만으로는 막지 못한다.
+  const sending = useRef(false);
   const start = useMutation({
+    onSettled: () => {
+      sending.current = false;
+    },
     mutationFn: async ({ request, consent }: { request: AnalysisStart; consent: boolean }) => {
       requireSameUser(userId);
       if (consent) {
@@ -184,6 +189,8 @@ export function AnalyzeDialog({
 
   // 창을 닫은 뒤에 온 답으로는 화면을 옮기지 않으려고 `mutate`에 넘긴다.
   function send(request: AnalysisStart, consent = false) {
+    if (sending.current) return;
+    sending.current = true;
     start.mutate(
       { request, consent },
       {

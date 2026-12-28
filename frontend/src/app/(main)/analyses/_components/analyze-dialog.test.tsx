@@ -696,6 +696,17 @@ describe("이어 보던 분석의 끝", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it("앞의 분석 목록이 답하지 않아도 멈춰 있지 않는다", async () => {
+    answers["GET /analyses"] = () => new Promise<Response>(() => {});
+    await reopen();
+    now(finished("DONE"));
+    await nextPoll();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(await screen.findByText("분석 결과를 확인하지 못했어요.")).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("앞의 분석 목록을 못 읽었어도 저절로 열지 않는다", async () => {
     answers["GET /analyses"] = () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.");
     await reopen();
@@ -777,6 +788,23 @@ describe("다시 분석", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/저장된 결과를\s*보여 주고/)).toBeNull();
     expect(posts()).toEqual([]);
+  });
+
+  it("연달아 눌러도 한 번만 요청한다", async () => {
+    const first = later();
+    answers["POST /analyses"] = first.response;
+    await openAgain();
+
+    const button = submit();
+    // 화면이 다시 그려지기 전의 두 번째 누름과, 답을 기다리는 동안의 누름
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    fireEvent.click(button);
+
+    expect(posts()).toEqual(["POST /analyses"]);
   });
 
   it("고른 문서로 forceNew 를 붙여 요청한다", async () => {

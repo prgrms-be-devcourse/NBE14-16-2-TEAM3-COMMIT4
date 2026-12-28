@@ -40,7 +40,8 @@ export function fetchAnalysisOptions(postingId: number, signal: AbortSignal) {
 export async function fetchLatestAnalysisId(postingId: number, signal: AbortSignal) {
   const page = await apiFetch<CursorPageResponse<AnalysisSummary>>(
     `/analyses?postingId=${postingId}&size=1`,
-    { signal },
+    // 답이 없으면 끝난 분석을 가리지 못해 창이 멈추므로 시간을 정한다.
+    { signal, timeoutMs: QUICK_TIMEOUT_MS },
   );
   return page.items[0]?.id ?? 0;
 }
