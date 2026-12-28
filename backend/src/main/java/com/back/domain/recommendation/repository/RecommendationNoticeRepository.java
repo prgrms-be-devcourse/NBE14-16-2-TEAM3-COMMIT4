@@ -24,12 +24,15 @@ public class RecommendationNoticeRepository {
     private static final String OPEN_POSTING = "j.owner_user_id is null and j.status = 'OPEN'"
             + " and j.source_removed_at is null and (j.deadline is null or j.deadline >= ?)";
 
+    /** 뽑을 때의 공고. updatedAt 이 그 뒤에 바뀌었는지 보는 공고 버전이다. */
+    public record NewPosting(long id, LocalDateTime updatedAt) {}
+
     /** 아직 처리하지 않은 새 공고. */
-    public List<Long> findNewPostingIds(LocalDate today) {
-        return jdbc.queryForList(
-                "select j.id from job_postings j where j.requirement_status = 'DONE' and j.recommend_notified_at is null"
-                        + " and " + OPEN_POSTING,
-                Long.class,
+    public List<NewPosting> findNewPostings(LocalDate today) {
+        return jdbc.query(
+                "select j.id, j.updated_at from job_postings j where j.requirement_status = 'DONE'"
+                        + " and j.recommend_notified_at is null and " + OPEN_POSTING,
+                (row, number) -> new NewPosting(row.getLong(1), row.getObject(2, LocalDateTime.class)),
                 Date.valueOf(today));
     }
 
@@ -60,15 +63,16 @@ public class RecommendationNoticeRepository {
                 args.toArray());
     }
 
-    /** 다음부터 새 공고로 보지 않는다. 공고를 고친 시각은 그대로 둔다. */
-    public void markProcessed(List<Long> postingIds, LocalDateTime now) {
-        List<Object> args = new ArrayList<>();
-        args.add(Timestamp.valueOf(now));
-        args.addAll(postingIds);
-        jdbc.update(
-                "update job_postings set recommend_notified_at = ?, updated_at = updated_at where id in ("
-                        + marks(postingIds.size()) + ")",
-                args.toArray());
+    /**
+     * 다음부터 새 공고로 보지 않는다. 뽑은 뒤에 요건을 다시 정리하는 등 바뀐 공고는 남겨 다음 실행에서 다시 본다. 공고를 고친 시각은 그대로 둔다.
+     */
+    public void markProcessed(List<NewPosting> postings, LocalDateTime now) {
+        jdbc.batchUpdate(
+                "update job_postings set recommend_notified_at = ?, updated_at = updated_at"
+                        + " where id = ? and updated_at = ? and requirement_status = 'DONE'",
+                postings.stream()
+                        .map(posting -> new Object[] {now, posting.id(), posting.updatedAt()})
+                        .toList());
     }
 
     public void markNotified(long userId, List<Long> postingIds, LocalDateTime now) {

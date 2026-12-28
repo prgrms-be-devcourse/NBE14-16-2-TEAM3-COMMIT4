@@ -4,6 +4,7 @@ import com.back.domain.career.repository.CareerProfileRepository;
 import com.back.domain.notification.event.NotificationEvent.PostingsRecommended;
 import com.back.domain.recommendation.repository.RecommendationNoticeRepository;
 import com.back.domain.recommendation.repository.RecommendationNoticeRepository.Candidate;
+import com.back.domain.recommendation.repository.RecommendationNoticeRepository.NewPosting;
 import com.back.domain.recommendation.repository.RecommendationWriter;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
@@ -82,10 +83,11 @@ public class RecommendationNoticeJob {
         if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(today, "1", Duration.ofDays(1)))) {
             return;
         }
-        List<Long> postingIds = notices.findNewPostingIds(LocalDate.now(clock));
-        if (postingIds.isEmpty()) {
+        List<NewPosting> postings = notices.findNewPostings(LocalDate.now(clock));
+        if (postings.isEmpty()) {
             return;
         }
+        List<Long> postingIds = postings.stream().map(NewPosting::id).toList();
         // 정리가 막 끝났거나 계산이 빠진 공고도 점수가 생긴 뒤에 고른다
         postingIds.forEach(service::calculateForPosting);
         notices.findUserIds(postingIds).forEach(userId -> {
@@ -99,7 +101,7 @@ public class RecommendationNoticeJob {
             }
         });
         // 끝까지 돈 뒤에 적는다. 중간에 꺼지면 다음 날 이어지고, 이미 받은 회원은 알린 시각이 막는다
-        notices.markProcessed(postingIds, now());
+        notices.markProcessed(postings, now());
     }
 
     /** 알림 저장과 알린 시각 기록이 함께 남거나 함께 취소된다. */

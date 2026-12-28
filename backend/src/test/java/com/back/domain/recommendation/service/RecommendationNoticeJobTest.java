@@ -2,13 +2,17 @@ package com.back.domain.recommendation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
 import com.back.domain.career.dto.CareerProfileSaveRequest;
 import com.back.domain.career.dto.CareerProfileSaveRequest.SkillScore;
+import com.back.domain.career.repository.CareerProfileRepository;
 import com.back.domain.career.service.CareerProfileService;
 import com.back.domain.notification.event.NotificationEvent.PostingsRecommended;
 import com.back.domain.notification.service.NotificationService;
+import com.back.domain.recommendation.repository.RecommendationNoticeRepository;
+import com.back.domain.recommendation.repository.RecommendationWriter;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.support.IntegrationTest;
 import com.back.support.RecommendationFixture;
@@ -16,18 +20,24 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** 아침 알림이 회원에게 어떤 이벤트를 내보내는지 확인한다. */
 @IntegrationTest
@@ -56,6 +66,24 @@ class RecommendationNoticeJobTest {
     private ApplicationEvents events;
 
     @Autowired
+    private RecommendationNoticeRepository notices;
+
+    @Autowired
+    private RecommendationWriter writer;
+
+    @Autowired
+    private CareerProfileRepository careerProfileRepository;
+
+    @Autowired
+    private ApplicationContext publisher;
+
+    @Autowired
+    private RecommendationMetrics metrics;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
     private MeterRegistry meters;
 
     @MockitoSpyBean
@@ -81,7 +109,8 @@ class RecommendationNoticeJobTest {
         long id = fixture.user();
         fixture.profile(id, 3, "Java");
         jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", id);
-        fixture.base(id, "RESUME");
+        // 프로필의 기술을 비워도 점수는 남게 이력서에도 넣는다
+        fixture.base(id, "RESUME", "Java");
         // 공고가 올라오기 오래 전에 다 채운 회원이다
         jdbc.update("update career_profiles set filled_at = '2000-01-01' where user_id = ?", id);
         return id;
@@ -145,11 +174,19 @@ class RecommendationNoticeJobTest {
         assertThat(sent(userId).getFirst().companyNames()).containsExactly("접수중");
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "delete from career_profile_job_categories where user_id = ?",
+                "delete from career_profile_skills where user_id = ?",
+                "update career_profiles set career_years = null where user_id = ?"
+            })
     @DisplayName("직무, 연차, 기술을 다 채우지 않은 회원에게는 보내지 않는다")
-    void onlyFilledProfile() {
-        jdbc.update("delete from career_profile_job_categories where user_id = ?", userId);
+    void onlyFilledProfile(String emptyOne) {
         posting("가나");
+        // 점수 줄이 이미 있는 채로 하나를 비운 경우를 본다
+        service.calculateForUser(userId);
+        jdbc.update(emptyOne, userId);
 
         job.run();
 
@@ -299,6 +336,21 @@ class RecommendationNoticeJobTest {
 
         careerProfiles.save(id, request(List.of(), java));
         assertThat(filledAt(id)).isNull();
+        careerProfiles.save(
+                id,
+                new CareerProfileSaveRequest(
+                        List.of(JobCategory.BACKEND), BigDecimal.valueOf(3), null, List.of(), List.of(), List.of()));
+        assertThat(filledAt(id)).isNull();
+        careerProfiles.save(
+                id,
+                new CareerProfileSaveRequest(
+                        List.of(JobCategory.BACKEND),
+                        null,
+                        null,
+                        List.of(new SkillScore(java, null)),
+                        List.of(),
+                        List.of()));
+        assertThat(filledAt(id)).isNull();
         careerProfiles.save(id, request(List.of(JobCategory.BACKEND), java));
         LocalDateTime first = filledAt(id);
         assertThat(first).isNotNull();
@@ -306,6 +358,79 @@ class RecommendationNoticeJobTest {
         careerProfiles.save(id, request(List.of(JobCategory.DATA), java));
 
         assertThat(filledAt(id)).isEqualTo(first);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("보내는 사이에 요건을 다시 정리한 공고는 처리됨으로 적지 않고 다음 실행에서 다시 본다")
+    void reorganizedWhileSending(boolean doneBeforeMark) {
+        jdbc.update("insert into notification_settings (user_id, recommend_enabled) values (?, true)", userId);
+        long changed = posting("가나");
+        long same = posting("다라");
+        doAnswer(invocation -> {
+                    requirementStatus(changed, "PENDING");
+                    if (doneBeforeMark) {
+                        requirementStatus(changed, "DONE");
+                    }
+                    return invocation.callRealMethod();
+                })
+                .when(notifications)
+                .save(argThat(event -> event != null && event.userId() == userId));
+
+        job.run();
+
+        assertThat(processedAt(changed)).isNull();
+        assertThat(processedAt(same)).isNotNull();
+
+        requirementStatus(changed, "DONE");
+        newDay();
+        job.run();
+        assertThat(processedAt(changed)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("추천 표시가 있어도 점수가 비어 있으면 후보가 아니다")
+    void noScoreIsNotCandidate() {
+        long posting = posting("가나");
+        jdbc.update(
+                "insert into recommendation_scores (user_id, posting_id, is_recommended, calculated_at)"
+                        + " values (?, ?, true, now(6))",
+                userId,
+                posting);
+
+        assertThat(notices.findCandidates(userId, List.of(posting), LocalDate.now(clock)))
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("어제 이름표가 남아 있어도 다음 한국 날짜에는 다시 돈다")
+    void runsAgainOnNextDate() {
+        posting("가나");
+        job.run();
+        posting("다라");
+        RecommendationNoticeJob tomorrow = new RecommendationNoticeJob(
+                service,
+                notices,
+                writer,
+                careerProfileRepository,
+                publisher,
+                metrics,
+                redis,
+                Clock.offset(clock, Duration.ofDays(1)),
+                transactionManager);
+
+        tomorrow.run();
+
+        assertThat(sent(userId)).hasSize(2);
+    }
+
+    private void requirementStatus(long posting, String status) {
+        jdbc.update("update job_postings set requirement_status = ? where id = ?", status, posting);
+    }
+
+    private LocalDateTime processedAt(long posting) {
+        return jdbc.queryForObject(
+                "select recommend_notified_at from job_postings where id = ?", LocalDateTime.class, posting);
     }
 
     private static CareerProfileSaveRequest request(List<JobCategory> categories, long skillId) {
