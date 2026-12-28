@@ -719,6 +719,17 @@ describe("이어 보던 분석의 끝", () => {
     expect(await screen.findByText("분석 결과를 확인하지 못했어요.")).toBeTruthy();
     expect(router.push).not.toHaveBeenCalled();
   });
+
+  it("앞의 분석 목록을 못 읽은 채 다른 공고의 결과가 와도 실패로 알리지 않는다", async () => {
+    answers["GET /analyses"] = () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.");
+    await reopen();
+    now(finished("DONE", { postingId: 8, analysisId: 32 }));
+    await nextPoll();
+
+    expect(await screen.findByText("분석 결과를 확인하지 못했어요.")).toBeTruthy();
+    expect(screen.queryByText("분석하지 못했어요. 횟수는 쓰지 않았어요.")).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  });
 });
 
 describe("기다리는 사이에 다른 공고의 결과가 더 늦게 온 때", () => {
