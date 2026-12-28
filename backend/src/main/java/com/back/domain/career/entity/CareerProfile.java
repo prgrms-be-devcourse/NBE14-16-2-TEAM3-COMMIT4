@@ -55,6 +55,10 @@ public class CareerProfile {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /** 직무, 연차, 스킬을 처음 모두 채운 시각. 아침 추천 알림이 그 뒤에 올라온 공고만 알리는 데 쓴다. */
+    @Column(name = "filled_at")
+    private LocalDateTime filledAt;
+
     @ElementCollection
     @CollectionTable(name = "career_profile_job_categories", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
@@ -108,6 +112,9 @@ public class CareerProfile {
         replaceAll(this.companySizes, companySizes);
         replaceAll(this.regions, regions);
         replaceAll(this.skills, skills);
+        if (filledAt == null && careerYears != null && !this.jobCategories.isEmpty() && !this.skills.isEmpty()) {
+            filledAt = updatedAt;
+        }
     }
 
     private static <T> void replaceAll(Collection<T> current, Collection<T> next) {

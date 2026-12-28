@@ -109,20 +109,40 @@ public class RecommendationService {
         long started = System.nanoTime();
         Set<Long> ids = new LinkedHashSet<>(jobPostingRepository.findRecommendableIds(userId));
         ids.addAll(scoreRepository.findPostingIds(userId));
-        List<Long> all = ids.stream().sorted().toList();
-        RuntimeException failure = null;
-        for (int from = 0; from < all.size(); from += CHUNK) {
-            try {
-                run(userId, all.subList(from, Math.min(from + CHUNK, all.size())));
-            } catch (RuntimeException e) {
-                failure = failure == null ? e : failure;
-            }
-        }
+        RuntimeException failure = runInChunks(userId, ids.stream().sorted().toList(), new ArrayList<>());
         metrics.duration("user", started);
         metrics.user(failure == null);
         if (failure != null) {
             throw failure;
         }
+    }
+
+    /** 회원 한 명의 주어진 공고. 실패한 묶음이 있어도 남은 묶음을 계산하고, 계산하지 못한 공고를 돌려준다. */
+    public List<Long> calculateForPostings(long userId, List<Long> postingIds) {
+        List<Long> failed = new ArrayList<>();
+        RuntimeException failure = runInChunks(userId, postingIds, failed);
+        if (failure != null) {
+            log.warn(
+                    "추천 점수를 계산하지 못함 userId={} error={}",
+                    userId,
+                    failure.getClass().getName());
+        }
+        return failed;
+    }
+
+    /** 첫 실패를 돌려준다. 없으면 null. 실패한 묶음의 공고는 failed 에 담는다. */
+    private RuntimeException runInChunks(long userId, List<Long> postingIds, List<Long> failed) {
+        RuntimeException failure = null;
+        for (int from = 0; from < postingIds.size(); from += CHUNK) {
+            List<Long> chunk = postingIds.subList(from, Math.min(from + CHUNK, postingIds.size()));
+            try {
+                run(userId, chunk);
+            } catch (RuntimeException e) {
+                failure = failure == null ? e : failure;
+                failed.addAll(chunk);
+            }
+        }
+        return failure;
     }
 
     /** 공고 하나의 대상 회원 전체. 여러 회원을 함께 잠그지 않게 회원마다 따로 쓴다. */
