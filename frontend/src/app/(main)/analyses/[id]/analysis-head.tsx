@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageHead } from "@/components/page-head";
 
 import { fetchPosting, retryServerError } from "../../jobs/_lib/api";
+import { AnalyzeButton } from "../_components/analyze-button";
 import { analyzedAt } from "../_lib/format";
 import type { AnalysisResult } from "../_lib/types";
 
@@ -33,10 +34,7 @@ export function AnalysisHead({ result }: { result: AnalysisResult }) {
           지원 상세
         </button>
       )}
-      {/* 분석 창은 CM4-81 에서 잇는다. */}
-      <button type="button" className="btn" disabled>
-        다시 분석
-      </button>
+      <AnalyzeButton postingId={result.postingId} again />
     </PageHead>
   );
 }

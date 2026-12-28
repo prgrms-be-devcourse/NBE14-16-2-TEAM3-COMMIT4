@@ -36,7 +36,6 @@ const DOC_TYPES: [DocType, string][] = [
   ["COVER_LETTER", "자기소개서"],
 ];
 
-// 동의 창의 문구. 오너가 정하면 여기만 고친다.
 const CONSENT = {
   title: "문서가 외부 AI 서비스에서 처리돼요",
   body: "고른 문서의 내용을 AI 서비스에 보내 분석해요.",
@@ -62,11 +61,14 @@ type Start = {
 export function AnalyzeDialog({
   postingId,
   userId,
+  again,
   onClose,
 }: {
   postingId: number;
   /** 창을 연 회원. 다른 회원으로는 아무것도 보내지 않는다. */
   userId: number;
+  /** '다시 분석'으로 열었다. 저장된 결과가 있어도 새로 분석한다. */
+  again: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -289,13 +291,15 @@ export function AnalyzeDialog({
           setPicked(next);
         }}
         changed={changed}
+        again={again}
         focusSubmit={cancelled}
         error={start.error}
         pending={start.isPending}
         onClose={onClose}
         onSubmit={() => {
           setChanged(false);
-          const request = { postingId, documents: documentsOf(values) };
+          const request: AnalysisStart = { postingId, documents: documentsOf(values) };
+          if (again) request.forceNew = true;
           if (options.data.aiConsentRequired) {
             start.reset();
             setAsking(request);
@@ -522,6 +526,7 @@ function ChooseForm({
   pending,
   onClose,
   changed,
+  again,
   focusSubmit,
   onSubmit,
 }: {
@@ -533,6 +538,7 @@ function ChooseForm({
   pending: boolean;
   onClose: () => void;
   changed: boolean;
+  again: boolean;
   /** 동의를 취소하고 돌아왔으면 '분석하기'에 초점을 둔다 */
   focusSubmit: boolean;
   onSubmit: () => void;
@@ -583,17 +589,24 @@ function ChooseForm({
         </label>
       ))}
       {unreadable.map((option) => (
-        // '직접 고르기' 버튼은 확인 화면을 어떻게 둘지 정해지면 여기에 붙인다.
-        <p key={valueOf(option)} className="hint">
-          {option.label} · 글자를 읽지 못한 파일이에요
-        </p>
+        <div key={valueOf(option)} className="row wrap">
+          <p className="hint">{option.label} · 글자를 읽지 못한 파일이에요</p>
+          {/* 확인 화면이 생기면 잇는다. 공고 안 버전에는 두지 않는다. */}
+          {option.source === "DOCUMENT_VERSION" && (
+            <button type="button" className="btn sm" disabled>
+              직접 고르기
+            </button>
+          )}
+        </div>
       ))}
       <p className="hint">
         직접 고른 내용은 그 문서를 대표(베이스)로 정했을 때만 추천 점수에 들어가요.
       </p>
       <p className="hint">
-        하나 이상 골라 주세요. 같은 공고와 같은 문서 버전으로 분석한 결과가 있으면 저장된 결과를
-        보여 주고 횟수를 쓰지 않아요.
+        하나 이상 골라 주세요.{" "}
+        {again
+          ? "저장된 결과가 있어도 새로 분석하고 횟수 1번을 써요."
+          : "같은 공고와 같은 문서 버전으로 분석한 결과가 있으면 저장된 결과를 보여 주고 횟수를 쓰지 않아요."}
       </p>
       {remaining === 0 && <p className="note">오늘 횟수를 다 썼어요. 자정에 다시 채워져요.</p>}
       {changed && (

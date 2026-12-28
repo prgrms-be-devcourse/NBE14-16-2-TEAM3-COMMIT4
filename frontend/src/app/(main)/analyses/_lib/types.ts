@@ -81,6 +81,8 @@ export type AnalysisStart = {
   postingId: number;
   /** 종류의 값이 null 이면 보내지 않는다. */
   documents: Record<DocType, DocumentSelection | null>;
+  /** 저장된 결과가 있어도 새로 분석한다. 빼면 false */
+  forceNew?: boolean;
 };
 
 /** 저장된 결과를 다시 쓰면 그 결과가, 새로 시작하면 진행 상태가 온다. */

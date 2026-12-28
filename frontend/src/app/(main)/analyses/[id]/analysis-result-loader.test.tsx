@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { LoginPromptProvider } from "@/components/login-prompt";
 
 import { posting } from "../../jobs/_lib/fixture";
 import { fail, fakeServer, ok, renderPage } from "../../jobs/_lib/test-page";
-import { result } from "../_lib/fixture";
+import { options, result } from "../_lib/fixture";
 import { AnalysisResultLoader } from "./analysis-result-loader";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+const USER = { id: 1, email: "a@b.c", nickname: "지원", careerProfileFilled: false };
 
 afterEach(() => {
   cleanup();
@@ -23,13 +29,21 @@ function server(analysis = result(), answers: Record<string, () => Response> = {
   });
 }
 
+const show = () =>
+  renderPage(
+    <LoginPromptProvider>
+      <AnalysisResultLoader id="31" />
+    </LoginPromptProvider>,
+    USER,
+  );
+
 const section = (name: string) =>
   within(screen.getByRole("heading", { name }).closest("section") as HTMLElement);
 
 describe("분석 결과", () => {
   it("일치율, 한 줄 평가, 확인한 개수를 보여 준다", async () => {
     const calls = server();
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "필수 요건 일치율 50%" }).textContent).toBe("50%");
@@ -40,7 +54,7 @@ describe("분석 결과", () => {
 
   it("필수 요건, 우대사항, 인재상을 나눠 결과를 적는다", async () => {
     server();
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
     await screen.findByRole("heading", { name: "필수 요건별 결과" });
 
     const required = section("필수 요건별 결과");
@@ -53,7 +67,7 @@ describe("분석 결과", () => {
 
   it("근거에는 공고 문장과 문서 문장을 함께 둔다", async () => {
     server();
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
     await screen.findByRole("heading", { name: "필수 요건별 결과" });
 
     const [confirmed, missing] = screen
@@ -68,7 +82,7 @@ describe("분석 결과", () => {
 
   it("보완 제안과 고치면 좋은 문서, 읽은 문서를 보여 준다", async () => {
     server();
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
     await screen.findByRole("heading", { name: "보완 제안" });
 
     const fix = section("보완 제안");
@@ -81,7 +95,7 @@ describe("분석 결과", () => {
 
   it("머리에 회사, 공고 제목, 한국 시간으로 적은 분석 시각을 둔다", async () => {
     server(result({ createdAt: "2026-12-20T06:58:00Z" }));
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByText("채움소프트 · 백엔드 개발자 · 12.20 15:58에 분석")).toBeTruthy();
     expect(screen.getByRole("link", { name: "지난 분석" }).getAttribute("href")).toBe("/analyses");
@@ -89,24 +103,32 @@ describe("분석 결과", () => {
 
   it("공고를 못 읽어도 시각과 결과는 보여 준다", async () => {
     server(result(), { "/postings/7": () => fail(404, "NOT_FOUND", "찾는 대상이 없어요.") });
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
     expect(screen.getByText("12.20 15:58에 분석")).toBeTruthy();
   });
 
-  it("아직 쓸 수 없는 다시 분석은 눌리지 않고, 지원이 없으면 지원 상세를 두지 않는다", async () => {
-    server();
-    renderPage(<AnalysisResultLoader id="31" />);
+  it("다시 분석을 누르면 그 공고의 분석 창을 열고, 지원이 없으면 지원 상세를 두지 않는다", async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    const calls = server(result(), { "/analyses/options": () => ok(options()) });
+    show();
 
-    const again = await screen.findByRole("button", { name: "다시 분석" });
-    expect((again as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(await screen.findByRole("button", { name: "다시 분석" }));
+
+    expect(await screen.findByLabelText("이력서")).toBeTruthy();
+    expect(calls).toContain("/analyses/options?postingId=7");
     expect(screen.queryByRole("button", { name: "지원 상세" })).toBeNull();
   });
 
   it("지원이 있으면 눌리지 않는 지원 상세를 둔다", async () => {
     server(result({ applicationId: 12 }));
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     const detail = await screen.findByRole("button", { name: "지원 상세" });
     expect((detail as HTMLButtonElement).disabled).toBe(true);
@@ -122,7 +144,7 @@ describe("분석 결과", () => {
         items: [],
       }),
     );
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByText("이력서에서 글자를 읽지 못했어요.")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "분석할 수 없었어요" })).toBeTruthy();
@@ -157,7 +179,7 @@ describe("분석 결과", () => {
         ],
       }),
     );
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByRole("heading", { name: "보완이 필요해요" })).toBeTruthy();
     expect(screen.getAllByText("공고 요건")).toHaveLength(2);
@@ -182,7 +204,7 @@ describe("분석 결과", () => {
 
   it("서버 오류는 다시 시도를 둔다", async () => {
     server(result(), { "/analyses/31": () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 해 주세요.") });
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByRole("button", { name: "다시 시도" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "분석 결과" })).toBeTruthy();
@@ -192,7 +214,7 @@ describe("분석 결과", () => {
 
   it("같은 공고의 마지막 시도가 실패했으면 이전 결과라고 알린다", async () => {
     server(result(), { "/analyses/current": () => ok({ postingId: 7, status: "FAILED" }) });
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByText(FAILED)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
@@ -204,7 +226,7 @@ describe("분석 결과", () => {
     ["상태를 못 읽음", () => fail(400, "VALIDATION_FAILED", "값을 확인해 주세요.")],
   ])("%s 에는 실패 안내를 띄우지 않는다", async (_, current) => {
     const calls = server(result(), { "/analyses/current": current });
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByRole("heading", { name: "조금만 보완하면 돼요" })).toBeTruthy();
     await vi.waitFor(() => expect(calls).toContain("/analyses/current"));
@@ -227,7 +249,7 @@ describe("분석 결과", () => {
         ],
       }),
     );
-    renderPage(<AnalysisResultLoader id="31" />);
+    show();
 
     expect(await screen.findByText("추가 확인 필요")).toBeTruthy();
     expect(screen.queryByText(/에서 찾았어요/)).toBeNull();

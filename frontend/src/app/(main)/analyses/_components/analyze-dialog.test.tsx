@@ -147,6 +147,9 @@ describe("분석 창 열기", () => {
     const unreadable = screen.getByRole<HTMLOptionElement>("option", { name: "스캔 이력서 v1" });
     expect(unreadable.disabled).toBe(true);
     expect(screen.getByText("스캔 이력서 v1 · 글자를 읽지 못한 파일이에요")).toBeTruthy();
+    // 확인 화면이 생길 때까지 '직접 고르기'는 보이기만 한다.
+    const manual = screen.getByRole<HTMLButtonElement>("button", { name: "직접 고르기" });
+    expect(manual.disabled).toBe(true);
   });
 
   it("오늘 횟수를 다 썼으면 막고 언제 다시 차는지 알린다", async () => {
@@ -331,6 +334,7 @@ describe("외부 AI 처리 동의", () => {
     fireEvent.change(select("이력서"), { target: { value: "" } });
     press("분석하기");
     expect(screen.getByRole("heading", { name: TITLE })).toBeTruthy();
+    expect(screen.getByText("고른 문서의 내용을 AI 서비스에 보내 분석해요.")).toBeTruthy();
 
     press("취소");
 
@@ -743,5 +747,55 @@ describe("상태를 계속 못 읽을 때", () => {
     await wait(40_000);
 
     expect(screen.getByText(NOTICE)).toBeTruthy();
+  });
+});
+
+describe("다시 분석", () => {
+  async function openAgain() {
+    renderPage(
+      <LoginPromptProvider>
+        <AnalyzeButton postingId={7} again />
+      </LoginPromptProvider>,
+      USER,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "다시 분석" }));
+    await screen.findByLabelText("이력서");
+  }
+
+  beforeEach(() => {
+    answers["POST /analyses"] = started;
+  });
+
+  it("처음 값에서 다시 고르게 하고, 새로 분석한다고 알린다", async () => {
+    await openAgain();
+
+    expect(select("이력서").value).toBe("DOCUMENT_VERSION:11");
+    expect(
+      screen.getByText(
+        "하나 이상 골라 주세요. 저장된 결과가 있어도 새로 분석하고 횟수 1번을 써요.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/저장된 결과를\s*보여 주고/)).toBeNull();
+    expect(posts()).toEqual([]);
+  });
+
+  it("고른 문서로 forceNew 를 붙여 요청한다", async () => {
+    await openAgain();
+    fireEvent.change(select("포트폴리오"), { target: { value: "" } });
+
+    press("분석하기");
+
+    await screen.findByRole("progressbar");
+    expect(bodies).toEqual([
+      {
+        postingId: 7,
+        forceNew: true,
+        documents: {
+          RESUME: { source: "DOCUMENT_VERSION", versionId: 11 },
+          PORTFOLIO: null,
+          COVER_LETTER: null,
+        },
+      },
+    ]);
   });
 });
