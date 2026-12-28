@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -22,9 +23,11 @@ class LeverCollector extends AtsCollector {
     private static final int MAX_PAGES = 40;
 
     private final String list;
+    private final String single;
 
     LeverCollector(String site, String companyName, String linkPrefix, ObjectMapper objectMapper) {
         super("lever-" + site, companyName, linkPrefix, HOST, objectMapper);
+        this.single = "https://" + HOST + "/v0/postings/" + site + "/";
         this.list = "https://" + HOST + "/v0/postings/" + site + "?mode=json&limit=" + PAGE_SIZE + "&skip=";
     }
 
@@ -59,6 +62,27 @@ class LeverCollector extends AtsCollector {
             skip += PAGE_SIZE - 1;
         }
         return tasks(session, List.copyOf(jobs.values()), complete);
+    }
+
+    /** 소개, 항목별 목록(자격 요건 등), 덧붙인 글. */
+    @Override
+    public Optional<String> readBody(CrawlSession session, String url) {
+        String id = postingNumber(url);
+        if (!id.matches("[A-Za-z0-9-]+")) {
+            return Optional.empty();
+        }
+        URI uri = URI.create(single + id);
+        JsonNode item = read(session, uri);
+        if (!id.equals(text(item.path("id"))) || !item.has("descriptionPlain")) {
+            throw unreadable(uri);
+        }
+        StringBuilder body = new StringBuilder(text(item.path("descriptionPlain")));
+        for (JsonNode list : item.path("lists")) {
+            body.append('\n').append(text(list.path("text")));
+            body.append('\n').append(plain(text(list.path("content"))));
+        }
+        body.append('\n').append(text(item.path("additionalPlain")));
+        return Optional.of(body.toString().strip());
     }
 
     private static Job job(JsonNode item) {

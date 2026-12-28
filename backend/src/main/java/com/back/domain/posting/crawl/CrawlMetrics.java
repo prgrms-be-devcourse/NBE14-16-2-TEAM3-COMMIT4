@@ -48,6 +48,14 @@ public class CrawlMetrics {
         ERROR
     }
 
+    /** 요건을 정리하려고 원문 하나를 읽은 결과. */
+    public enum BodyResult {
+        SUCCESS,
+        /** 읽었지만 글이 없음 */
+        EMPTY,
+        FAILED
+    }
+
     private final MeterRegistry registry;
     private final Map<String, AtomicLong> lastSuccess = new ConcurrentHashMap<>();
 
@@ -67,6 +75,9 @@ public class CrawlMetrics {
                 registry.counter("crawl.removal.skipped", "collector", collector, "reason", tag(reason));
             }
             registry.timer("crawl.run.duration", "collector", collector);
+            for (BodyResult result : BodyResult.values()) {
+                registry.counter("requirement.body.read", "collector", collector, "result", tag(result));
+            }
         });
     }
 
@@ -83,6 +94,11 @@ public class CrawlMetrics {
     /** 사라진 공고를 판단하지 않은 회차. */
     public void removalSkipped(String collector, SkipReason reason) {
         record(() -> registry.counter("crawl.removal.skipped", "collector", collector, "reason", tag(reason))
+                .increment());
+    }
+
+    public void bodyRead(String collector, BodyResult result) {
+        record(() -> registry.counter("requirement.body.read", "collector", collector, "result", tag(result))
                 .increment());
     }
 

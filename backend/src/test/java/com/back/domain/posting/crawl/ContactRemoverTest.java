@@ -37,6 +37,49 @@ class ContactRemoverTest {
         assertThat(ContactRemover.remove(text)).contains("Excel required").doesNotContain("Jane", "Doe", "홍길동");
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "채용팀 홍길동 jobs @ sample.co.kr",
+                "채용팀 홍길동 jobs@ sample.co.kr",
+                "채용팀 홍길동 jobs ＠  sample.co.kr",
+                "채용팀 홍길동 jobs ( at ) sample.co.kr",
+                "jobs @ sample.co.kr 홍길동"
+            })
+    @DisplayName("@ 와 (at) 앞뒤를 띄어 적은 메일과 옆의 이름을 지운다")
+    void spacedEmailIsRemoved(String text) {
+        assertThat(ContactRemover.remove(text)).doesNotContain("홍길동", "jobs", "sample");
+        assertThat(ContactRemover.containsContact(text)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "채용팀 홍길동 jobs\n@ sample.co.kr",
+                "채용팀 홍길동 jobs @\nsample.co.kr",
+                "채용팀 홍길동 jobs \r\n @ \r\n sample.co.kr"
+            })
+    @DisplayName("@ 앞뒤에 줄바꿈이 하나 낀 메일과 옆의 이름을 지운다")
+    void emailBrokenAroundAtIsRemoved(String text) {
+        assertThat(ContactRemover.remove(text)).doesNotContain("홍길동", "jobs", "sample");
+        assertThat(ContactRemover.containsContact(text)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"C @ 2.0 이상", "Python @ 3.11", "Node@18.2 경험", "Java\n@ 17.0 이상"})
+    @DisplayName("마지막 점 뒤가 영문 두 글자가 아니면 메일이 아니라 버전이다")
+    void versionAfterAtStays(String text) {
+        assertThat(ContactRemover.remove(text)).isEqualTo(text);
+        assertThat(ContactRemover.containsContact(text)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"문의 010-1234-5678\n홍길동", "담당:\n홍길동\n엑셀 가능자"})
+    @DisplayName("연락처나 '담당:' 다음 줄에 혼자 적힌 이름도 지운다")
+    void nameAloneOnTheNextLineIsRemoved(String text) {
+        assertThat(ContactRemover.remove(text)).doesNotContain("홍길동", "1234");
+    }
+
     @Test
     @DisplayName("영어 표지와 같은 줄의 담당자 이름과 이메일, 전화번호는 지운다")
     void nameOnTheSameLineAsAnEnglishLabelIsRemoved() {
@@ -156,10 +199,63 @@ class ContactRemoverTest {
             "a".repeat(50_000),
             "1".repeat(50_000),
             "+1" + "-".repeat(50_000),
-            "- ".repeat(25_000)
+            "- ".repeat(25_000),
+            "a @ ".repeat(25_000),
+            "a".repeat(100_000) + " @ ",
+            "a\n@\n".repeat(25_000),
+            "a@" + "b.".repeat(50_000) + "1"
         };
         for (String text : texts) {
             assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));
+        }
+    }
+
+    @Test
+    @DisplayName("같은 모양이 수천 번 이어지는 본문도 스택이 넘치지 않고 지운다")
+    void longRepeatsDoNotOverflow() {
+        String[] texts = {
+            "Contact:\n" + "•\n".repeat(5_000) + "Jane Doe\nExcel required",
+            "Contact:\n" + "*\n·\n".repeat(3_000) + "Jane Doe\nExcel required",
+            "Contact:\n".repeat(2_500) + "Jane Doe\nExcel required",
+            "담당: " + "홍길동,".repeat(5_000) + "\nExcel required",
+            "문의: " + "가".repeat(20_000) + "\nExcel required",
+            "담당자:\nJane Doe" + " jane@sample.example".repeat(1_000) + "\nExcel required"
+        };
+        for (String text : texts) {
+            String removed = assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));
+            assertThat(removed).contains("Excel required").doesNotContain("Jane", "홍길동", "가가");
+        }
+        // 지운 자리에 공백이 쌓이던 모양. 이름 뒤에 다른 말이 붙은 줄은 이름을 지우지 못해 시간만 본다.
+        String[] piling = {
+            "담당자:\nJane Doe " + "문의\n".repeat(6_600) + "Excel required",
+            "담당자:\nJane Doe 문의\n".repeat(1_100) + "Excel required"
+        };
+        for (String text : piling) {
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text));
+        }
+    }
+
+    @Test
+    @DisplayName("지운 자리에 공백과 줄바꿈이 쌓이는 글도 금방 끝난다")
+    void removalsDoNotPileUpSpaces() {
+        String[] units = {
+            "문의\n",
+            "Jane Doe 문의\n",
+            "문의 ",
+            "홍길동\n",
+            "010-1234-5678\n",
+            "010-1234-5678 ",
+            "jane@sample.example\n",
+            "Recruiter: Jane\n",
+            "담당: 홍길동\n",
+            "문의: 홍길동 • ",
+            "홍길동 팀장\n",
+            "김철수 주무관 ",
+            "- 문의\n\n"
+        };
+        for (String unit : units) {
+            String text = "담당자:\nJane Doe " + unit.repeat(20_000 / unit.length());
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> ContactRemover.remove(text), unit);
         }
     }
 
