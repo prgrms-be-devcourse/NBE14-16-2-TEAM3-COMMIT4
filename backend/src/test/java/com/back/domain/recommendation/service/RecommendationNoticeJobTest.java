@@ -157,7 +157,7 @@ class RecommendationNoticeJobTest {
     }
 
     @Test
-    @DisplayName("같은 날에는 한 번만 보내고, 다음 날에도 같은 공고는 점수 줄을 다시 만들어도 다시 알리지 않는다")
+    @DisplayName("같은 날에는 한 번만 보내고, 다음 날에는 그사이 올라온 공고만 알린다")
     void neverTwice() {
         long first = posting("가나");
         job.run();
@@ -177,6 +177,49 @@ class RecommendationNoticeJobTest {
         newDay();
         job.run();
         assertThat(sent(userId)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("알린 공고는 점수 줄을 지우고 다시 계산해도 다시 알리지 않는다")
+    void neverTwiceAfterScoreRowsAreRebuilt() {
+        long posting = posting("가나");
+        job.run();
+        jdbc.update("delete from recommendation_scores where posting_id = ?", posting);
+        service.calculateForUser(userId);
+        newDay();
+
+        job.run();
+
+        assertThat(sent(userId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("보내다 꺼져 공고 처리 기록이 없어도 이미 받은 회원에게는 다시 보내지 않는다")
+    void neverTwiceAfterStoppedHalfway() {
+        long posting = posting("가나");
+        job.run();
+        jdbc.update("update job_postings set recommend_notified_at = null where id = ?", posting);
+        newDay();
+
+        job.run();
+
+        assertThat(sent(userId)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("알림 설정을 켠 회원에게는 추천 알림 한 줄이 공고 수와 함께 저장된다")
+    void storedAsNotification() {
+        jdbc.update("insert into notification_settings (user_id, recommend_enabled) values (?, true)", userId);
+        posting("가나");
+        posting("가나");
+
+        job.run();
+
+        assertThat(jdbc.queryForList(
+                        "select concat(type, '|', recommend_count) from notifications where user_id = ?",
+                        String.class,
+                        userId))
+                .containsExactly("RECOMMEND|2");
     }
 
     @Test
