@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+coverage/
+**/.env*
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx

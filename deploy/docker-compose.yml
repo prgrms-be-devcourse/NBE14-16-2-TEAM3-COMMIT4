@@ -1,0 +1,155 @@
+# 배포용. 개발용(루트의 docker-compose.yml)과 합치지 않고 따로 쓴다. 쓰는 법은 README.md
+#
+# - ports 를 적지 않는다. 도커가 연 포트는 서버의 방화벽을 지나친다. 밖에서는 cloudflared 로만 들어온다.
+# - 서버에 스왑이 없고 다른 서비스와 메모리를 나눠 쓴다. 컨테이너마다 mem_limit 을 꼭 적는다.
+#   memswap_limit 을 같은 값으로 두면 나중에 스왑이 생겨도 쓰지 않는다.
+name: commit4
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      # 로그가 디스크를 채우면 서버의 다른 서비스까지 멈출 수 있다
+      max-size: 10m
+      max-file: "3"
+
+services:
+  mysql:
+    <<: *common
+    image: mysql:8.4
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    stop_grace_period: 30s
+    environment:
+      # 이 값들은 DB 를 처음 만들 때만 쓰인다. 나중에 .env 만 바꾸면 접속이 안 된다.
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?}
+      MYSQL_USER: ${MYSQL_USER:?}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
+      TZ: Asia/Seoul
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql:/var/lib/mysql
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    <<: *common
+    image: redis:8.4
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      # redis-cli 가 읽는 비밀번호 (아래 healthcheck)
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+      TZ: Asia/Seoul
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}"]
+    volumes:
+      - redis:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    <<: *common
+    image: commit4-backend:${IMAGE_TAG:?}
+    # 자바 힙 512 + 힙 밖 + 글자 추출 프로세스 2개(약 700) + /tmp 512
+    mem_limit: 2560m
+    memswap_limit: 2560m
+    cpus: 1.5
+    # 하던 요청 20초 + 글자 추출 정리 5초
+    stop_grace_period: 30s
+    tmpfs:
+      # 올리는 중인 파일과 글자 추출의 사본. 컨테이너가 꺼지면 함께 사라진다.
+      - /tmp:size=512m
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:?}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      DB_USERNAME: ${MYSQL_USER:?}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      MAIL_USERNAME: ${MAIL_USERNAME:?}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?}
+      FRONTEND_URL: ${FRONTEND_URL:?}
+      # 화면과 API 가 같은 주소를 쓴다
+      CORS_ALLOWED_ORIGINS: ${FRONTEND_URL:?}
+      FILE_STORAGE_PATH: /data/files
+      # 비워 두면 그 기능만 안 된다
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      CRAWL_CONTACT: ${CRAWL_CONTACT:-}
+      DATA_GO_KR_SERVICE_KEY: ${DATA_GO_KR_SERVICE_KEY:-}
+      CRAWL_BLOCKED_COMPANIES: ${CRAWL_BLOCKED_COMPANIES:-}
+      CRAWL_NAME_HIDDEN_COMPANIES: ${CRAWL_NAME_HIDDEN_COMPANIES:-}
+      # cloudflared 가 넘긴 X-Forwarded-For 에서 진짜 사용자 IP 를 읽는다. 8080 을 밖에 열면 IP 를 속일 수 있다.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 20s
+      JAVA_TOOL_OPTIONS: -Xmx512m
+      TZ: Asia/Seoul
+    volumes:
+      - files:/data/files
+    networks: [edge, data]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # 이미지에 curl 이 없다. 앱이 다 켜져야 8080 이 열리므로 열렸는지만 본다.
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  frontend:
+    <<: *common
+    image: commit4-frontend:${IMAGE_TAG:?}
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      TZ: Asia/Seoul
+    networks: [edge]
+
+  # 우리 전용 터널. 서버에 이미 도는 cloudflared 와 상관없다.
+  cloudflared:
+    <<: *common
+    image: cloudflare/cloudflared:2026.12.2
+    mem_limit: 128m
+    memswap_limit: 128m
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?}
+      TZ: Asia/Seoul
+    networks: [edge]
+
+networks:
+  edge:
+  # 인터넷과 이어지지 않는다. DB 와 Redis 에는 백엔드만 닿는다.
+  data:
+    internal: true
+
+# 처음 한 번 docker volume create 로 만든다. external 이라 down -v 로도 지워지지 않는다.
+volumes:
+  mysql:
+    external: true
+    name: commit4-mysql
+  redis:
+    external: true
+    name: commit4-redis
+  files:
+    external: true
+    name: commit4-files
