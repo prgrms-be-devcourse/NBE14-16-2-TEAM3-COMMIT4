@@ -1,5 +1,6 @@
 package com.back.domain.application.service;
 
+import com.back.domain.application.dto.ApplicationApplyToBaseResponse;
 import com.back.domain.application.dto.ApplicationDocumentResponse;
 import com.back.domain.application.dto.ApplicationVersionUploadResponse;
 import com.back.domain.application.entity.Application;
@@ -11,9 +12,12 @@ import com.back.domain.application.repository.ApplicationRepository;
 import com.back.domain.document.dto.DocumentUploadRequest;
 import com.back.domain.document.dto.DocumentUploadResponse;
 import com.back.domain.document.entity.DocType;
+import com.back.domain.document.entity.Document;
 import com.back.domain.document.entity.DocumentVersion;
 import com.back.domain.document.repository.BaseDocumentRepository;
 import com.back.domain.document.repository.DocumentVersionRepository;
+import com.back.domain.document.service.DocumentAiReviewService;
+import com.back.domain.document.service.DocumentAiReviewService.AutoReview;
 import com.back.domain.document.service.DocumentService;
 import com.back.domain.document.service.DocumentService.DownloadFile;
 import com.back.domain.document.service.StoredFileCleaner;
@@ -23,6 +27,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -36,6 +41,8 @@ public class ApplicationDocumentService {
     private final BaseDocumentRepository baseDocumentRepository;
     private final StoredFileCleaner storedFileCleaner;
     private final DocumentService documentService;
+    private final DocumentAiReviewService documentAiReviewService;
+    private final TransactionTemplate transactionTemplate;
 
     @Transactional
     public ApplicationDocumentResponse attach(Long userId, Long applicationId, DocType docType, Long versionId) {
@@ -89,6 +96,26 @@ public class ApplicationDocumentService {
         findEditable(userId, applicationId);
         return documentService.upload(
                 userId, docType, request, version -> putInSlot(findEditable(userId, applicationId), docType, version));
+    }
+
+    public ApplicationApplyToBaseResponse applyToBase(Long userId, Long versionId) {
+        DocumentVersion added = transactionTemplate.execute(tx -> {
+            lockUser(userId);
+            ApplicationDocumentVersion postingVersion = applicationDocumentVersionRepository
+                    .findByIdAndApplicationDocumentApplicationUserId(versionId, userId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+            Document document =
+                    postingVersion.getApplicationDocument().getSourceVersion().getDocument();
+            return documentVersionRepository.save(
+                    new DocumentVersion(document, document.nextVersionNo(), postingVersion.getStoredFile(), null));
+        });
+        // 검토는 새 버전을 커밋한 뒤에 시작한다. 시작하지 못해도 버전은 남는다
+        AutoReview review = documentAiReviewService.startIfPossible(userId, added.getId());
+        return new ApplicationApplyToBaseResponse(
+                added.getDocument().getId(),
+                new ApplicationApplyToBaseResponse.NewVersion(added.getId(), added.getVersionNo()),
+                review.status(),
+                review.skipped() == null ? null : review.skipped().getCode());
     }
 
     public DownloadFile download(Long userId, Long versionId) {
