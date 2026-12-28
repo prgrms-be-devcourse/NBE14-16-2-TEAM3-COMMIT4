@@ -82,6 +82,8 @@ function OnboardingDialog({
   const { data, error, refetch } = useQuery({ ...onboardingQuery(userId), enabled: starting });
   /** 코드를 넣는 데까지 간 창. 닫았다 열면 번호부터 다시 보여 준다. */
   const [askedIn, setAskedIn] = useState<Request | null>(null);
+  /** 커리어 정보를 직접 채우는 창. 닫았다 열면 방법 고르기부터 다시 보여 준다. */
+  const [fillingIn, setFillingIn] = useState<Request | null>(null);
   const verification = usePhoneVerification({
     userId,
     onCodeReady: () => setAskedIn(request),
@@ -94,6 +96,7 @@ function OnboardingDialog({
   /** 진행 상태를 아직 몰라 어느 단계인지 정하지 못했다. */
   const deciding = starting && !data;
   const careerStep = starting && data?.phoneVerified;
+  const filling = !!request && fillingIn === request;
   const closeLabel = starting ? "나중에 하기" : "취소";
 
   return (
@@ -101,11 +104,26 @@ function OnboardingDialog({
       open={!!request}
       onClose={onClose}
       tag={starting && !deciding ? `시작하기 ${careerStep ? 2 : 1} / 2` : undefined}
-      title={deciding ? "시작하기" : careerStep ? "커리어 정보를 알려 주세요" : "휴대폰 인증"}
+      title={
+        deciding
+          ? "시작하기"
+          : !careerStep
+            ? "휴대폰 인증"
+            : filling
+              ? "커리어 정보를 골라 주세요"
+              : "커리어 정보를 알려 주세요"
+      }
       describedBy={deciding ? undefined : descriptionId}
     >
       {careerStep ? (
-        <CareerStep descriptionId={descriptionId} onClose={onClose} />
+        <CareerStep
+          userId={userId}
+          filling={filling}
+          onFill={() => setFillingIn(request)}
+          onBack={() => setFillingIn(null)}
+          descriptionId={descriptionId}
+          onClose={onClose}
+        />
       ) : deciding ? (
         <div className="col">
           <PaneState error={error} onRetry={refetch} />

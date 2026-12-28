@@ -3,7 +3,9 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OnboardingProvider } from "@/app/_onboarding/onboarding";
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 import type { SessionUser } from "@/lib/auth/session";
 
 import { posting } from "../_lib/fixture";
@@ -68,9 +70,13 @@ afterEach(() => {
 
 const renderList = (user: SessionUser | null = null) =>
   renderPage(
-    <LoginPromptProvider>
-      <JobList />
-    </LoginPromptProvider>,
+    <ToastProvider>
+      <LoginPromptProvider>
+        <OnboardingProvider>
+          <JobList />
+        </OnboardingProvider>
+      </LoginPromptProvider>
+    </ToastProvider>,
     user,
   );
 
@@ -132,6 +138,7 @@ describe("추천 공고 보기", () => {
     renderList(member);
 
     expect(await screen.findByText("커리어 정보를 넣으면 볼 수 있어요")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "입력하기" })).toBeTruthy();
   });
 
   it("로그인이 끝난 요청이면 로그인 안내를 보여 준다", async () => {
