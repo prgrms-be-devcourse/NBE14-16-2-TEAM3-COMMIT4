@@ -437,9 +437,14 @@ class DocumentFileParserTest {
                 case "추출하는 중" ->
                     assertThat(process.waitFor(1, TimeUnit.SECONDS)).isFalse();
                 case "결과를 쓰는 중" -> {
+                    // 쓰는 순간을 놓치지 않게 쉬지 않고 보되, 추출이 멈추면 실패로 끝낸다
+                    long started = System.nanoTime();
                     while (process.isAlive()
                             && isEmptyOrMissing(folder.resolve("output.writing"))
                             && isEmptyOrMissing(output)) {
+                        assertThat(System.nanoTime() - started)
+                                .as("추출 프로세스가 30초 안에 결과를 쓰기 시작하지 않았다")
+                                .isLessThan(TimeUnit.SECONDS.toNanos(30));
                         Thread.onSpinWait();
                     }
                 }
