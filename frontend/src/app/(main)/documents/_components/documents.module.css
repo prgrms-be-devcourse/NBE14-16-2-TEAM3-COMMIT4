@@ -18,3 +18,18 @@
 .form {
   margin-top: var(--space-5);
 }
+
+.note {
+  margin-bottom: var(--space-5);
+}
+
+fieldset .search {
+  margin: var(--space-4) 0 0;
+}
+
+/* 한 글자로 찾으면 아주 많이 나온다. */
+.found {
+  max-height: 160px;
+  margin-top: var(--space-4);
+  overflow: auto;
+}

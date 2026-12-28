@@ -157,6 +157,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("내 문서 목록", () => {
@@ -335,6 +336,7 @@ describe("문서 추가 창", () => {
     const calls = server({ "POST /documents": upload.wait });
     show();
     fillIn();
+    expect(button("취소")).toBeTruthy();
     submit();
     submit();
     await screen.findByText("닫아도 계속 올라가요");
@@ -351,7 +353,7 @@ describe("문서 추가 창", () => {
   });
 
   it.each<[string, () => void]>([
-    ["취소를 누르면", () => fireEvent.click(button("취소"))],
+    ["닫기를 누르면", () => fireEvent.click(button("닫기"))],
     ["Esc를 누르면", () => fireEvent(dialog()!, new Event("cancel", { cancelable: true }))],
     [
       "창 밖을 누르면",
@@ -387,7 +389,7 @@ describe("문서 추가 창", () => {
     fillIn();
     submit();
     await waitFor(() => expect(posts(calls)).toHaveLength(1));
-    fireEvent.click(button("취소"));
+    fireEvent.click(button("닫기"));
 
     const before = calls.length;
     await upload.answer(fail(400, "UNSUPPORTED_FILE_TYPE", "지원하지 않는 형식이에요."));
@@ -496,6 +498,106 @@ describe("문서 추가 창", () => {
 
     expect(dialog()).toBeNull();
     expect(screen.queryByText("문서를 올렸어요")).toBeNull();
+  });
+});
+
+describe("첫 문서 안내", () => {
+  const uploaded = (reviewStatus: string | null) =>
+    ok({
+      documentId: 9,
+      version: { id: 90, versionNo: 1, extractFailed: false },
+      autoBase: true,
+      reviewStatus,
+    });
+  const review = (id: number | null, status: string) =>
+    ok({
+      id,
+      documentVersionId: 90,
+      method: "AI",
+      status,
+      jobCategories: [],
+      careerYears: null,
+      education: null,
+      regions: [],
+      skills: [{ id: 3, name: "Java", score: null }],
+      talentTags: [],
+      experiences: [],
+    });
+
+  /** 첫 이력서를 올린다. */
+  async function uploadFirst(answers: Record<string, Answer>) {
+    const calls = server({
+      "POST /documents": () => uploaded("PROCESSING"),
+      "GET /talent-tags": () => ok([]),
+      ...answers,
+    });
+    show();
+    await screen.findByRole("link", { name: /문서 1/ });
+    fillIn();
+    submit();
+    await waitFor(() => expect(dialog()).toBeNull());
+    return calls;
+  }
+
+  it("AI가 읽기 시작했다고 알리고, 다 읽으면 결과 확인으로 잇는다", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let done = false;
+    await uploadFirst({
+      "GET /document-versions/90/review": () =>
+        done ? review(77, "DONE") : review(null, "PROCESSING"),
+    });
+    expect(
+      screen.getAllByText("문서를 올렸어요. AI가 이력서를 읽기 시작했어요").length,
+    ).toBeGreaterThan(0);
+    expect(await screen.findByText(/AI가 이력서를 읽고 있어요/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "결과 확인하기" })).toBeNull();
+
+    done = true;
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(
+      await screen.findByText("이력서를 다 읽었어요. 결과를 확인하고 저장하면 베이스가 돼요."),
+    ).toBeTruthy();
+    fireEvent.click(button("결과 확인하기"));
+    await screen.findByRole("heading", { name: "읽은 내용을 확인해 주세요" });
+    expect(dialog()?.textContent).toContain("'백엔드 이력서 v1'에서 찾은");
+  });
+
+  it("검토가 시작되지 않았으면 시작됐다고 하지 않는다", async () => {
+    const calls = await uploadFirst({ "POST /documents": () => uploaded(null) });
+
+    expect(screen.getAllByText("문서를 올렸어요").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/AI가/)).toBeNull();
+    expect(calls.some(({ key }) => key.includes("/review"))).toBe(false);
+  });
+
+  it.each<[string, Answer]>([
+    ["실패하면", () => review(null, "FAILED")],
+    ["서버가 도중에 멈추면", () => fail(404, "REVIEW_NOT_FOUND", "아직 검토하지 않았어요.")],
+  ])("읽다가 %s 못 읽었다고 알리고 다시 정하게 한다", async (_, answer) => {
+    await uploadFirst({ "GET /document-versions/90/review": answer });
+
+    expect(await screen.findByText(/AI가 이력서를 읽지 못했어요/)).toBeTruthy();
+    expect(screen.queryByText(/다 읽었어요/)).toBeNull();
+    expect(button("베이스로 정하기")).toBeTruthy();
+  });
+
+  it("확인하고 저장해 베이스가 되면 안내를 거둔다", async () => {
+    let base: object | null = null;
+    await uploadFirst({
+      "GET /document-versions/90/review": () => review(77, "DONE"),
+      "PUT /document-reviews/77": () => review(77, "DONE"),
+      "PUT /base-documents/RESUME": () => {
+        base = { documentId: 9, versionNo: 1 };
+        return ok({});
+      },
+      "GET /base-documents": () => ok({ RESUME: base, PORTFOLIO: null, COVER_LETTER: null }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "결과 확인하기" }));
+    await screen.findByRole("heading", { name: "읽은 내용을 확인해 주세요" });
+    submit();
+
+    await waitFor(() => expect(base).not.toBeNull());
+    await waitFor(() => expect(screen.queryByText(/다 읽었어요/)).toBeNull());
   });
 });
 

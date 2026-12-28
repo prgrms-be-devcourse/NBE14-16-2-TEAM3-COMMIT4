@@ -1,0 +1,44 @@
+.main {
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.title {
+  margin-bottom: var(--space-5);
+}
+
+.version {
+  align-items: flex-start;
+}
+
+/* 띄어쓰기 없는 긴 이름이 휴대폰 화면을 옆으로 밀지 않게 한다. */
+.text {
+  overflow-wrap: anywhere;
+}
+
+.file {
+  min-width: 180px;
+}
+
+.tags {
+  margin-top: var(--space-2);
+}
+
+.actions {
+  gap: var(--space-2);
+}
+
+.hint {
+  margin-top: var(--space-4);
+}
+
+/* 색으로만 알 수 있는 것을 화면 낭독기에 읽어 준다. */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  user-select: none;
+}
