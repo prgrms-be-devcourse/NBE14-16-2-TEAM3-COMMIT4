@@ -84,6 +84,16 @@ class CrawlCompaniesFileTest {
     }
 
     @Test
+    @DisplayName("약관을 못 찾았어도 약관 주소 칸이 없으면 문제로 잡는다")
+    void findsMissingTermsUrlWhenTermsNotFound() {
+        Map<String, Object> entries = good();
+        entries.put("app.crawl.greenhouse.example.terms", "못 찾음");
+        entries.remove("app.crawl.greenhouse.example.terms-url");
+
+        assertThat(problems(entries)).containsExactly("greenhouse.example.terms-url");
+    }
+
+    @Test
     @DisplayName("greenhouse, lever 아래 회사가 아닌 설정은 문제로 잡는다")
     void findsUnknownSystem() {
         assertThat(problems(Map.of("app.crawl.grenhouse.example.company", "예시회사")))
@@ -97,7 +107,11 @@ class CrawlCompaniesFileTest {
         entries.put("app.crawl.lever.example.company", "예시회사");
 
         assertThat(problems(entries))
-                .containsExactly("lever.example.checked", "lever.example.terms", "lever.example.robots");
+                .containsExactly(
+                        "lever.example.checked",
+                        "lever.example.terms",
+                        "lever.example.terms-url",
+                        "lever.example.robots");
     }
 
     @Test
@@ -147,7 +161,8 @@ class CrawlCompaniesFileTest {
                 problems.add(board + ".terms");
             }
             String termsUrl = fields.getOrDefault("terms-url", "");
-            if (terms.equals("못 찾음") ? !termsUrl.isEmpty() : TERMS.contains(terms) && !isAddress(termsUrl)) {
+            if (!fields.containsKey("terms-url")
+                    || (terms.equals("못 찾음") ? !termsUrl.isEmpty() : TERMS.contains(terms) && !isAddress(termsUrl))) {
                 problems.add(board + ".terms-url");
             }
             if (!ROBOTS.contains(fields.getOrDefault("robots", ""))) {

@@ -14,6 +14,7 @@ import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -39,6 +40,8 @@ class AtsCollectorsTest {
     private static final String LEVER = "https://api.lever.co/v0/postings/addedsite?mode=json&limit=50&skip=0";
     private static final String GREENHOUSE_LINK = "https://job-boards.greenhouse.io/addedboard/jobs/1";
     private static final String LEVER_LINK = "https://jobs.lever.co/addedsite/";
+
+    private static final Set<String> TEST_KEYS = Set.of("greenhouse-addedboard", "lever-addedsite");
 
     @Autowired
     private List<PostingCollector> collectors;
@@ -206,7 +209,7 @@ class AtsCollectorsTest {
     private Map<String, String> companyPrefixes() {
         return collectors.stream()
                 .filter(collector -> collector.key().matches("(greenhouse|lever)-.*"))
-                .filter(collector -> !collector.key().contains("added"))
+                .filter(collector -> !TEST_KEYS.contains(collector.key()))
                 .collect(Collectors.toMap(PostingCollector::key, PostingCollector::urlPrefix));
     }
 
