@@ -157,12 +157,17 @@ describe("분석 창 열기", () => {
     expect(manual.disabled).toBe(true);
   });
 
-  it("오늘 횟수를 다 썼으면 막고 언제 다시 차는지 알린다", async () => {
+  // 저장된 결과는 횟수를 쓰지 않아, 새로 분석해야 하는지는 서버가 가린다.
+  it("오늘 횟수를 다 써도 누를 수 있고 언제 다시 차는지 알린다", async () => {
     answers["GET /analyses/options"] = () => ok(options({ usage: { limit: 5, remaining: 0 } }));
+    answers["POST /analyses"] = () =>
+      fail(429, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요.");
     await openDialog();
 
-    expect(submit().disabled).toBe(true);
     expect(screen.getByText("오늘 횟수를 다 썼어요. 자정에 다시 채워져요.")).toBeTruthy();
+    fireEvent.click(submit());
+
+    expect(await screen.findByText("오늘 쓸 수 있는 횟수를 다 썼어요.")).toBeTruthy();
   });
 
   it("요건 정리가 안 된 공고는 열자마자 알리고 원문을 잇는다", async () => {
@@ -960,6 +965,13 @@ describe("다시 분석", () => {
 
   beforeEach(() => {
     answers["POST /analyses"] = started;
+  });
+
+  it("오늘 횟수를 다 썼으면 막는다", async () => {
+    answers["GET /analyses/options"] = () => ok(options({ usage: { limit: 5, remaining: 0 } }));
+    await openAgain();
+
+    expect(submit().disabled).toBe(true);
   });
 
   it("처음 값에서 다시 고르게 하고, 새로 분석한다고 알린다", async () => {

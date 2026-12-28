@@ -672,7 +672,8 @@ function ChooseForm({
           ref={submit}
           type="submit"
           className="btn primary"
-          disabled={none || pending || remaining === 0}
+          // 저장된 결과는 횟수를 쓰지 않으므로, 꼭 새로 분석할 때만 막는다.
+          disabled={none || pending || (again && remaining === 0)}
         >
           분석하기
         </button>
