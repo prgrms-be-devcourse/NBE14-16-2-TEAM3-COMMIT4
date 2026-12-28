@@ -24,10 +24,11 @@ public class RecommendationNoticeRepository {
     private static final String OPEN_POSTING = "j.owner_user_id is null and j.status = 'OPEN'"
             + " and j.source_removed_at is null and (j.deadline is null or j.deadline >= ?)";
 
-    /** 알릴 수 있는 새 공고. */
+    /** 아직 처리하지 않은 새 공고. */
     public List<Long> findNewPostingIds(LocalDate today) {
         return jdbc.queryForList(
-                "select j.id from job_postings j where j.requirement_status = 'DONE' and " + OPEN_POSTING,
+                "select j.id from job_postings j where j.requirement_status = 'DONE' and j.recommend_notified_at is null"
+                        + " and " + OPEN_POSTING,
                 Long.class,
                 Date.valueOf(today));
     }
@@ -41,7 +42,7 @@ public class RecommendationNoticeRepository {
                 postingIds.toArray());
     }
 
-    /** 이 회원에게 아직 알리지 않은 추천 공고. */
+    /** 이 회원이 다 채운 뒤에 올라왔고 아직 알리지 않은 추천 공고. */
     public List<Candidate> findCandidates(long userId, List<Long> postingIds, LocalDate today) {
         List<Object> args = new ArrayList<>();
         args.add(userId);
@@ -50,11 +51,23 @@ public class RecommendationNoticeRepository {
         return jdbc.query(
                 "select s.posting_id, c.name from recommendation_scores s"
                         + " join job_postings j on j.id = s.posting_id join companies c on c.id = j.company_id"
+                        + " join career_profiles p on p.user_id = s.user_id and j.first_collected_at >= p.filled_at"
                         + " where s.user_id = ? and s.is_recommended and s.total_score is not null"
                         + " and s.notified_at is null and s.posting_id in (" + marks(postingIds.size()) + ") and "
                         + OPEN_POSTING
                         + " order by s.total_score desc, s.posting_id",
                 (row, number) -> new Candidate(row.getLong(1), row.getString(2)),
+                args.toArray());
+    }
+
+    /** 다음부터 새 공고로 보지 않는다. 공고를 고친 시각은 그대로 둔다. */
+    public void markProcessed(List<Long> postingIds, LocalDateTime now) {
+        List<Object> args = new ArrayList<>();
+        args.add(Timestamp.valueOf(now));
+        args.addAll(postingIds);
+        jdbc.update(
+                "update job_postings set recommend_notified_at = ?, updated_at = updated_at where id in ("
+                        + marks(postingIds.size()) + ")",
                 args.toArray());
     }
 

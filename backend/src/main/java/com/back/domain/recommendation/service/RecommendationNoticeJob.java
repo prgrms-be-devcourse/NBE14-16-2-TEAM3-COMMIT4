@@ -98,6 +98,8 @@ public class RecommendationNoticeJob {
                         "추천 알림을 보내지 못함 userId={} error={}", userId, e.getClass().getName());
             }
         });
+        // 끝까지 돈 뒤에 적는다. 중간에 꺼지면 다음 날 이어지고, 이미 받은 회원은 알린 시각이 막는다
+        notices.markProcessed(postingIds, now());
     }
 
     /** 알림 저장과 알린 시각 기록이 함께 남거나 함께 취소된다. */
@@ -116,15 +118,17 @@ public class RecommendationNoticeJob {
                     found.size(),
                     found.stream().map(Candidate::companyName).distinct().toList()));
             notices.markNotified(
-                    userId,
-                    found.stream().map(Candidate::postingId).toList(),
-                    LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS));
+                    userId, found.stream().map(Candidate::postingId).toList(), now());
             return found.size();
         });
         // 커밋된 것만 센다
         if (sent > 0) {
             metrics.noticeSent(sent);
         }
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock).truncatedTo(ChronoUnit.MICROS);
     }
 
     @PreDestroy

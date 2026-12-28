@@ -4,12 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 
+import com.back.domain.career.dto.CareerProfileSaveRequest;
+import com.back.domain.career.dto.CareerProfileSaveRequest.SkillScore;
+import com.back.domain.career.service.CareerProfileService;
 import com.back.domain.notification.event.NotificationEvent.PostingsRecommended;
 import com.back.domain.notification.service.NotificationService;
+import com.back.domain.reference.entity.JobCategory;
 import com.back.support.IntegrationTest;
 import com.back.support.RecommendationFixture;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +39,12 @@ class RecommendationNoticeJobTest {
 
     @Autowired
     private RecommendationService service;
+
+    @Autowired
+    private CareerProfileService careerProfiles;
+
+    @Autowired
+    private Clock clock;
 
     @Autowired
     private StringRedisTemplate redis;
@@ -69,6 +82,8 @@ class RecommendationNoticeJobTest {
         fixture.profile(id, 3, "Java");
         jdbc.update("insert into career_profile_job_categories (user_id, job_category) values (?, 'BACKEND')", id);
         fixture.base(id, "RESUME");
+        // 공고가 올라오기 오래 전에 다 채운 회원이다
+        jdbc.update("update career_profiles set filled_at = '2000-01-01' where user_id = ?", id);
         return id;
     }
 
@@ -190,5 +205,77 @@ class RecommendationNoticeJobTest {
     private double count(String name, String... tags) {
         Counter counter = meters.find(name).tags(tags).counter();
         return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    @DisplayName("커리어 정보를 고쳐 예전 공고가 새로 추천돼도 알리지 않는다")
+    void careerEditDoesNotMakeOldPostingNew() {
+        long old = fixture.posting();
+        fixture.requirement(old, "REQUIRED", "AWS");
+        fixture.requirement(old, "REQUIRED", "AWS");
+        job.run();
+
+        jdbc.update(
+                "insert into career_profile_skills (user_id, skill_id) select ?, id from skills where name = 'AWS'",
+                userId);
+        service.calculateForUser(userId);
+        assertThat(fixture.scores(userId, old)).containsExactly("100.00|1|-");
+        newDay();
+        job.run();
+
+        assertThat(sent(userId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("처음 채우기 전에 올라온 공고는 알리지 않고, 그 뒤에 올라온 공고는 요건 정리가 며칠 늦어도 알린다")
+    void newSinceFilled() {
+        LocalDateTime now = LocalDateTime.now(clock);
+        jdbc.update("update career_profiles set filled_at = ? where user_id = ?", now.minusDays(5), userId);
+        long before = posting("채우기전");
+        long late = posting("늦은정리");
+        collectedAt(before, now.minusDays(10));
+        collectedAt(late, now.minusDays(3));
+        jdbc.update("update job_postings set requirement_status = 'PENDING' where id in (?, ?)", before, late);
+        job.run();
+        assertThat(sent(userId)).isEmpty();
+
+        jdbc.update("update job_postings set requirement_status = 'DONE' where id in (?, ?)", before, late);
+        newDay();
+        job.run();
+
+        assertThat(sent(userId)).hasSize(1);
+        assertThat(sent(userId).getFirst().companyNames()).containsExactly("늦은정리");
+    }
+
+    @Test
+    @DisplayName("직무, 연차, 기술을 처음 모두 채운 시각을 남기고 다시 저장해도 바꾸지 않는다")
+    void filledAtIsTheFirstTime() {
+        long id = fixture.user();
+        jdbc.update("update users set phone_verified_at = now(6) where id = ?", id);
+        long java = jdbc.queryForObject("select id from skills where name = 'Java'", Long.class);
+
+        careerProfiles.save(id, request(List.of(), java));
+        assertThat(filledAt(id)).isNull();
+        careerProfiles.save(id, request(List.of(JobCategory.BACKEND), java));
+        LocalDateTime first = filledAt(id);
+        assertThat(first).isNotNull();
+        careerProfiles.save(id, request(List.of(), java));
+        careerProfiles.save(id, request(List.of(JobCategory.DATA), java));
+
+        assertThat(filledAt(id)).isEqualTo(first);
+    }
+
+    private static CareerProfileSaveRequest request(List<JobCategory> categories, long skillId) {
+        return new CareerProfileSaveRequest(
+                categories, BigDecimal.valueOf(3), null, List.of(new SkillScore(skillId, null)), List.of(), List.of());
+    }
+
+    private LocalDateTime filledAt(long user) {
+        return jdbc.queryForObject(
+                "select filled_at from career_profiles where user_id = ?", LocalDateTime.class, user);
+    }
+
+    private void collectedAt(long posting, LocalDateTime time) {
+        jdbc.update("update job_postings set first_collected_at = ? where id = ?", time, posting);
     }
 }
