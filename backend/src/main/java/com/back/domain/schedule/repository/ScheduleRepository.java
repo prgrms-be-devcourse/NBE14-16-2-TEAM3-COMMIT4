@@ -2,6 +2,7 @@ package com.back.domain.schedule.repository;
 
 import com.back.domain.schedule.entity.Schedule;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -25,6 +26,13 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
     List<Schedule> findBetween(Long userId, LocalDate from, LocalDate to);
 
     boolean existsByApplicationUserId(Long userId);
+
+    @Query("""
+            select s from Schedule s join fetch s.application a
+            where s.date in :dates and a.status not in (FINAL_PASSED, REJECTED)
+            order by s.id
+            """)
+    List<Schedule> findAlertTargets(Collection<LocalDate> dates);
 
     Optional<Schedule> findByIdAndApplicationUserId(Long id, Long userId);
 
