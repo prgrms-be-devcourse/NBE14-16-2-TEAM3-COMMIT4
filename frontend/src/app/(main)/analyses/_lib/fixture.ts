@@ -1,5 +1,5 @@
 // 화면 테스트에서 함께 쓰는 지어낸 분석 응답 (API 명세 4-6, 4-7).
-import type { AnalysisResult, AnalysisSummary } from "./types";
+import type { AnalysisOptions, AnalysisResult, AnalysisSummary } from "./types";
 
 export function result(overrides: Partial<AnalysisResult> = {}): AnalysisResult {
   return {
@@ -64,6 +64,36 @@ export function summary(id: number, overrides: Partial<AnalysisSummary> = {}): A
     verdict: "GOOD",
     documentLabels: ["이력서 v3", "포트폴리오 v2"],
     createdAt: "2026-12-20T15:58:00+09:00",
+    ...overrides,
+  };
+}
+
+/** 분석 창 처음 값 (API 명세 4-2). */
+export function options(overrides: Partial<AnalysisOptions> = {}): AnalysisOptions {
+  const resume = {
+    source: "DOCUMENT_VERSION",
+    versionId: 11,
+    label: "백엔드 이력서 v2 (베이스)",
+    readable: true,
+  } as const;
+  const scanned = {
+    source: "DOCUMENT_VERSION",
+    versionId: 12,
+    label: "스캔 이력서 v1",
+    readable: false,
+  } as const;
+  const portfolio = {
+    source: "APPLICATION_VERSION",
+    versionId: 21,
+    label: "포트폴리오 v1에서 시작, 공고 안 v1",
+    readable: true,
+  } as const;
+  return {
+    postingId: 7,
+    defaults: { RESUME: resume, PORTFOLIO: portfolio, COVER_LETTER: null },
+    choices: { RESUME: [resume, scanned], PORTFOLIO: [portfolio], COVER_LETTER: [] },
+    usage: { limit: 5, remaining: 3 },
+    aiConsentRequired: false,
     ...overrides,
   };
 }
