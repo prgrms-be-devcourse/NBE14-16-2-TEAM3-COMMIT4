@@ -1,7 +1,9 @@
 package com.back.domain.recommendation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
@@ -12,7 +14,9 @@ import com.back.domain.career.service.CareerProfileService;
 import com.back.domain.notification.event.NotificationEvent.PostingsRecommended;
 import com.back.domain.notification.service.NotificationService;
 import com.back.domain.recommendation.repository.RecommendationNoticeRepository;
+import com.back.domain.recommendation.repository.RecommendationScoreRepository;
 import com.back.domain.recommendation.repository.RecommendationWriter;
+import com.back.domain.recommendation.repository.RecommendationWriter.ScoreRow;
 import com.back.domain.reference.entity.JobCategory;
 import com.back.support.IntegrationTest;
 import com.back.support.RecommendationFixture;
@@ -69,6 +73,9 @@ class RecommendationNoticeJobTest {
     private RecommendationNoticeRepository notices;
 
     @Autowired
+    private RecommendationScoreRepository scoreRepository;
+
+    @MockitoSpyBean
     private RecommendationWriter writer;
 
     @Autowired
@@ -411,6 +418,7 @@ class RecommendationNoticeJobTest {
         RecommendationNoticeJob tomorrow = new RecommendationNoticeJob(
                 service,
                 notices,
+                scoreRepository,
                 writer,
                 careerProfileRepository,
                 publisher,
@@ -422,6 +430,39 @@ class RecommendationNoticeJobTest {
         tomorrow.run();
 
         assertThat(sent(userId)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("계산에 실패한 묶음의 공고만 그 회원 발송에서 빼고, 다른 묶음과 다른 회원은 보낸다")
+    void failedChunkIsNotSent() {
+        long other = member();
+        long bad = posting("실패묶음");
+        // 다른 테스트가 남긴 공고가 있어도 200 건 떨어진 두 공고는 늘 서로 다른 묶음이다
+        for (int i = 0; i < 199; i++) {
+            fixture.posting();
+        }
+        long good = posting("다른묶음");
+        // 실패하기 전의 추천 줄이 남아 있다
+        service.calculateForUser(userId);
+        doAnswer(invocation -> {
+                    List<ScoreRow> rows = invocation.getArgument(1);
+                    if (rows.stream().anyMatch(row -> row.postingId() == bad)) {
+                        throw new IllegalStateException("boom");
+                    }
+                    return invocation.callRealMethod();
+                })
+                .when(writer)
+                .upsertScores(eq(userId), any(), any());
+        double failedBefore = count("recommendation.scores", "result", "failed");
+
+        job.run();
+
+        assertThat(sent(userId)).hasSize(1);
+        assertThat(sent(userId).getFirst().companyNames()).containsExactly("다른묶음");
+        assertThat(sent(other).getFirst().companyNames()).containsExactlyInAnyOrder("실패묶음", "다른묶음");
+        assertThat(fixture.scores(userId, bad)).containsExactly("100.00|1|-");
+        assertThat(fixture.scores(userId, good)).noneMatch(row -> row.endsWith("-"));
+        assertThat(count("recommendation.scores", "result", "failed")).isGreaterThan(failedBefore);
     }
 
     private void requirementStatus(long posting, String status) {

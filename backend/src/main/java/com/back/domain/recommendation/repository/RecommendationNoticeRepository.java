@@ -31,18 +31,9 @@ public class RecommendationNoticeRepository {
     public List<NewPosting> findNewPostings(LocalDate today) {
         return jdbc.query(
                 "select j.id, j.updated_at from job_postings j where j.requirement_status = 'DONE'"
-                        + " and j.recommend_notified_at is null and " + OPEN_POSTING,
+                        + " and j.recommend_notified_at is null and " + OPEN_POSTING + " order by j.id",
                 (row, number) -> new NewPosting(row.getLong(1), row.getObject(2, LocalDateTime.class)),
                 Date.valueOf(today));
-    }
-
-    /** 이 공고들 가운데 추천 점수 줄이 있는 회원. */
-    public List<Long> findUserIds(List<Long> postingIds) {
-        return jdbc.queryForList(
-                "select distinct user_id from recommendation_scores where is_recommended and posting_id in ("
-                        + marks(postingIds.size()) + ")",
-                Long.class,
-                postingIds.toArray());
     }
 
     /** 이 회원이 다 채운 뒤에 올라왔고 아직 알리지 않은 추천 공고. */

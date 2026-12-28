@@ -5,6 +5,7 @@ import com.back.domain.notification.event.NotificationEvent.PostingsRecommended;
 import com.back.domain.recommendation.repository.RecommendationNoticeRepository;
 import com.back.domain.recommendation.repository.RecommendationNoticeRepository.Candidate;
 import com.back.domain.recommendation.repository.RecommendationNoticeRepository.NewPosting;
+import com.back.domain.recommendation.repository.RecommendationScoreRepository;
 import com.back.domain.recommendation.repository.RecommendationWriter;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
@@ -12,6 +13,8 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,6 +34,7 @@ public class RecommendationNoticeJob {
 
     private final RecommendationService service;
     private final RecommendationNoticeRepository notices;
+    private final RecommendationScoreRepository scores;
     private final RecommendationWriter writer;
     private final CareerProfileRepository careerProfiles;
     private final ApplicationEventPublisher events;
@@ -46,6 +50,7 @@ public class RecommendationNoticeJob {
     public RecommendationNoticeJob(
             RecommendationService service,
             RecommendationNoticeRepository notices,
+            RecommendationScoreRepository scores,
             RecommendationWriter writer,
             CareerProfileRepository careerProfiles,
             ApplicationEventPublisher events,
@@ -55,6 +60,7 @@ public class RecommendationNoticeJob {
             PlatformTransactionManager transactionManager) {
         this.service = service;
         this.notices = notices;
+        this.scores = scores;
         this.writer = writer;
         this.careerProfiles = careerProfiles;
         this.events = events;
@@ -88,12 +94,15 @@ public class RecommendationNoticeJob {
             return;
         }
         List<Long> postingIds = postings.stream().map(NewPosting::id).toList();
-        // 정리가 막 끝났거나 계산이 빠진 공고도 점수가 생긴 뒤에 고른다
-        postingIds.forEach(service::calculateForPosting);
-        notices.findUserIds(postingIds).forEach(userId -> {
+        scores.findAllUserIdsToCalculate().forEach(userId -> {
             // 한 회원의 실패로 남은 회원을 거르지 않는다. 메시지에는 값이 섞일 수 있어 종류만 남긴다
             try {
-                notify(userId, postingIds);
+                // 정리가 막 끝났거나 계산이 빠진 공고도 점수가 생긴 뒤에 고른다. 계산하지 못한 공고는 옛 점수로 보내지 않는다
+                List<Long> calculated = new ArrayList<>(postingIds);
+                calculated.removeAll(new HashSet<>(service.calculateForPostings(userId, postingIds)));
+                if (!calculated.isEmpty()) {
+                    notify(userId, calculated);
+                }
             } catch (RuntimeException e) {
                 metrics.noticeFailed();
                 log.warn(
