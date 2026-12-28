@@ -1,6 +1,9 @@
 package com.back.domain.schedule.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -21,10 +24,13 @@ import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +40,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,8 +56,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @AutoConfigureMockMvc
 class UpcomingAlertJobTest {
 
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     // UTC 로는 아직 3월 9일이다
-    private static final Clock CLOCK = Clock.fixed(Instant.parse("2031-03-09T22:00:00Z"), ZoneId.of("Asia/Seoul"));
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2031-03-09T22:00:00Z"), SEOUL);
 
     @Autowired
     private MockMvc mockMvc;
@@ -217,18 +225,68 @@ class UpcomingAlertJobTest {
     }
 
     @Test
-    @DisplayName("한국 시간 오전 7시에 하루 한 번 돈다")
-    void scheduledAtSevenInKorea() throws Exception {
+    @DisplayName("7시에 Redis 가 끊겨 멈춰도 남은 알림이 그날 아침에 나간다")
+    void resumesAfterRedisFailure() throws Exception {
+        alertDays(List.of(3), List.of(3));
+        Long applicationId = saveApplication("토스", "2031-03-13");
+        addSchedule(applicationId, "코딩 테스트", "2031-03-13");
+        addSchedule(applicationId, "면접", "2031-03-13");
+        StringRedisTemplate failingFromSecond = mock();
+        when(failingFromSecond.opsForValue())
+                .thenReturn(redis.opsForValue())
+                .thenThrow(new RedisConnectionFailureException("연결 끊김"));
+        List<ZonedDateTime> runs = runsOn(LocalDate.of(2031, 3, 10));
+
+        assertThatThrownBy(() -> job(runs.getFirst(), failingFromSecond).run())
+                .isInstanceOf(RedisConnectionFailureException.class);
+        for (ZonedDateTime run : runs.subList(1, runs.size())) {
+            job(run, redis).run();
+        }
+
+        assertThat(titles(notifications())).containsExactlyInAnyOrder("코딩 테스트", "면접", "토스 공고 마감 3일 전");
+    }
+
+    @Test
+    @DisplayName("7시 뒤에 만들거나 고친 일정과 7시 뒤에 담은 공고는 다시 돌 때 알리지 않는다")
+    void skipsChangesAfterSeven() throws Exception {
+        alertDays(List.of(3), List.of(3));
+        Long before = saveApplication("토스", "2031-03-13");
+        Long after = saveApplication("카카오", "2031-03-13");
+        savedAt(before, "2031-03-10 06:59:59");
+        savedAt(after, "2031-03-10 07:05:00");
+        addSchedule(before, "7시 전", "2031-03-13", "2031-03-10 06:59:59", "2031-03-10 06:59:59");
+        addSchedule(before, "7시 뒤에 만듦", "2031-03-13", "2031-03-10 07:05:00", "2031-03-10 07:05:00");
+        addSchedule(before, "7시 뒤에 고침", "2031-03-13", "2031-03-01 12:00:00", "2031-03-10 07:05:00");
+
+        job(ZonedDateTime.of(2031, 3, 10, 7, 10, 0, 0, SEOUL), redis).run();
+
+        assertThat(titles(notifications())).containsExactlyInAnyOrder("7시 전", "토스 공고 마감 3일 전");
+    }
+
+    @Test
+    @DisplayName("한국 시간 오전 7시부터 7시 50분까지 10분마다 돈다")
+    void scheduledFromSevenInKorea() throws Exception {
+        assertThat(runsOn(LocalDate.of(2031, 3, 10)))
+                .extracting(ZonedDateTime::toLocalTime)
+                .containsExactly(
+                        LocalTime.of(7, 0),
+                        LocalTime.of(7, 10),
+                        LocalTime.of(7, 20),
+                        LocalTime.of(7, 30),
+                        LocalTime.of(7, 40),
+                        LocalTime.of(7, 50));
+    }
+
+    /** 그날(한국 시간) 예약된 실행 시각. */
+    private static List<ZonedDateTime> runsOn(LocalDate date) throws Exception {
         Scheduled scheduled = UpcomingAlertJob.class.getMethod("run").getAnnotation(Scheduled.class);
-        assertThat(scheduled).isNotNull();
         CronExpression cron = CronExpression.parse(scheduled.cron());
-        ZonedDateTime midnight = ZonedDateTime.of(2031, 3, 10, 0, 0, 0, 0, ZoneId.of("Asia/Seoul"));
-
-        ZonedDateTime first = cron.next(midnight);
-
-        assertThat(scheduled.zone()).isEqualTo("Asia/Seoul");
-        assertThat(first).isEqualTo(midnight.withHour(7));
-        assertThat(cron.next(first)).isEqualTo(midnight.plusDays(1).withHour(7));
+        ZonedDateTime beforeMidnight =
+                date.atStartOfDay(ZoneId.of(scheduled.zone())).minusSeconds(1);
+        return Stream.iterate(cron.next(beforeMidnight), cron::next)
+                .map(run -> run.withZoneSameInstant(SEOUL))
+                .takeWhile(run -> run.toLocalDate().equals(date))
+                .toList();
     }
 
     private UpcomingAlertJob job() {
@@ -237,6 +295,16 @@ class UpcomingAlertJobTest {
 
     private UpcomingAlertJob job(ApplicationEventPublisher publisher) {
         return new UpcomingAlertJob(scheduleRepository, applicationRepository, settingService, publisher, redis, CLOCK);
+    }
+
+    private UpcomingAlertJob job(ZonedDateTime now, StringRedisTemplate redis) {
+        return new UpcomingAlertJob(
+                scheduleRepository,
+                applicationRepository,
+                settingService,
+                eventPublisher,
+                redis,
+                Clock.fixed(now.toInstant(), SEOUL));
     }
 
     private void alertDays(List<Integer> scheduleDays, List<Integer> deadlineDays) {
@@ -265,6 +333,21 @@ class UpcomingAlertJobTest {
                         "{\"kind\": \"INTERVIEW\", \"title\": \"%s\", \"date\": \"%s\", \"startTime\": \"14:00\"}"
                                 .formatted(title, date))
                 .andExpect(status().isCreated());
+    }
+
+    private void addSchedule(Long applicationId, String title, String date, String createdAt, String updatedAt)
+            throws Exception {
+        addSchedule(applicationId, title, date);
+        jdbc.update(
+                "update schedules set created_at = ?, updated_at = ? where application_id = ? and title = ?",
+                createdAt,
+                updatedAt,
+                applicationId,
+                title);
+    }
+
+    private void savedAt(Long applicationId, String createdAt) {
+        jdbc.update("update applications set created_at = ? where id = ?", createdAt, applicationId);
     }
 
     private void changeStatus(Long applicationId, String status) throws Exception {

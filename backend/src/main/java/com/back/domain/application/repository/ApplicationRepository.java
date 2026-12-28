@@ -4,6 +4,7 @@ import com.back.domain.application.dto.ApplicationDeletePreviewResponse;
 import com.back.domain.application.entity.Application;
 import com.back.domain.application.entity.ApplicationStatus;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -43,11 +44,12 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
     @Query("""
             select a from Application a
             where a.posting.deadline in :deadlines
+              and a.createdAt < :before
               and a.deadlineAlertOn = true
               and a.status not in (FINAL_PASSED, REJECTED)
             order by a.id
             """)
-    List<Application> findDeadlineAlertTargets(Collection<LocalDate> deadlines);
+    List<Application> findDeadlineAlertTargets(Collection<LocalDate> deadlines, LocalDateTime before);
 
     @Query("select a.status as status, count(a) as count from Application a where a.userId = :userId group by a.status")
     List<StatusCount> countByStatus(Long userId);

@@ -2,6 +2,7 @@ package com.back.domain.schedule.repository;
 
 import com.back.domain.schedule.entity.Schedule;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -29,10 +30,12 @@ public interface ScheduleRepository extends JpaRepository<Schedule, Long> {
 
     @Query("""
             select s from Schedule s join fetch s.application a
-            where s.date in :dates and a.status not in (FINAL_PASSED, REJECTED)
+            where s.date in :dates
+              and s.updatedAt < :before
+              and a.status not in (FINAL_PASSED, REJECTED)
             order by s.id
             """)
-    List<Schedule> findAlertTargets(Collection<LocalDate> dates);
+    List<Schedule> findAlertTargets(Collection<LocalDate> dates, LocalDateTime before);
 
     Optional<Schedule> findByIdAndApplicationUserId(Long id, Long userId);
 
