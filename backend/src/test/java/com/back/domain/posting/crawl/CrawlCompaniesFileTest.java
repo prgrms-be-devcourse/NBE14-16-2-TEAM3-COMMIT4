@@ -23,7 +23,7 @@ import org.springframework.core.io.ClassPathResource;
 /** 회사 목록 파일(crawl-companies.yml)의 칸을 본다. 회사를 더해도 이 테스트는 고치지 않는다. */
 class CrawlCompaniesFileTest {
 
-    private static final Pattern NAME = Pattern.compile("app\\.crawl\\.(?:greenhouse|lever)\\.([^.]+)\\.([^.]+)");
+    private static final Pattern NAME = Pattern.compile("app\\.crawl\\.((?:greenhouse|lever)\\.[^.]+)\\.([^.]+)");
     private static final Set<String> FIELDS =
             Set.of("company", "link-prefix", "checked", "terms", "terms-url", "robots");
     private static final Set<String> TERMS = Set.of("금지 없음", "못 찾음", "적용 범위 밖");
@@ -70,7 +70,7 @@ class CrawlCompaniesFileTest {
             entries.put(name, value);
         }
 
-        assertThat(problems(entries)).containsExactly("example." + reported);
+        assertThat(problems(entries)).containsExactly("greenhouse.example." + reported);
     }
 
     @Test
@@ -90,6 +90,25 @@ class CrawlCompaniesFileTest {
                 .containsExactly("app.crawl.grenhouse.example.company");
     }
 
+    @Test
+    @DisplayName("다른 채용 시스템에 같은 이름표가 있어도 칸을 따로 본다")
+    void checksSameLabelOfEachSystemSeparately() {
+        Map<String, Object> entries = good();
+        entries.put("app.crawl.lever.example.company", "예시회사");
+
+        assertThat(problems(entries))
+                .containsExactly("lever.example.checked", "lever.example.terms", "lever.example.robots");
+    }
+
+    @Test
+    @DisplayName("저장되는 원문 링크는 https 라서 http 로 적은 앞부분은 문제로 잡는다")
+    void findsHttpLinkPrefix() {
+        Map<String, Object> entries = good();
+        entries.put("app.crawl.greenhouse.example.link-prefix", "http://example.com/");
+
+        assertThat(problems(entries)).containsExactly("greenhouse.example.link-prefix");
+    }
+
     private static Map<String, Object> good() {
         Map<String, Object> entries = new LinkedHashMap<>();
         entries.put("app.crawl.greenhouse.example.company", "예시회사");
@@ -100,7 +119,7 @@ class CrawlCompaniesFileTest {
         return entries;
     }
 
-    /** 문제가 있는 곳을 "이름표.칸"(회사 설정이 아니면 설정 이름)으로 돌려준다. */
+    /** 문제가 있는 곳을 "시스템.이름표.칸"(회사 설정이 아니면 설정 이름)으로 돌려준다. */
     private static List<String> problems(Map<String, Object> entries) {
         List<String> problems = new ArrayList<>();
         Map<String, Map<String, String>> boards = new LinkedHashMap<>();
@@ -134,7 +153,7 @@ class CrawlCompaniesFileTest {
             if (!ROBOTS.contains(fields.getOrDefault("robots", ""))) {
                 problems.add(board + ".robots");
             }
-            if (fields.containsKey("link-prefix") && !isAddress(fields.get("link-prefix"))) {
+            if (fields.containsKey("link-prefix") && !fields.get("link-prefix").startsWith("https://")) {
                 problems.add(board + ".link-prefix");
             }
         });
