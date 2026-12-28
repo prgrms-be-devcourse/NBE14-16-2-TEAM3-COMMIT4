@@ -24,7 +24,7 @@ public enum JobCategory {
     MARKETING("마케팅"),
     DESIGN("디자인"),
     CONTENT("콘텐츠"),
-    HR_ADMIN("인사 총무"),
+    HR_ADMIN("인사·총무"),
     ACCOUNTING("회계"),
     LEGAL("법무"),
     FINANCE("금융"),
@@ -32,11 +32,11 @@ public enum JobCategory {
     CUSTOMER_SUPPORT("고객 지원"),
     LOGISTICS("물류"),
     PRODUCTION("생산"),
-    ENGINEERING("연구 공학"),
+    ENGINEERING("연구·공학"),
     CONSTRUCTION("건설"),
     HEALTHCARE("의료"),
     EDUCATION("교육"),
-    PUBLIC_WELFARE("공공 복지"),
+    PUBLIC_WELFARE("공공·복지"),
     PERSONAL_SERVICE("생활 서비스"),
     OTHER("기타");
 
