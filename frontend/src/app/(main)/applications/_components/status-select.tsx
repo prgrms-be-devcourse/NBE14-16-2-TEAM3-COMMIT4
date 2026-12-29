@@ -1,13 +1,13 @@
 import { APPLICATION_STATUSES } from "../../jobs/_lib/format";
 import type { ApplicationStatus } from "../../jobs/_lib/types";
-import { type ApplicationSummary, STATUS_ORDER } from "../_lib/api";
-import type { StatusChange } from "./use-status-change";
+import { STATUS_ORDER } from "../_lib/api";
+import type { StatusChange, StatusTarget } from "./use-status-change";
 
 export function StatusSelect({
   application,
   statusChange,
 }: {
-  application: ApplicationSummary;
+  application: StatusTarget;
   statusChange: StatusChange;
 }) {
   return (
