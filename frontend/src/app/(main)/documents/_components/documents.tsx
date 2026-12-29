@@ -21,6 +21,7 @@ import {
   fetchStorage,
 } from "../_lib/api";
 import { DOC_TYPE_NAMES, DOC_TYPES, fileSize } from "../_lib/format";
+import { ReadingNote, type ReadingTarget, useBaseReading } from "./base-reading";
 import styles from "./documents.module.css";
 import { UploadDialog } from "./upload-dialog";
 
@@ -38,6 +39,9 @@ function DocumentList({ userId }: { userId: number }) {
   const [uploading, setUploading] = useState(false);
   const closeUpload = () => setUploading(false);
   useCloseOnBack(uploading, closeUpload);
+  /** 이 화면에서 올려 AI 가 읽기 시작한 첫 문서들 */
+  const [firstDocuments, setFirstDocuments] = useState<ReadingTarget[]>([]);
+  const reading = useBaseReading(userId);
 
   // 글자마다 부르지 않도록, 치기를 잠깐 멈춘 뒤의 값으로 찾는다.
   useEffect(() => {
@@ -97,6 +101,13 @@ function DocumentList({ userId }: { userId: number }) {
         </button>
       </PageHead>
 
+      {/* 베이스를 정했으면 할 일이 끝난 것이다. */}
+      {firstDocuments
+        .filter(({ docType }) => !bases?.[docType])
+        .map((target) => (
+          <ReadingNote key={target.version.id} target={target} onOpen={reading.open} />
+        ))}
+
       <div className={`segmented ${styles.tabs}`}>
         {[null, ...DOC_TYPES].map((type) => (
           <button
@@ -129,8 +140,10 @@ function DocumentList({ userId }: { userId: number }) {
           storage={storage}
           onClose={closeUpload}
           onUploaded={showUploaded}
+          onReading={(target) => setFirstDocuments((targets) => [...targets, target])}
         />
       )}
+      {reading.dialog}
     </>
   );
 
@@ -143,7 +156,7 @@ function DocumentList({ userId }: { userId: number }) {
     const items = list.data.pages.flatMap((page) => page.items);
     if (items.length === 0) {
       return (
-        <div className="card">
+        <div className={`card ${styles.card}`}>
           {keyword ? (
             <EmptyState
               title={`'${keyword}'가 들어간 문서가 없어요`}

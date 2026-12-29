@@ -5,6 +5,11 @@ export const DOC_TYPE_NAMES: Record<DocType, string> = { ...BASE_TYPE_NAMES, ETC
 
 export const DOC_TYPES = Object.keys(DOC_TYPE_NAMES) as DocType[];
 
+/** "v1을", "v2를" */
+export function versionObject(versionNo: number) {
+  return `v${versionNo}${[2, 4, 5, 9].includes(versionNo % 10) ? "를" : "을"}`;
+}
+
 const MB = 1024 * 1024;
 
 /** "2.7MB", "200MB". 1MB보다 작으면 "35KB" */

@@ -1,6 +1,5 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
 import type { ChangeEvent, SyntheticEvent } from "react";
 
 import { SubmitButton } from "@/app/(auth)/_components/submit-button";
@@ -13,11 +12,20 @@ import { ApiError } from "@/lib/api/client";
 import { isNotSent } from "@/lib/api/request";
 import { getAccessToken, isSessionChanged, requireSameUser } from "@/lib/auth/token";
 
-import { type Storage, uploadDocument } from "../_lib/api";
+import {
+  type BaseDocType,
+  type DocumentDetail,
+  type Storage,
+  uploadDocument,
+  uploadVersion,
+} from "../_lib/api";
 import { ACCEPT, DOC_TYPE_NAMES, DOC_TYPES, fileProblem, STORAGE_FULL } from "../_lib/format";
+import { useRefresh } from "../_lib/use-refresh";
+import type { ReadingTarget } from "./base-reading";
 import styles from "./documents.module.css";
 
-const MAY_BE_SAVED = "서버의 답을 받지 못했어요. 올라갔을 수 있으니 목록을 확인해 주세요.";
+const mayBeSavedMessage = (place: string) =>
+  `서버의 답을 받지 못했어요. 올라갔을 수 있으니 ${place} 확인해 주세요.`;
 
 /** 보낸 뒤 답을 제대로 못 받아서 서버에 저장됐는지 알 수 없는 실패인지 */
 export function mayBeSaved(error: unknown): error is ApiError {
@@ -25,27 +33,31 @@ export function mayBeSaved(error: unknown): error is ApiError {
   return [0, 502, 504].includes(error.status) || error.code === "INVALID_RESPONSE";
 }
 
-/** 문서 추가 창. 올리는 동안 닫아도 이미 보낸 것은 끊지 않고 결과를 알린다. */
+/** 문서 추가 창. `into`를 주면 그 문서의 새 버전 올리기 창이다. 올리는 동안 닫아도 이미 보낸 것은 끊지 않고 결과를 알린다. */
 export function UploadDialog({
   userId,
   storage,
+  into,
   onClose,
   onUploaded,
+  onReading,
 }: {
   userId: number;
   /** 지금까지 쓴 용량. 아직 모르면 비운다. */
   storage: Storage | undefined;
   onClose: () => void;
+  /** 새 버전을 쌓을 문서. 없으면 새 문서를 만든다. */
+  into?: Pick<DocumentDetail, "id" | "name" | "docType">;
   onUploaded: () => void;
+  /** 첫 문서라서 서버가 AI 검토를 시작했을 때 부른다. 창을 닫은 뒤에도 부른다. */
+  onReading?: (target: ReadingTarget) => void;
 }) {
-  const queryClient = useQueryClient();
+  const refresh = useRefresh();
   const toast = useToast();
 
-  /** 답만 못 받고 저장은 됐을 수 있어서 실패해도 새로 받는다. */
-  async function refresh() {
-    // 처음 받는 중이면 `invalidateQueries`가 그 요청의 답을 그대로 쓰므로 먼저 취소한다.
-    await queryClient.cancelQueries({ queryKey: ["documents"] });
-    await queryClient.invalidateQueries({ queryKey: ["documents"] });
+  async function send(form: FormData) {
+    if (into) return { version: await uploadVersion(into.id, form), reviewStatus: null };
+    return uploadDocument(form);
   }
 
   const { submit, busy } = useSubmit({
@@ -54,17 +66,31 @@ export function UploadDialog({
         // 토큰부터 준비한다. 여기서 실패하면 파일은 보내지도 않은 것이다.
         await getAccessToken();
         requireSameUser(userId);
-        return await uploadDocument(form).catch((error) => {
-          throw mayBeSaved(error) ? new ApiError(error.status, error.code, MAY_BE_SAVED) : error;
+        return await send(form).catch((error) => {
+          if (!mayBeSaved(error)) throw error;
+          const place = into ? "버전 기록을" : "목록을";
+          throw new ApiError(error.status, error.code, mayBeSavedMessage(place));
         });
       } finally {
         // 기다리는 사이에 회원이 바뀌었으면 결과를 새 회원에게 알리지 않는다.
         requireSameUser(userId);
       }
     },
-    onSuccess: ({ version }) => {
+    // 답만 못 받고 저장은 됐을 수 있어서 실패해도 새로 받는다.
+    onSuccess: ({ version, reviewStatus }, form) => {
       void refresh();
-      toast(version.extractFailed ? "문서를 올렸어요. 내용은 읽지 못했어요" : "문서를 올렸어요");
+      const uploaded = into ? `v${version.versionNo}로 올렸어요` : "문서를 올렸어요";
+      if (reviewStatus !== "PROCESSING") {
+        toast(version.extractFailed ? `${uploaded}. 내용은 읽지 못했어요` : uploaded);
+        return;
+      }
+      const docType = form.get("docType") as BaseDocType;
+      toast(`${uploaded}. AI가 ${DOC_TYPE_NAMES[docType]}를 읽기 시작했어요`);
+      onReading?.({
+        docType,
+        documentName: String(form.get("name")),
+        version: { ...version, review: { id: null, status: reviewStatus } },
+      });
     },
     onError: (error) => {
       if (isSessionChanged(error)) return;
@@ -86,6 +112,7 @@ export function UploadDialog({
   function upload(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (into) return submit(form);
     const name = String(form.get("name")).trim();
     if (!name) return toast("문서 이름을 입력해 주세요");
     form.set("name", name);
@@ -93,35 +120,44 @@ export function UploadDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title="문서 추가">
+    <Dialog open onClose={onClose} title={into ? `'${into.name}' 새 버전 올리기` : "문서 추가"}>
       <form className={`col ${styles.form}`} onSubmit={upload}>
-        <fieldset className="fieldset">
-          <legend>문서 종류</legend>
-          <div className="tags">
-            {DOC_TYPES.map((type) => (
-              <label key={type} className="chip">
-                <input
-                  type="radio"
-                  name="docType"
-                  value={type}
-                  defaultChecked={type === DOC_TYPES[0]}
-                />
-                <span>{DOC_TYPE_NAMES[type]}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <label className="field">
-          문서 이름
-          <input
-            type="text"
-            name="name"
-            required
-            maxLength={100}
-            readOnly={busy}
-            placeholder="예: 백엔드 이력서"
-          />
-        </label>
+        {into ? (
+          <p className="text-sub">
+            <span className="tag">{DOC_TYPE_NAMES[into.docType]}</span> 새 버전으로 쌓여요. 이전
+            버전은 그대로 남고, 베이스는 바뀌지 않아요.
+          </p>
+        ) : (
+          <>
+            <fieldset className="fieldset">
+              <legend>문서 종류</legend>
+              <div className="tags">
+                {DOC_TYPES.map((type) => (
+                  <label key={type} className="chip">
+                    <input
+                      type="radio"
+                      name="docType"
+                      value={type}
+                      defaultChecked={type === DOC_TYPES[0]}
+                    />
+                    <span>{DOC_TYPE_NAMES[type]}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label className="field">
+              문서 이름
+              <input
+                type="text"
+                name="name"
+                required
+                maxLength={100}
+                readOnly={busy}
+                placeholder="예: 백엔드 이력서"
+              />
+            </label>
+          </>
+        )}
         <label className="field">
           파일
           <input type="file" name="file" required accept={ACCEPT} onChange={checkFile} />
@@ -146,7 +182,7 @@ export function UploadDialog({
         )}
         <div className={`row ${dialogStyles.actions}`}>
           <button type="button" className="btn" onClick={onClose}>
-            취소
+            {busy ? "닫기" : "취소"}
           </button>
           <SubmitButton busy={busy}>올리기</SubmitButton>
         </div>
