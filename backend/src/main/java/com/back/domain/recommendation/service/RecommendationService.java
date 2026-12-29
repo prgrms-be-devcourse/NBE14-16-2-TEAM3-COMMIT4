@@ -16,6 +16,7 @@ import com.back.domain.recommendation.repository.RecommendationScoreRepository;
 import com.back.domain.recommendation.repository.RecommendationWriter;
 import com.back.domain.recommendation.repository.RecommendationWriter.MatchRow;
 import com.back.domain.recommendation.repository.RecommendationWriter.ScoreRow;
+import com.back.domain.recommendation.service.ScoreCalculator.Match;
 import com.back.domain.recommendation.service.ScoreCalculator.RequiredSkill;
 import com.back.domain.recommendation.service.ScoreCalculator.Requirement;
 import com.back.domain.recommendation.service.ScoreCalculator.Score;
@@ -198,9 +199,7 @@ public class RecommendationService {
         List<JobPosting> postings = jobPostingRepository.findVisibleForShare(postingIds, userId);
         CareerProfile profile = careerProfileRepository.findById(userId).orElse(null);
         Map<DocType, NormalizedDocument> bases = bases(userId);
-        RecommendationStatus blocked = profile == null
-                ? RecommendationStatus.CAREER_PROFILE_REQUIRED
-                : bases.containsKey(DocType.RESUME) ? null : RecommendationStatus.BASE_RESUME_REQUIRED;
+        RecommendationStatus blocked = blockedByUser(profile, bases);
         UserFacts facts = blocked == null ? UserFacts.of(profile, bases) : null;
         Map<Long, List<Requirement>> requirements = blocked == null ? requirements(postings) : Map.of();
 
@@ -209,12 +208,7 @@ public class RecommendationService {
         List<Long> unscored = new ArrayList<>();
         for (JobPosting posting : postings) {
             long postingId = posting.getId();
-            RecommendationStatus status = blocked;
-            if (status == null && posting.getRequirementStatus() != RequirementStatus.DONE) {
-                status = posting.getRequirementStatus() == RequirementStatus.FAILED
-                        ? RecommendationStatus.REQUIREMENTS_FAILED
-                        : RecommendationStatus.REQUIREMENTS_NOT_READY;
-            }
+            RecommendationStatus status = blocked == null ? blockedByPosting(posting) : blocked;
             if (status == null) {
                 Score score = calculator
                         .calculate(facts, requirements.getOrDefault(postingId, List.of()))
@@ -229,7 +223,7 @@ public class RecommendationService {
                             score.preferred(),
                             score.talent(),
                             score.total(),
-                            score.recommended() && preferred(profile, posting)));
+                            score.recommended() && mismatches(profile, posting).isEmpty()));
                     score.matches()
                             .forEach(match -> matches.add(new MatchRow(
                                     postingId,
@@ -253,14 +247,80 @@ public class RecommendationService {
         return statuses;
     }
 
-    /** 추천 조건. 공고에 값이 적혀 있고 회원이 고른 것과 다를 때만 뺀다. 점수는 그대로다. */
-    private static boolean preferred(CareerProfile profile, JobPosting posting) {
-        return allows(profile.getJobCategories(), posting.getJobCategory())
-                && allows(profile.getCompanySizes(), posting.getCompany().getCompanySize())
-                // 지역은 안 읽은 프록시일 수 있어 객체가 아니라 id 로 비교한다
-                && allows(
-                        profile.getRegions().stream().map(Region::getId).collect(Collectors.toSet()),
-                        posting.getRegion() == null ? null : posting.getRegion().getId());
+    /**
+     * 저장하지 않고 지금 값으로 낸 판정.
+     *
+     * @param score 점수가 없으면 null
+     * @param recommended 추천 조건까지 본 값
+     * @param mismatches 추천 조건 가운데 어긋난 것의 이름
+     * @param matches 요건 id 별 판정. 점수가 없어도 요건이 정리돼 있으면 채운다. 비교할 기준이 없는 요건은 없다
+     */
+    record Judgement(
+            RecommendationStatus status,
+            Score score,
+            boolean recommended,
+            List<String> mismatches,
+            Map<Long, Match> matches) {}
+
+    /** 저장하는 계산과 같은 규칙으로 판정만 한다. 한 시점의 값을 읽도록 부르는 쪽의 트랜잭션 안에서 부른다. */
+    Judgement judge(long userId, JobPosting posting) {
+        CareerProfile profile = careerProfileRepository.findById(userId).orElse(null);
+        Map<DocType, NormalizedDocument> bases = bases(userId);
+        RecommendationStatus blocked = blockedByUser(profile, bases);
+        if (blocked == null) {
+            blocked = blockedByPosting(posting);
+        }
+        if (blocked != null) {
+            return new Judgement(blocked, null, false, List.of(), Map.of());
+        }
+        UserFacts facts = UserFacts.of(profile, bases);
+        List<Requirement> requirements = requirements(List.of(posting)).getOrDefault(posting.getId(), List.of());
+        Score score = calculator.calculate(facts, requirements).orElse(null);
+        List<String> mismatches = mismatches(profile, posting);
+        return new Judgement(
+                score == null ? RecommendationStatus.NOT_ENOUGH_REQUIREMENTS : RecommendationStatus.SCORED,
+                score,
+                score != null && score.recommended() && mismatches.isEmpty(),
+                mismatches,
+                requirements.stream()
+                        .flatMap(requirement -> calculator.judge(facts, requirement).stream())
+                        .collect(Collectors.toMap(Match::requirementId, match -> match)));
+    }
+
+    /** 회원 쪽 까닭으로 계산할 수 없으면 그 까닭, 아니면 null. */
+    private static RecommendationStatus blockedByUser(CareerProfile profile, Map<DocType, NormalizedDocument> bases) {
+        if (profile == null) {
+            return RecommendationStatus.CAREER_PROFILE_REQUIRED;
+        }
+        return bases.containsKey(DocType.RESUME) ? null : RecommendationStatus.BASE_RESUME_REQUIRED;
+    }
+
+    /** 공고 쪽 까닭으로 계산할 수 없으면 그 까닭, 아니면 null. */
+    private static RecommendationStatus blockedByPosting(JobPosting posting) {
+        if (posting.getRequirementStatus() == RequirementStatus.DONE) {
+            return null;
+        }
+        return posting.getRequirementStatus() == RequirementStatus.FAILED
+                ? RecommendationStatus.REQUIREMENTS_FAILED
+                : RecommendationStatus.REQUIREMENTS_NOT_READY;
+    }
+
+    /** 추천 조건 가운데 어긋난 것의 이름. 공고에 값이 적혀 있고 회원이 고른 것과 다를 때만 어긋난다. 하나라도 있으면 추천에서 빼고 점수는 그대로다. */
+    private static List<String> mismatches(CareerProfile profile, JobPosting posting) {
+        List<String> names = new ArrayList<>();
+        if (!allows(profile.getJobCategories(), posting.getJobCategory())) {
+            names.add("직무");
+        }
+        // 지역은 안 읽은 프록시일 수 있어 객체가 아니라 id 로 비교한다
+        if (!allows(
+                profile.getRegions().stream().map(Region::getId).collect(Collectors.toSet()),
+                posting.getRegion() == null ? null : posting.getRegion().getId())) {
+            names.add("지역");
+        }
+        if (!allows(profile.getCompanySizes(), posting.getCompany().getCompanySize())) {
+            names.add("회사 크기");
+        }
+        return names;
     }
 
     private static <T> boolean allows(Set<T> chosen, T value) {
