@@ -41,10 +41,12 @@ public class CalendarService {
         }
         List<Schedule> schedules =
                 layers.contains(CalendarLayer.MY) ? scheduleRepository.findBetween(userId, from, to) : List.of();
+        Set<Long> overlappingIds = scheduleRepository.findOverlappingIds(schedules);
         Set<PostingView> views =
                 layers.stream().map(CalendarLayer::getPostingView).collect(Collectors.toSet());
         return new CalendarResponse(Stream.concat(
-                        schedules.stream().map(Event::from),
+                        schedules.stream()
+                                .map(schedule -> Event.from(schedule, overlappingIds.contains(schedule.getId()))),
                         postingQueryRepository.findDeadlines(userId, from, to, views).stream()
                                 .map(deadline -> Event.of(deadline, layerOf(deadline, layers))))
                 .sorted(BY_TIME)

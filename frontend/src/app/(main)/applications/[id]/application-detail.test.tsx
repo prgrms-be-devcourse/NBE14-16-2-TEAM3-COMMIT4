@@ -114,6 +114,7 @@ const interviewing = detail({
           date: "2027-01-07",
           startTime: "14:00",
           endTime: "15:00",
+          hasOverlap: false,
         },
         {
           id: 8,
@@ -122,6 +123,7 @@ const interviewing = detail({
           date: "2027-01-09",
           startTime: null,
           endTime: null,
+          hasOverlap: false,
         },
       ],
     },
@@ -1145,6 +1147,7 @@ describe("일정", () => {
     date: "2027-01-12",
     startTime: null,
     endTime: null,
+    hasOverlap: false,
   } as const;
   const saved = (overlaps: object[] = []) => ok({ schedule: created, overlaps });
   const added = detail({ timeline: [{ ...prepared, schedules: [created] }] });
@@ -1217,6 +1220,7 @@ describe("일정", () => {
     date: "2027-01-07",
     startTime: "14:00",
     endTime: "15:00",
+    hasOverlap: false,
   } as const;
   const withPast = (schedule: object = past) =>
     detail({
@@ -1234,7 +1238,7 @@ describe("일정", () => {
       "GET /applications/1": () => ok(current),
       ...answers,
     });
-    fireEvent.click(button("토스 과제 일정 고치기"));
+    fireEvent.click(button(/토스 과제/));
     return { calls, change: (next: ApplicationDetail) => (current = next) };
   };
 
@@ -1272,6 +1276,17 @@ describe("일정", () => {
     ]);
     expect(dialogs()).toEqual([]);
     await waitFor(() => expect(steps()[0].textContent).toContain("시간 미정"));
+  });
+
+  it("다른 일정과 시간이 겹치는 줄에만 표시한다", async () => {
+    const schedules = [
+      { ...past, hasOverlap: true },
+      { ...past, id: 8, title: "당근 면접", hasOverlap: false },
+    ];
+    await open(detail({ timeline: [{ ...prepared, schedules }] }));
+
+    expect(button(/토스 과제/).textContent).toContain("시간 겹침");
+    expect(button(/당근 면접/).textContent).not.toContain("시간 겹침");
   });
 
   const REMOVE_SCHEDULE = "DELETE /schedules/7";

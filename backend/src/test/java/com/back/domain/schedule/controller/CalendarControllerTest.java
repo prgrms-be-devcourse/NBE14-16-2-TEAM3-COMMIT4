@@ -1,6 +1,7 @@
 package com.back.domain.schedule.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -258,6 +259,38 @@ class CalendarControllerTest {
     void loginRequired() throws Exception {
         mockMvc.perform(get("/api/v1/calendar").param("from", "2031-05-01").param("to", "2031-05-31"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("시간이 겹치는 일정은 다른 회사 지원의 것이어도 모두 겹침을 표시한다. 마감에는 겹침 표시가 없다")
+    void hasOverlap() throws Exception {
+        Long applicationId = savedPosting(userId, "토스", "서버", "2031-05-23");
+        addSchedule(applicationId, "토스 면접", "2031-05-23", "14:00", "15:00");
+        addSchedule(savedPosting(userId, "당근", "백엔드", null), "당근 면접", "2031-05-23", "14:30", null);
+        addSchedule(applicationId, "저녁", "2031-05-23", "18:00", null);
+
+        assertThat(events("2031-05-01", "2031-05-31", "MY"))
+                .extracting(event -> event.get("title"), event -> event.get("hasOverlap"))
+                .containsExactly(tuple("토스 면접", true), tuple("당근 면접", true), tuple("저녁", false), tuple("토스 서버", null));
+    }
+
+    @Test
+    @DisplayName("시간이 없거나 날짜가 다르거나 남의 일정과는 겹치지 않는다. 끝과 시작이 맞닿아도 겹치지 않는다")
+    void noOverlap() throws Exception {
+        Long applicationId = savedPosting(userId, "토스", "서버", null);
+        addSchedule(applicationId, "기준", "2031-05-23", "14:00", "15:00");
+        addSchedule(applicationId, "맞닿은 앞", "2031-05-23", "13:00", "14:00");
+        addSchedule(applicationId, "맞닿은 뒤", "2031-05-23", "15:00", "16:00");
+        addSchedule(applicationId, "시간 없음", "2031-05-23", null, null);
+        addSchedule(applicationId, "시간 없음 둘", "2031-05-23", null, null);
+        addSchedule(applicationId, "다른 날", "2031-05-24", "14:00", "15:00");
+        Long othersApplicationId = savedPosting(fixture.createUser(), "당근", "백엔드", null);
+        addSchedule(othersApplicationId, "남의 일정", "2031-05-23", "14:00", "15:00");
+
+        assertThat(events("2031-05-01", "2031-05-31", "MY"))
+                .hasSize(6)
+                .extracting(event -> event.get("hasOverlap"))
+                .containsOnly(false);
     }
 
     private Long savedPosting(Long ownerId, String companyName, String title, String deadline) {

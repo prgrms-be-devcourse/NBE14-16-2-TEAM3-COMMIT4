@@ -42,6 +42,8 @@ export type Schedule = {
   /** `HH:mm`. 정하지 않았으면 null */
   startTime: string | null;
   endTime: string | null;
+  /** 다른 회사 지원의 것까지, 내 다른 일정과 시간이 겹치면 true */
+  hasOverlap: boolean;
 };
 
 /** 화면에서 보내는 일정. 제목과 시간을 비우면 null 이고, 빈 제목은 서버가 채운다. */
@@ -50,7 +52,7 @@ export type ScheduleInput = Pick<Schedule, "kind" | "date" | "startTime" | "endT
 };
 
 export type SavedSchedule = {
-  schedule: Schedule;
+  schedule: Omit<Schedule, "hasOverlap">;
   /** 시간이 겹치는 다른 일정 */
   overlaps: Pick<Schedule, "id" | "title" | "startTime" | "endTime">[];
 };

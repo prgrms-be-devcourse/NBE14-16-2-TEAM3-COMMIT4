@@ -108,7 +108,8 @@ class ApplicationDetailTest {
                         "title", "코딩 테스트",
                         "date", "2026-12-23",
                         "startTime", "09:30",
-                        "endTime", "11:00"));
+                        "endTime", "11:00",
+                        "hasOverlap", false));
         assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.timeline[1].schedules[2]"))
                 .containsEntry("startTime", null)
                 .containsEntry("endTime", null);

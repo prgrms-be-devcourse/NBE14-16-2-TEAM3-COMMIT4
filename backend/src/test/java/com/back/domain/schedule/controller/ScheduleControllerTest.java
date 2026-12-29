@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -77,7 +78,8 @@ class ScheduleControllerTest {
                         "title", "1차 면접",
                         "date", "2026-12-23",
                         "startTime", "14:00",
-                        "endTime", "15:00"));
+                        "endTime", "15:00",
+                        "hasOverlap", false));
         assertThat(JsonPath.<Map<String, Object>>read(response, "$.data.schedule"))
                 .isEqualTo(Map.of(
                         "id", JsonPath.<Integer>read(response, "$.data.schedule.id"),
@@ -398,6 +400,44 @@ class ScheduleControllerTest {
         userId = owner;
         assertThat(JsonPath.<List<Integer>>read(detail(applicationId), "$.data.timeline[0].schedules[*].id"))
                 .containsExactly(othersId);
+    }
+
+    @Test
+    @DisplayName("지원 상세는 시간이 겹치는 일정에 겹침을 표시한다. 다른 회사 지원의 일정과 겹쳐도 그렇다")
+    void hasOverlapInDetail() throws Exception {
+        Long applicationId = saveApplication("토스");
+        Long otherApplicationId = saveApplication("카카오");
+        Integer overlapping = addedId(applicationId, schedule("2026-12-23", "14:00", "15:00"));
+        Integer alone = addedId(applicationId, schedule("2026-12-23", "16:00", "17:00"));
+        Integer others = addedId(otherApplicationId, schedule("2026-12-23", "14:30", null));
+
+        assertThat(hasOverlap(applicationId)).isEqualTo(Map.of(overlapping, true, alone, false));
+        assertThat(hasOverlap(otherApplicationId)).isEqualTo(Map.of(others, true));
+    }
+
+    private Map<Integer, Boolean> hasOverlap(Long applicationId) throws Exception {
+        List<Map<String, Object>> schedules = JsonPath.read(detail(applicationId), "$.data.timeline[*].schedules[*]");
+        return schedules.stream().collect(Collectors.toMap(schedule -> (Integer) schedule.get("id"), schedule ->
+                (Boolean) schedule.get("hasOverlap")));
+    }
+
+    @Test
+    @DisplayName("한쪽 일정을 고치거나 지워 겹치지 않게 되면 겹침 표시가 사라진다")
+    void hasOverlapAfterChange() throws Exception {
+        Long applicationId = saveApplication("토스");
+        Integer id = addedId(applicationId, schedule("2026-12-23", "14:00", "15:00"));
+        Integer moved = addedId(applicationId, schedule("2026-12-23", "14:30", null));
+
+        update(moved, "{\"startTime\": \"16:00\"}").andExpect(status().isOk());
+
+        assertThat(hasOverlap(applicationId)).isEqualTo(Map.of(id, false, moved, false));
+
+        Integer deleted = addedId(applicationId, schedule("2026-12-23", "14:00", null));
+        assertThat(hasOverlap(applicationId)).containsEntry(id, true);
+
+        delete(deleted).andExpect(status().isNoContent());
+
+        assertThat(hasOverlap(applicationId)).isEqualTo(Map.of(id, false, moved, false));
     }
 
     private Long saveApplication(String companyName) throws Exception {

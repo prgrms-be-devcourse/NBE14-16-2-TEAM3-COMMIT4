@@ -26,9 +26,10 @@ public record CalendarResponse(List<Event> events) {
             ScheduleKind scheduleKind,
             Long applicationId,
             Long postingId,
-            ApplicationStatus applicationStatus) {
+            ApplicationStatus applicationStatus,
+            Boolean hasOverlap) {
 
-        public static Event from(Schedule schedule) {
+        public static Event from(Schedule schedule, Boolean hasOverlap) {
             return new Event(
                     EventType.SCHEDULE,
                     CalendarLayer.MY,
@@ -39,7 +40,8 @@ public record CalendarResponse(List<Event> events) {
                     schedule.getKind(),
                     schedule.getApplication().getId(),
                     schedule.getApplication().getPosting().getId(),
-                    null);
+                    null,
+                    hasOverlap);
         }
 
         public static Event of(PostingDeadline deadline, CalendarLayer layer) {
@@ -53,7 +55,8 @@ public record CalendarResponse(List<Event> events) {
                     null,
                     deadline.applicationId(),
                     deadline.postingId(),
-                    deadline.applicationStatus());
+                    deadline.applicationStatus(),
+                    null);
         }
     }
 }

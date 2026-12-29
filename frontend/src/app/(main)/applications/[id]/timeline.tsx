@@ -105,21 +105,17 @@ export function Timeline({
 }
 
 function ScheduleRow({ schedule, onClick }: { schedule: Schedule; onClick: () => void }) {
-  const { kind, title, date, startTime, endTime } = schedule;
+  const { kind, title, date, startTime, endTime, hasOverlap } = schedule;
   const { name, tone } = SCHEDULE_KINDS[kind];
   return (
-    <button
-      type="button"
-      className="sched-row"
-      aria-label={`${title} 일정 고치기`}
-      onClick={onClick}
-    >
+    <button type="button" className="sched-row" title="일정 고치기" onClick={onClick}>
       <span className={`status ${tone}`}>{name}</span>
       <b className={`grow ${styles.scheduleTitle}`}>{title}</b>
       <span className="text-sub">
         {deadlineDate(date)} {startTime ?? "시간 미정"}
         {endTime && `~${endTime}`}
       </span>
+      {hasOverlap && <span className="tag is-missing">시간 겹침</span>}
     </button>
   );
 }

@@ -21,6 +21,8 @@ export type CalendarEvent = {
   applicationId: number | null;
   postingId: number;
   applicationStatus: ApplicationStatus | null;
+  /** 내 다른 일정과 시간이 겹치는지. 마감이면 null */
+  hasOverlap: boolean | null;
 };
 
 /** 날짜 순, 시간 순(시간 없는 것은 뒤)으로 온다. */

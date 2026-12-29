@@ -47,11 +47,19 @@ const event = (over: Partial<CalendarEvent> = {}): CalendarEvent => ({
   applicationId: 7,
   postingId: 70,
   applicationStatus: null,
+  hasOverlap: false,
   ...over,
 });
 
 const deadline = (layer: CalendarEvent["layer"], over: Partial<CalendarEvent> = {}) =>
-  event({ type: "DEADLINE", layer, date: "2026-12-23", scheduleKind: null, ...over });
+  event({
+    type: "DEADLINE",
+    layer,
+    date: "2026-12-23",
+    scheduleKind: null,
+    hasOverlap: null,
+    ...over,
+  });
 
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
@@ -203,6 +211,27 @@ describe("캘린더", () => {
       "마감카카오 서버전체 공고 마감, 공고 보기",
     ]);
     expect(screen.getByText("일정은 지원 상세의 진행 단계에서 추가하고 고쳐요.")).toBeTruthy();
+  });
+
+  it("시간이 겹치는 일정은 그날 목록에만 표시한다", async () => {
+    server(() =>
+      answerOf(
+        event({ startTime: "14:00", title: "토스 면접", hasOverlap: true }),
+        event({ startTime: "18:00", title: "당근 면접", hasOverlap: false }),
+        deadline("MY", { date: "2026-12-29", title: "네이버" }),
+      ),
+    );
+
+    show();
+    await settle();
+
+    const list = within(screen.getByRole("region", { name: "12월 29일 (화)" }));
+    expect(list.getAllByRole("link").map((row) => row.textContent?.includes("시간 겹침"))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(screen.getAllByText("시간 겹침")).toHaveLength(1);
   });
 
   it("지원이 있는 항목은 지원 상세로, 없는 항목은 공고로 간다(칸과 목록 모두)", async () => {

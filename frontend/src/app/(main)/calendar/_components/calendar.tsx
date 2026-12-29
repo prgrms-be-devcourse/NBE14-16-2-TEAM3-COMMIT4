@@ -207,6 +207,7 @@ function MonthView({ careerFilled }: { careerFilled: boolean }) {
                       {detail}, {event.applicationId === null ? "공고 보기" : "지원 상세 보기"}
                     </div>
                   </div>
+                  {event.hasOverlap && <span className="tag is-missing">시간 겹침</span>}
                 </Link>
               );
             })}
