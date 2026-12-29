@@ -32,7 +32,7 @@ public class RecommendationRecalculator {
     @TransactionalEventListener
     void on(RecommendationStale stale) {
         if (waiting.add(stale)) {
-            ExecutorService executor = stale instanceof RecommendationStale.User ? users : postings;
+            ExecutorService executor = stale instanceof RecommendationStale.Posting ? postings : users;
             executor.execute(() -> recalculate(stale));
         }
     }
@@ -44,6 +44,7 @@ public class RecommendationRecalculator {
             switch (stale) {
                 case RecommendationStale.User user -> service.calculateForUser(user.userId());
                 case RecommendationStale.Posting posting -> service.calculateForPosting(posting.postingId());
+                case RecommendationStale.Pair pair -> service.calculate(pair.userId(), pair.postingId());
             }
         } catch (RuntimeException e) {
             log.warn("추천 점수를 다시 계산하지 못함 {} error={}", stale, e.getClass().getName());

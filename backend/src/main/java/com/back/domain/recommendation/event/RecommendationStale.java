@@ -14,4 +14,7 @@ public sealed interface RecommendationStale {
 
     /** 공고의 요건, 직무, 상태가 바뀌었다. */
     record Posting(long postingId) implements RecommendationStale {}
+
+    /** 회원 한 명의 공고 하나만 점수가 없거나 낡았다. 마감 공고도 계산한다. */
+    record Pair(long userId, long postingId) implements RecommendationStale {}
 }

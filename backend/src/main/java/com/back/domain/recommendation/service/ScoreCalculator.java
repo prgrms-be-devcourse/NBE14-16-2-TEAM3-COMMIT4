@@ -37,7 +37,19 @@ public class ScoreCalculator {
 
     public record RequiredSkill(Long skillId, String gradeGroup, Integer gradeRank, Integer minScore) {}
 
-    public record Match(Long requirementId, boolean matched, DocType foundIn) {}
+    /** checks 는 인재상이면 null */
+    public record Match(Long requirementId, boolean matched, DocType foundIn, Checks checks) {}
+
+    /** 기준마다 충족했는지. 그 요건에 없는 기준은 null. */
+    public record Checks(Boolean skills, Boolean careerYears, Boolean education) {
+
+        /** 있는 기준을 모두 충족해야 맞다. */
+        boolean allMet() {
+            return !Boolean.FALSE.equals(skills)
+                    && !Boolean.FALSE.equals(careerYears)
+                    && !Boolean.FALSE.equals(education);
+        }
+    }
 
     public record Score(
             BigDecimal required,
@@ -54,20 +66,15 @@ public class ScoreCalculator {
         Set<Long> tags = new HashSet<>();
         List<Match> matches = new ArrayList<>();
         for (Requirement requirement : requirements) {
-            if (requirement.kind() == RequirementKind.TALENT) {
-                Long tag = requirement.talentTagId();
-                if (tag == null) {
-                    continue;
-                }
-                tags.add(tag);
-                matches.add(new Match(
-                        requirement.id(),
-                        user.talentTags().containsKey(tag),
-                        user.talentTags().get(tag)));
-            } else if (hasCriteria(requirement)) {
-                Match match = judge(user, requirement);
-                (requirement.kind() == RequirementKind.REQUIRED ? required : preferred).add(match);
-                matches.add(match);
+            Match match = judge(user, requirement).orElse(null);
+            if (match == null) {
+                continue;
+            }
+            matches.add(match);
+            switch (requirement.kind()) {
+                case REQUIRED -> required.add(match);
+                case PREFERRED -> preferred.add(match);
+                case TALENT -> tags.add(requirement.talentTagId());
             }
         }
         if (required.size() < properties.minRequiredCount()) {
@@ -92,30 +99,50 @@ public class ScoreCalculator {
         return Optional.of(new Score(requiredScore, preferredScore, talentScore, total, recommended, matches));
     }
 
+    /** 요건 한 줄의 판정. 비교할 기준이 없으면 빈 값. */
+    Optional<Match> judge(UserFacts user, Requirement requirement) {
+        if (requirement.kind() == RequirementKind.TALENT) {
+            Long tag = requirement.talentTagId();
+            return tag == null
+                    ? Optional.empty()
+                    : Optional.of(new Match(
+                            requirement.id(),
+                            user.talentTags().containsKey(tag),
+                            user.talentTags().get(tag),
+                            null));
+        }
+        return hasCriteria(requirement) ? Optional.of(judgeCriteria(user, requirement)) : Optional.empty();
+    }
+
     private static boolean hasCriteria(Requirement requirement) {
         return !requirement.skills().isEmpty()
                 || requirement.minCareerYears() != null
                 || requirement.minEducation() != null;
     }
 
-    /** 있는 기준을 모두 충족해야 맞다. */
-    private static Match judge(UserFacts user, Requirement requirement) {
+    private static Match judgeCriteria(UserFacts user, Requirement requirement) {
         List<List<UserSkill>> found = requirement.skills().stream()
                 .map(required -> user.skills().stream()
                         .filter(mine -> satisfies(mine, required))
                         .toList())
                 .toList();
-        boolean skills = found.isEmpty()
-                || (requirement.matchMode() == MatchMode.ALL
-                        ? found.stream().noneMatch(List::isEmpty)
-                        : found.stream().anyMatch(list -> !list.isEmpty()));
+        Boolean skills = found.isEmpty()
+                ? null
+                : Boolean.valueOf(
+                        requirement.matchMode() == MatchMode.ALL
+                                ? found.stream().noneMatch(List::isEmpty)
+                                : found.stream().anyMatch(list -> !list.isEmpty()));
         Integer years = requirement.minCareerYears();
         Education education = requirement.minEducation();
-        boolean matched = skills
-                && (years == null || (user.careerYears() != null && user.careerYears() >= years))
-                && (education == null
-                        || (user.education() != null && user.education().compareTo(education) >= 0));
-        return new Match(requirement.id(), matched, matched ? foundIn(user, requirement, found) : null);
+        Checks checks = new Checks(
+                skills,
+                years == null ? null : Boolean.valueOf(user.careerYears() != null && user.careerYears() >= years),
+                education == null
+                        ? null
+                        : Boolean.valueOf(
+                                user.education() != null && user.education().compareTo(education) >= 0));
+        boolean matched = checks.allMet();
+        return new Match(requirement.id(), matched, matched ? foundIn(user, requirement, found) : null, checks);
     }
 
     private static boolean satisfies(UserSkill mine, RequiredSkill required) {

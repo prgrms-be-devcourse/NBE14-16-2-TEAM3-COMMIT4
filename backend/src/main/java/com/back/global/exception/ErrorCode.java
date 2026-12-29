@@ -129,6 +129,10 @@ public enum ErrorCode {
     // 공고 (API 명세 2-1)
     CAREER_PROFILE_REQUIRED(HttpStatus.CONFLICT, "CAREER_PROFILE_REQUIRED", "커리어 정보를 먼저 입력해 주세요."),
 
+    // 맞춤 요약 (API 명세 4-1)
+    BASE_RESUME_REQUIRED(HttpStatus.CONFLICT, "BASE_RESUME_REQUIRED", "베이스 이력서를 정하면 볼 수 있어요."),
+    REQUIREMENTS_FAILED(HttpStatus.CONFLICT, "REQUIREMENTS_FAILED", "이 공고의 요건을 읽지 못했어요."),
+
     // 공고 가져오기 (API 명세 2-3, 2-4)
     INVALID_URL(HttpStatus.BAD_REQUEST, "INVALID_URL", "주소를 확인해 주세요. https 로 시작하는 채용 공고 주소를 넣어 주세요."),
     POSTING_NOT_FOUND(HttpStatus.UNPROCESSABLE_CONTENT, "POSTING_NOT_FOUND", "공고를 찾을 수 없어요."),
