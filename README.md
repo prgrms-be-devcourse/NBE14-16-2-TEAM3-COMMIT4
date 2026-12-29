@@ -75,7 +75,7 @@ cp .env.example .env.local   # 처음 한 번
 pnpm dev                     # http://localhost:3000
 ```
 
-첫 화면에 "서버 연결됨"이 보이면 끝입니다.
+공고 메뉴(`http://localhost:3000/jobs`)에 공고 목록이 보이면 끝입니다.
 
 ### 5. 상황판 켜기 (필요할 때만)
 

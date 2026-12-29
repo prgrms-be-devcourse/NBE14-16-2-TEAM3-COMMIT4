@@ -14,8 +14,8 @@ import { getAccessToken, isSessionChanged, requireSameUser } from "@/lib/auth/to
 
 import { mayBeSaved } from "../../documents/_components/upload-dialog";
 import { APPLICATION_STATUSES, kstDate } from "../../jobs/_lib/format";
-import type { ApplicationStatus } from "../../jobs/_lib/types";
 import {
+  type ApplicationSummary,
   createSchedule,
   deleteSchedule,
   type SavedSchedule,
@@ -32,19 +32,18 @@ function overlapMessage([first, ...rest]: SavedSchedule["overlaps"]) {
   return `'${first.title}'${others} 일정과 시간이 겹쳐요`;
 }
 
+export type ScheduleTarget = Pick<ApplicationSummary, "id" | "status"> & {
+  posting: Pick<ApplicationSummary["posting"], "companyName" | "title">;
+};
+
 /** 일정을 추가하거나 고치는 창. `schedule`이 없으면 추가한다. */
 export function ScheduleDialog({
-  applicationId,
-  posting,
-  status,
+  applications,
   schedule,
   userId,
   onClose,
 }: {
-  applicationId: number;
-  posting: { companyName: string; title: string };
-  /** 일정이 놓이는 진행 단계 */
-  status: ApplicationStatus;
+  applications: [ScheduleTarget, ...ScheduleTarget[]];
   schedule?: Schedule;
   userId: number;
   onClose: () => void;
@@ -52,9 +51,11 @@ export function ScheduleDialog({
   const client = useQueryClient();
   const toast = useToast();
   const [asking, setAsking] = useState(false);
+  const [first] = applications;
+  const choosing = applications.length > 1;
 
   async function refresh() {
-    const keys = [["applications"], ["calendar"]];
+    const keys = [["applications"], ["calendar"], ["home"]];
     // 처음 받는 중이면 `invalidateQueries`가 그 요청의 답을 그대로 쓰므로 먼저 취소한다.
     await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
     await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
@@ -80,7 +81,7 @@ export function ScheduleDialog({
 
   const save = useSubmit({
     once: true,
-    send: (input: ScheduleInput) =>
+    send: ({ applicationId, input }: { applicationId: number; input: ScheduleInput }) =>
       asSameUser(() =>
         schedule ? updateSchedule(schedule.id, input) : createSchedule(applicationId, input),
       ),
@@ -133,11 +134,14 @@ export function ScheduleDialog({
       return toast("끝 시간은 시작 시간보다 늦어야 해요");
     }
     save.submit({
-      kind: text("kind") as ScheduleInput["kind"],
-      title: text("title") || null,
-      date: text("date"),
-      startTime,
-      endTime,
+      applicationId: choosing ? Number(text("applicationId")) : first.id,
+      input: {
+        kind: text("kind") as ScheduleInput["kind"],
+        title: text("title") || null,
+        date: text("date"),
+        startTime,
+        endTime,
+      },
     });
   }
 
@@ -150,9 +154,26 @@ export function ScheduleDialog({
         title={schedule ? "일정 고치기" : "일정 추가"}
       >
         <form className="col" onSubmit={submit}>
-          <p className="text-sub">
-            {posting.companyName}, {posting.title}, {APPLICATION_STATUSES[status].name} 단계
-          </p>
+          {choosing ? (
+            <label className="field">
+              어느 지원의 일정인가요
+              <select name="applicationId" required defaultValue="">
+                <option value="" disabled>
+                  지원을 골라 주세요
+                </option>
+                {applications.map(({ id, posting, status }) => (
+                  <option key={id} value={id}>
+                    {posting.companyName} · {posting.title} ({APPLICATION_STATUSES[status].name})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="text-sub">
+              {first.posting.companyName}, {first.posting.title},{" "}
+              {APPLICATION_STATUSES[first.status].name} 단계
+            </p>
+          )}
           <div className="grid grid-2">
             <label className="field">
               종류

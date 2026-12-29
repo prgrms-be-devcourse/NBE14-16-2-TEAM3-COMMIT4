@@ -9,7 +9,7 @@ import { MyStatus } from "./my-status";
 import { recommendationLabel } from "./recommendation-mark";
 
 // 로고 자리에 넣을 글자. "(주)", "[시험]" 같은 앞의 표시는 건너뛴다.
-const initial = (name: string) =>
+export const initial = (name: string) =>
   Array.from(name.replace(/^\s*(\([^)]*\)|\[[^\]]*\]|㈜)\s*/, "") || name)[0];
 
 /** 공고 목록의 카드 한 줄 */

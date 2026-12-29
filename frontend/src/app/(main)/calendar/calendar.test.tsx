@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { Activity, useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OnboardingProvider } from "@/app/_onboarding/onboarding";
@@ -15,7 +16,10 @@ import CalendarPage from "./page";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {}, replace: () => {} }),
   usePathname: () => "/calendar",
+  useSearchParams: () => new URLSearchParams(search),
 }));
+
+let search = "";
 
 const member: SessionUser = {
   id: 1,
@@ -90,6 +94,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  search = "";
   cleanup();
   vi.useRealTimers();
   vi.unstubAllEnvs();
@@ -331,5 +336,74 @@ describe("캘린더", () => {
     show();
     await settle();
     expect(notice()).toBeNull();
+  });
+
+  it("주소의 날짜를 고른 채 열고, 없는 날짜면 오늘을 고른다", async () => {
+    server();
+    const selected = () => screen.getByRole("button", { pressed: true }).getAttribute("aria-label");
+    const cases = [
+      ["date=2027-02-03", "2월 3일 (수)"],
+      ["date=2026-02-30", "12월 29일 (화)"],
+      ["date=2026-13-01", "12월 29일 (화)"],
+      ["date=abc", "12월 29일 (화)"],
+      ["", "12월 29일 (화)"],
+    ];
+    for (const [query, label] of cases) {
+      search = query;
+      show();
+      await settle();
+      expect(selected()).toBe(label);
+      cleanup();
+    }
+  });
+
+  // Next 는 화면을 지우지 않고 숨겼다가 다시 보여 주므로, 열어 둔 캘린더가 새 주소를 받는다.
+  it("열어 둔 캘린더에 다른 날짜로 다시 들어오면 그 날을 고른다", async () => {
+    server();
+    const selected = () => screen.getByRole("button", { pressed: true }).getAttribute("aria-label");
+    let shown = true;
+    let update = () => {};
+    function Screen() {
+      const [, setCount] = useState(0);
+      useLayoutEffect(() => {
+        update = () => setCount((count) => count + 1);
+      }, []);
+      return (
+        <Activity mode={shown ? "visible" : "hidden"}>
+          <CalendarPage />
+        </Activity>
+      );
+    }
+    const comeBack = async (query: string) => {
+      shown = false;
+      search = "";
+      await act(async () => update());
+      shown = true;
+      search = query;
+      window.history.replaceState(null, "", `/calendar?${query}`);
+      await act(async () => update());
+      await settle();
+    };
+
+    search = "date=2027-01-01";
+    renderPage(
+      <LoginPromptProvider>
+        <Screen />
+      </LoginPromptProvider>,
+      member,
+    );
+    await settle();
+    click(/^1월 5일/);
+
+    await comeBack("date=2027-01-01");
+    expect(selected()).toMatch(/^1월 1일/);
+    click(/^1월 5일/);
+
+    await comeBack("date=2027-01-02");
+    expect(selected()).toMatch(/^1월 2일/);
+    expect(window.location.search).toBe("");
+
+    await comeBack("");
+    expect(selected()).toMatch(/^1월 2일/);
   });
 });

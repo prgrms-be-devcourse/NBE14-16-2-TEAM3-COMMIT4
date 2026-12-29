@@ -5,6 +5,12 @@ function addDays(date: string, days: number): string {
   return new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** `value`가 실제로 있는 `YYYY-MM-DD` 날짜인지. `2026-02-30`은 3월로 넘어가므로 아니다. */
+export function isDate(value: string): boolean {
+  const time = Date.parse(value);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 /** `date`가 든 달에서 `months`만큼 옮긴 달의 1일 */
 export function monthStart(date: string, months: number): string {
   const moved = new Date(`${date.slice(0, 7)}-01`);

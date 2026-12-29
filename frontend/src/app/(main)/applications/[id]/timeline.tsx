@@ -92,10 +92,14 @@ export function Timeline({
       <StatusConfirm statusChange={statusChange} />
       {editing && (
         <ScheduleDialog
-          applicationId={id}
+          applications={[
+            {
+              id,
+              status: editing.status,
+              posting: { companyName: posting.company.name, title: posting.title },
+            },
+          ]}
           userId={userId}
-          posting={{ companyName: posting.company.name, title: posting.title }}
-          status={editing.status}
           schedule={editing.schedule}
           onClose={() => setEditing(null)}
         />
