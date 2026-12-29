@@ -359,6 +359,20 @@ class RequirementOrganizerTest {
     }
 
     @Test
+    @DisplayName("AI 에 주는 지시에 겹침 기준보다 긴 이름은 짧은 표기로 쓰라고 알린다")
+    void tellsToShortenLongNames() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(EMPTY);
+
+        organize(postingId);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt ->
+                        assertThat(prompt.instructions()).contains("이름 하나가 31자 이상이면 공고에 있는 짧은 표기나 줄인 이름으로 쓴다"));
+    }
+
+    @Test
     @DisplayName("버린 답은 걸린 항목마다 공고 번호, 검사 이름, 항목 번호, 겹친 글자 수를 남기고 글은 남기지 않는다")
     void logsWhyAnswerWasRejected(CapturedOutput output) {
         // 띄어쓰기를 빼면 40글자다.
