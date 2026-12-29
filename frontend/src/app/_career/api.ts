@@ -57,7 +57,7 @@ export async function saveCareerProfile(userId: number, body: CareerProfileReque
 const RECALCULATE_MS = 3000;
 
 /**
- * 추천이 들어 있는 공고 목록과 상세를 새로 받는다.
+ * 추천이 들어 있는 공고 목록과 상세, 홈을 새로 받는다.
  *
  * 서버는 저장에 답한 뒤에 따로 계산하고 끝난 것을 알려 주지 않는다. 바로 한 번 받고, 그때 계산이 덜 됐을 수 있어
  * 조금 뒤에 한 번 더 받는다.
@@ -66,6 +66,7 @@ export function refreshRecommendations(queryClient: QueryClient) {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["postings"] });
     void queryClient.invalidateQueries({ queryKey: ["posting"] });
+    void queryClient.invalidateQueries({ queryKey: ["home"] });
   };
   refresh();
   setTimeout(refresh, RECALCULATE_MS);

@@ -1,0 +1,25 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.stack > :global(.stat-row) {
+  margin-bottom: 0;
+}
+
+.head {
+  margin-bottom: var(--space-6);
+}
+
+.statusList {
+  margin-top: var(--space-6);
+}
+
+/* 공용 .event 는 아래 여백에 셋째 줄이 비쳐서 글만 따로 두 줄로 자른다. */
+.itemText {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
