@@ -373,9 +373,18 @@ const myResume = (id: number, over: object = {}) => ({
 });
 const myDocuments = (...items: object[]) => ok({ items, nextCursor: null, hasNext: false });
 const storage = () => ok({ usedBytes: 0, limitBytes: 200 * 1024 * 1024 });
+/** 이력서 10 의 이 버전이 베이스다. null 이면 베이스를 정하지 않았다. */
+const bases = (versionNo: number | null) => () =>
+  ok({
+    RESUME: versionNo && { documentId: 10, versionNo },
+    PORTFOLIO: null,
+    COVER_LETTER: null,
+  });
 const picker = (...items: object[]) => ({
   "GET /documents": () => myDocuments(...items),
   "GET /documents/storage": storage,
+  "GET /base-documents": bases(items.includes(baseResume) ? 3 : null),
+  "GET /documents/10": baseVersions,
 });
 const baseResume = myResume(10, {
   name: "백엔드 이력서",
@@ -526,9 +535,10 @@ describe("문서 붙이기와 떼기", () => {
     fireEvent.click(button("이력서 추가"));
     await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
     expect(calls.find(({ key }) => key === "GET /documents")!.query).toBe("?docType=RESUME");
+    await within(dialog()).findByText("베이스 v3");
     const choices = within(dialog()).getAllByRole("button", { name: / v\d/ });
     expect(choices.map((choice) => choice.textContent)).toEqual([
-      "백엔드 이력서 v3베이스resume.pdf12.12 10:00",
+      "백엔드 이력서 v3베이스 v3resume.pdf12.12 10:00",
       "이력서20 v1file20.pdf12.10 10:00",
     ]);
 
@@ -557,14 +567,56 @@ describe("문서 붙이기와 떼기", () => {
     ]);
   });
 
+  it.each([
+    ["첫 쪽에", null],
+    ["다음 쪽에", "201"],
+  ])(
+    "베이스가 %s 있고 최신 버전이 아니면, 어느 버전이 베이스인지 보여 준다",
+    async (_, nextCursor) => {
+      const items = nextCursor ? [myResume(20)] : [myResume(20), baseResume];
+      await open(detail(), {
+        ...picker(),
+        "GET /documents": () => ok({ items, nextCursor, hasNext: nextCursor !== null }),
+        "GET /base-documents": bases(2),
+      });
+
+      fireEvent.click(button("이력서 추가"));
+      await within(dialog()).findByText("베이스 v2");
+      fireEvent.click(within(dialog()).getByRole("button", { name: "앞선 버전 보기" }));
+      await within(dialog()).findByRole("button", { name: /백엔드 이력서 v1/ });
+      const choices = within(dialog()).getAllByRole("button", { name: / v\d/ });
+      expect(choices.map((choice) => choice.querySelector(".row")!.textContent)).toEqual([
+        "백엔드 이력서 v3베이스 v2",
+        "백엔드 이력서 v2베이스 v2",
+        "백엔드 이력서 v1",
+        "이력서20 v1",
+      ]);
+    },
+  );
+
+  it("어느 버전이 베이스인지 조회하지 못하면 베이스라고 표시하지 않고, 맨 위에는 둔다", async () => {
+    const calls = await open(detail(), {
+      ...picker(myResume(20), baseResume),
+      "GET /base-documents": () => fail(404, "NOT_FOUND", "찾을 수 없어요."),
+    });
+
+    fireEvent.click(button("이력서 추가"));
+    await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
+    await waitFor(() => expect(calls.map(({ key }) => key)).toContain("GET /base-documents"));
+    const choices = within(dialog()).getAllByRole("button", { name: / v\d/ });
+    expect(choices.map((choice) => choice.querySelector(".row")!.textContent)).toEqual([
+      "백엔드 이력서 v3",
+      "이력서20 v1",
+    ]);
+  });
+
   describe("베이스보다 최근에 올린 문서가 한 쪽을 넘을 때", () => {
     const firstPage = () =>
       ok({ items: [myResume(30), myResume(20)], nextCursor: "201", hasNext: true });
     const paged = {
       "GET /documents": (query: URLSearchParams) =>
         query.get("cursor") ? myDocuments(myResume(15), baseResume) : firstPage(),
-      "GET /base-documents": () =>
-        ok({ RESUME: { documentId: 10, versionNo: 3 }, PORTFOLIO: null, COVER_LETTER: null }),
+      "GET /base-documents": bases(3),
       "GET /documents/10": baseVersions,
     };
     const choices = () =>
@@ -589,7 +641,7 @@ describe("문서 붙이기와 떼기", () => {
       await within(dialog()).findByRole("button", { name: /이력서30 v1/ });
       expect(choices()).toEqual(["백엔드 이력서 v3", "이력서30 v1", "이력서20 v1"]);
       const base = within(dialog()).getByRole("button", { name: /백엔드 이력서 v3/ });
-      expect(base.textContent).toBe("백엔드 이력서 v3베이스resume.pdf12.12 10:00");
+      expect(base.textContent).toBe("백엔드 이력서 v3베이스 v3resume.pdf12.12 10:00");
 
       fireEvent.click(base);
       await told("이력서를 붙였어요");
@@ -627,11 +679,7 @@ describe("문서 붙이기와 떼기", () => {
         { "GET /documents/10": () => fail(404, "NOT_FOUND", "찾을 수 없어요.") },
         "GET /documents/10",
       ],
-      [
-        "베이스를 정하지 않았어도",
-        { "GET /base-documents": () => ok({ RESUME: null, PORTFOLIO: null, COVER_LETTER: null }) },
-        "GET /base-documents",
-      ],
+      ["베이스를 정하지 않았어도", { "GET /base-documents": bases(null) }, "GET /base-documents"],
     ])("%s 나머지 문서를 고르고 더 볼 수 있다", async (_, answers, lookup) => {
       const calls = await open(detail(), {
         ...paged,
@@ -667,19 +715,6 @@ describe("문서 붙이기와 떼기", () => {
       await told("붙이지 못했어요.");
       await waitFor(() => expect(lookups()).toHaveLength(2));
       expect(choices()).toEqual(["이력서30 v1", "이력서20 v1"]);
-    });
-
-    it("첫 쪽에 베이스가 있으면 따로 조회하지 않는다", async () => {
-      const calls = await open(detail(), {
-        ...paged,
-        "GET /documents": () =>
-          ok({ items: [myResume(20), baseResume], nextCursor: "41", hasNext: true }),
-      });
-
-      fireEvent.click(button("이력서 추가"));
-      await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
-      expect(choices()).toEqual(["백엔드 이력서 v3", "이력서20 v1"]);
-      expect(calls.map(({ key }) => key)).not.toContain("GET /base-documents");
     });
   });
 
