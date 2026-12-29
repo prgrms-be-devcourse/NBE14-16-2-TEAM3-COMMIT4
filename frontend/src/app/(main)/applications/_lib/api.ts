@@ -117,3 +117,43 @@ export function changeStatus(id: number, status: ApplicationStatus, confirmNoDoc
     timeoutMs: QUICK_TIMEOUT_MS,
   });
 }
+
+/** 내 문서 하나의 버전들. 최신 순이다. */
+export function fetchDocumentVersions(documentId: number, signal?: AbortSignal) {
+  return apiFetch<{
+    versions: { id: number; versionNo: number; fileName: string; uploadedAt: string }[];
+  }>(`/documents/${documentId}`, { signal });
+}
+
+/** 이 공고에서 올린 버전의 파일 */
+export function fetchApplicationVersionFile(versionId: number) {
+  return apiFetch<Blob>(`/application-document-versions/${versionId}/file`, { as: "blob" });
+}
+
+/** 내 문서에 있는 버전의 파일 */
+export function fetchDocumentVersionFile(versionId: number) {
+  return apiFetch<Blob>(`/document-versions/${versionId}/file`, { as: "blob" });
+}
+
+const documentPath = (applicationId: number, docType: DocType) =>
+  `/applications/${applicationId}/documents/${docType}`;
+
+/** 내 문서의 버전을 붙인다. 다른 것이 붙어 있으면 그 칸에서 올린 버전을 지우고 바꾼다. */
+export function attachVersion(applicationId: number, docType: DocType, documentVersionId: number) {
+  return apiFetch<AttachedDocument>(documentPath(applicationId, docType), {
+    method: "PUT",
+    body: JSON.stringify({ documentVersionId }),
+  });
+}
+
+/** 내 문서에 새 문서를 만들어 붙인다. `form`의 칸은 name, file 이다. */
+export function attachFile(applicationId: number, docType: DocType, form: FormData) {
+  return apiFetch<{ version: { extractFailed: boolean } }>(
+    `${documentPath(applicationId, docType)}/files`,
+    { method: "POST", body: form },
+  );
+}
+
+export function detachDocument(applicationId: number, docType: DocType) {
+  return apiFetch<void>(documentPath(applicationId, docType), { method: "DELETE" });
+}

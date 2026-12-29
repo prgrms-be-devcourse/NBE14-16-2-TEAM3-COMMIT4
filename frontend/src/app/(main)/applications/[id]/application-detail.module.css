@@ -21,3 +21,16 @@
 .actions {
   gap: var(--space-2);
 }
+
+/* 좁은 칸에서는 버튼이 다음 줄로 내려가고 파일 이름이 한 줄을 쓴다. */
+.file {
+  flex-basis: 120px;
+}
+
+.dialog {
+  margin-top: var(--space-3);
+}
+
+.choice:disabled {
+  cursor: default;
+}

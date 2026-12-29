@@ -8,9 +8,16 @@ import { DdayBadge } from "../../jobs/_components/dday-badge";
 import { APPLICATION_STATUSES, deadlineDate } from "../../jobs/_lib/format";
 import type { ApplicationDetail } from "../_lib/api";
 import styles from "./application-detail.module.css";
+import { DocumentsCard } from "./documents-card";
 import { Timeline } from "./timeline";
 
-export function ApplicationDetailView({ application }: { application: ApplicationDetail }) {
+export function ApplicationDetailView({
+  application,
+  userId,
+}: {
+  application: ApplicationDetail;
+  userId: number;
+}) {
   const { posting, status } = application;
   const { name, tone } = APPLICATION_STATUSES[status];
 
@@ -33,6 +40,7 @@ export function ApplicationDetailView({ application }: { application: Applicatio
           <span className={`status ${tone}`}>{name}</span>
         </div>
         <Timeline application={application} />
+        <DocumentsCard application={application} userId={userId} />
       </div>
     </>
   );

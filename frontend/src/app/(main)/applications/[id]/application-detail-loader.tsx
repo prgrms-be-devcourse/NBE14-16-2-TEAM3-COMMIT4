@@ -17,10 +17,10 @@ import { ApplicationDetailView } from "./application-detail";
 export function ApplicationDetailLoader({ id }: { id: string }) {
   const { user } = useSession();
   // 회원이 바뀌면 새로 그려 앞사람이 열어 둔 창을 남기지 않는다.
-  return user && <Loaded key={user.id} id={id} />;
+  return user && <Loaded key={user.id} id={id} userId={user.id} />;
 }
 
-function Loaded({ id }: { id: string }) {
+function Loaded({ id, userId }: { id: string; userId: number }) {
   const valid = isId(id);
   const application = useQuery({
     queryKey: ["applications", "detail", id],
@@ -34,7 +34,7 @@ function Loaded({ id }: { id: string }) {
   const notFound =
     !valid || (application.error instanceof ApiError && application.error.status === 404);
   if (application.data && !notFound) {
-    return <ApplicationDetailView application={application.data} />;
+    return <ApplicationDetailView application={application.data} userId={userId} />;
   }
   return (
     <>

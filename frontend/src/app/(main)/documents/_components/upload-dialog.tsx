@@ -20,7 +20,7 @@ import styles from "./documents.module.css";
 const MAY_BE_SAVED = "서버의 답을 받지 못했어요. 올라갔을 수 있으니 목록을 확인해 주세요.";
 
 /** 보낸 뒤 답을 제대로 못 받아서 서버에 저장됐는지 알 수 없는 실패인지 */
-function mayBeSaved(error: unknown): error is ApiError {
+export function mayBeSaved(error: unknown): error is ApiError {
   if (!(error instanceof ApiError) || isNotSent(error)) return false;
   return [0, 502, 504].includes(error.status) || error.code === "INVALID_RESPONSE";
 }

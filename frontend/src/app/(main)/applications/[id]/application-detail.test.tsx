@@ -198,10 +198,13 @@ const dialogs = () => [...document.querySelectorAll<HTMLDialogElement>("dialog[o
 const dialog = () => dialogs().at(-1)!;
 const press = (name: RegExp | string) =>
   fireEvent.click(within(dialog()).getByRole("button", { name }));
+const slot = (name: string) => screen.getByRole("group", { name });
 const steps = () =>
   within(screen.getByRole("region", { name: "진행 단계" })).getAllByRole("listitem");
+const told = async (message: string) => expect(await screen.findAllByText(message)).not.toEqual([]);
 
 beforeEach(() => {
+  vi.stubGlobal("FormData", BrowserFormData);
   startSession({ accessToken: "token", user: member });
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -347,5 +350,371 @@ describe("상태 바꾸기", () => {
 
     noButton(/\(으\)로 바꾸기/);
     expect(screen.getByRole("combobox")).toBeTruthy();
+  });
+});
+
+/** 내 문서 목록의 이력서 하나 */
+const myResume = (id: number, over: object = {}) => ({
+  id,
+  docType: "RESUME",
+  name: `이력서${id}`,
+  isBase: false,
+  latestVersion: {
+    id: id * 10 + 1,
+    versionNo: 1,
+    fileName: `file${id}.pdf`,
+    sizeBytes: 1000,
+    uploadedAt: "2026-12-10T10:00:00+09:00",
+    extractFailed: false,
+  },
+  versionCount: 1,
+  attachedApplicationCount: 0,
+  ...over,
+});
+const myDocuments = (...items: object[]) => ok({ items, nextCursor: null, hasNext: false });
+const storage = () => ok({ usedBytes: 0, limitBytes: 200 * 1024 * 1024 });
+const picker = (...items: object[]) => ({
+  "GET /documents": () => myDocuments(...items),
+  "GET /documents/storage": storage,
+});
+const baseResume = myResume(10, {
+  name: "백엔드 이력서",
+  isBase: true,
+  versionCount: 3,
+  latestVersion: {
+    id: 41,
+    versionNo: 3,
+    fileName: "resume.pdf",
+    sizeBytes: 1000,
+    uploadedAt: "2026-12-12T10:00:00+09:00",
+    extractFailed: false,
+  },
+});
+const baseVersions = () =>
+  ok({
+    id: 10,
+    versions: [
+      { id: 41, versionNo: 3, fileName: "resume.pdf", uploadedAt: "2026-12-12T10:00:00+09:00" },
+      { id: 40, versionNo: 2, fileName: "resume_v2.pdf", uploadedAt: "2026-12-11T10:00:00+09:00" },
+      { id: 39, versionNo: 1, fileName: "resume_v1.pdf", uploadedAt: "2026-12-10T10:00:00+09:00" },
+    ],
+  });
+
+const pdf = (name = "new.pdf") => new File(["%PDF"], name, { type: "application/pdf" });
+/** jsdom 은 덮어쓴 `files` 를 `FormData` 에 넣지 않으므로 브라우저처럼 넣어 준다. */
+class BrowserFormData extends FormData {
+  constructor(form?: HTMLFormElement) {
+    super(form);
+    for (const input of form?.querySelectorAll<HTMLInputElement>("input[type=file]") ?? []) {
+      if (input.files?.[0]) this.set(input.name, input.files[0]);
+    }
+  }
+}
+function chooseFile(file: File) {
+  const input = dialog().querySelector("input[type=file]")!;
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  fireEvent.change(input);
+}
+/** jsdom 은 덮어쓴 파일을 빈 칸으로 보고 버튼으로는 보내지 않는다. */
+const submitFile = () => fireEvent.submit(dialog().querySelector("form")!);
+
+describe("붙인 문서", () => {
+  it("칸마다 시작한 버전과 이 공고에서 쌓은 버전을 최신 순으로 보여 주고, 맨 아래에 v1 을 둔다", async () => {
+    await open(withResume(edited));
+
+    const attached = within(slot("이력서"));
+    expect(attached.getByText("이력서 v3에서 시작")).toBeTruthy();
+    expect(attached.getByRole("link", { name: "백엔드 이력서" }).getAttribute("href")).toBe(
+      "/documents/10",
+    );
+    const versions = attached.getAllByRole("listitem").map((each) => each.textContent);
+    expect(versions).toHaveLength(3);
+    expect(versions[0]).toMatch(/^v3resume_toss_v3\.pdf12\.16 09:30최신/);
+    expect(versions[1]).toMatch(/^v2resume_toss\.pdf12\.15 20:00/);
+    expect(versions[2]).toMatch(/^v1처음 붙인 파일/);
+    expect(slot("포트폴리오").textContent).toContain("없음");
+    expect(
+      within(slot("자기소개서")).getByRole("button", { name: "자기소개서 추가" }),
+    ).toBeTruthy();
+  });
+
+  it("지원한 뒤에는 고치는 버튼을 숨기고 고칠 수 없다고 알리지만, 파일은 받을 수 있다", async () => {
+    await open(interviewing);
+
+    expect(screen.getByText("지원한 공고라 고칠 수 없어요")).toBeTruthy();
+    expect(screen.getByText("상태를 '준비 중'으로 되돌리면 다시 고칠 수 있어요.")).toBeTruthy();
+    for (const name of [/추가$/, "바꾸기", "떼기", "새 버전 올리기"]) noButton(name);
+    expect(button("이력서 v2 파일 받기")).toBeTruthy();
+  });
+
+  it("준비 중이면 고칠 수 없다는 안내가 없다", async () => {
+    await open(withResume(resume));
+
+    expect(screen.queryByText("지원한 공고라 고칠 수 없어요")).toBeNull();
+  });
+
+  describe("파일 받기", () => {
+    const saved: { name: string; content: Blob }[] = [];
+    beforeEach(() => {
+      saved.length = 0;
+      const files = new Map<string, Blob>();
+      vi.stubGlobal(
+        "URL",
+        Object.assign(class extends URL {}, {
+          createObjectURL: (blob: Blob) => {
+            files.set("blob:file", blob);
+            return "blob:file";
+          },
+          revokeObjectURL: () => {},
+        }),
+      );
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        saved.push({ name: this.download, content: files.get(this.href)! });
+      });
+    });
+
+    it("이 공고에서 쌓은 버전은 그 파일 이름으로 받는다", async () => {
+      await open(withResume(edited), {
+        "GET /application-document-versions/3/file": () => new Response("고친 이력서"),
+      });
+
+      fireEvent.click(button("이력서 v2 파일 받기"));
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0].name).toBe("resume_toss.pdf");
+      await expect(saved[0].content.text()).resolves.toBe("고친 이력서");
+    });
+
+    it("v1 은 내 문서의 원래 버전을 그 파일 이름으로 받는다", async () => {
+      await open(withResume(edited), {
+        "GET /documents/10": baseVersions,
+        "GET /document-versions/41/file": () => new Response("원래 이력서"),
+      });
+
+      fireEvent.click(button("이력서 v1 파일 받기"));
+      await waitFor(() => expect(saved).toHaveLength(1));
+      expect(saved[0].name).toBe("resume.pdf");
+    });
+
+    it("받지 못하면 이유를 알린다", async () => {
+      await open(withResume(edited), {
+        "GET /application-document-versions/3/file": () =>
+          fail(404, "NOT_FOUND", "파일을 찾을 수 없어요."),
+      });
+
+      fireEvent.click(button("이력서 v2 파일 받기"));
+      await told("파일을 찾을 수 없어요.");
+      expect(saved).toEqual([]);
+    });
+  });
+});
+
+describe("문서 붙이기와 떼기", () => {
+  it("내 문서의 최신 버전을 베이스부터 보여 주고, 고르면 바로 붙인다", async () => {
+    let attached = detail();
+    const calls = await open(detail(), {
+      "GET /applications/1": () => ok(attached),
+      ...picker(myResume(20), baseResume),
+      "PUT /applications/1/documents/RESUME": () => {
+        attached = withResume(resume);
+        return ok(resume);
+      },
+    });
+
+    fireEvent.click(button("이력서 추가"));
+    await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
+    expect(calls.find(({ key }) => key === "GET /documents")!.query).toBe("?docType=RESUME");
+    const choices = within(dialog()).getAllByRole("button", { name: / v\d/ });
+    expect(choices.map((choice) => choice.textContent)).toEqual([
+      "백엔드 이력서 v3베이스resume.pdf12.12 10:00",
+      "이력서20 v1file20.pdf12.10 10:00",
+    ]);
+
+    press(/백엔드 이력서 v3/);
+    await told("이력서를 붙였어요");
+    expect(changes(calls)).toEqual([
+      ["PUT /applications/1/documents/RESUME", { documentVersionId: 41 }],
+    ]);
+    expect(dialogs()).toEqual([]);
+    expect(await within(slot("이력서")).findByText("이력서 v3에서 시작")).toBeTruthy();
+  });
+
+  it("앞선 버전도 펼쳐서 고를 수 있다", async () => {
+    const calls = await open(detail(), {
+      ...picker(baseResume),
+      "GET /documents/10": baseVersions,
+      "PUT /applications/1/documents/RESUME": () => ok(resume),
+    });
+
+    fireEvent.click(button("이력서 추가"));
+    fireEvent.click(await within(dialog()).findByRole("button", { name: "앞선 버전 보기" }));
+    fireEvent.click(await within(dialog()).findByRole("button", { name: /백엔드 이력서 v1/ }));
+    await told("이력서를 붙였어요");
+    expect(changes(calls)).toEqual([
+      ["PUT /applications/1/documents/RESUME", { documentVersionId: 39 }],
+    ]);
+  });
+
+  it("올려 둔 문서가 없으면 새 파일을 올리라고 알린다", async () => {
+    await open(detail(), picker());
+
+    fireEvent.click(button("이력서 추가"));
+    expect(await screen.findByText("올려 둔 이력서가 없어요. 새 파일을 올려 주세요.")).toBeTruthy();
+  });
+
+  it("바꿀 때는 지금 붙어 있는 버전을 다시 고를 수 없고, 쌓은 버전이 없으면 묻지 않는다", async () => {
+    const calls = await open(withResume(resume), {
+      ...picker(baseResume, myResume(20)),
+      "PUT /applications/1/documents/RESUME": () => ok(resume),
+    });
+
+    fireEvent.click(button("바꾸기"));
+    const current = await within(dialog()).findByRole<HTMLButtonElement>("button", {
+      name: /백엔드 이력서 v3/,
+    });
+    expect(current.disabled).toBe(true);
+    expect(current.textContent).toContain("지금 붙인 버전");
+
+    press(/이력서20 v1/);
+    await told("이력서를 붙였어요");
+    expect(changes(calls)).toHaveLength(1);
+  });
+
+  it("쌓은 버전이 있으면 함께 지워지는 개수를 묻고, 취소하면 보내지 않는다", async () => {
+    const calls = await open(withResume(edited), {
+      ...picker(baseResume, myResume(20)),
+      "PUT /applications/1/documents/RESUME": () => ok(resume),
+    });
+
+    fireEvent.click(button("바꾸기"));
+    await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
+    press(/이력서20 v1/);
+    expect(dialog().textContent).toContain("이력서를 바꿀까요?");
+    expect(dialog().textContent).toContain("이 공고에서 고친 버전 2개도 함께 지워져요.");
+    press("취소");
+    expect(changes(calls)).toEqual([]);
+    expect(dialogs()).toHaveLength(1);
+
+    press(/이력서20 v1/);
+    press("바꾸기");
+    await told("이력서를 붙였어요");
+    expect(changes(calls)).toEqual([
+      ["PUT /applications/1/documents/RESUME", { documentVersionId: 201 }],
+    ]);
+  });
+
+  it("새 파일은 파일 이름을 문서 이름으로 채워 두고, 고친 이름으로 올려서 붙인다", async () => {
+    const calls = await open(detail(), {
+      ...picker(),
+      "POST /applications/1/documents/PORTFOLIO/files": () =>
+        ok({ documentId: 30, version: { id: 301, versionNo: 1, extractFailed: false } }),
+    });
+
+    fireEvent.click(button("포트폴리오 추가"));
+    chooseFile(pdf("대표 작업.pdf"));
+    const name = within(dialog()).getByRole<HTMLInputElement>("textbox", { name: "문서 이름" });
+    expect(name.value).toBe("대표 작업");
+    fireEvent.change(name, { target: { value: " 대표 작업 3개 " } });
+    submitFile();
+
+    await told("포트폴리오를 올려서 붙였어요");
+    expect(changes(calls)).toEqual([
+      [
+        "POST /applications/1/documents/PORTFOLIO/files",
+        { name: "대표 작업 3개", file: "대표 작업.pdf" },
+      ],
+    ]);
+    expect(dialogs()).toEqual([]);
+  });
+
+  it("새 파일로 바꿀 때도 함께 지워지는 버전 수를 먼저 묻는다", async () => {
+    const calls = await open(withResume(edited), {
+      ...picker(baseResume),
+      "POST /applications/1/documents/RESUME/files": () =>
+        ok({ documentId: 30, version: { id: 301, versionNo: 1, extractFailed: true } }),
+    });
+
+    fireEvent.click(button("바꾸기"));
+    chooseFile(pdf());
+    submitFile();
+    expect(dialog().textContent).toContain("이 공고에서 고친 버전 2개도 함께 지워져요.");
+    expect(changes(calls)).toEqual([]);
+    press("바꾸기");
+    await told("이력서를 올려서 붙였어요. 내용은 읽지 못했어요");
+  });
+
+  it("올릴 수 없는 파일은 이유를 알리고 받지 않는다", async () => {
+    await open(detail(), picker());
+
+    fireEvent.click(button("이력서 추가"));
+    chooseFile(new File(["x"], "resume.txt"));
+    await told("PDF, Word, HTML, PowerPoint 파일만 올릴 수 있어요");
+    noButton("올려서 붙이기");
+  });
+
+  it("새 파일의 답을 받지 못하면 창을 닫고 문서 칸을 확인하라고 알린다", async () => {
+    let reads = 0;
+    await open(detail(), {
+      "GET /applications/1": () => (reads++, ok(detail())),
+      ...picker(),
+      "POST /applications/1/documents/RESUME/files": () => new Response("", { status: 504 }),
+    });
+    const before = reads;
+
+    fireEvent.click(button("이력서 추가"));
+    chooseFile(pdf());
+    submitFile();
+    await told("서버의 답을 받지 못했어요. 이미 올라갔을 수 있으니 문서 칸을 확인해 주세요");
+    expect(dialogs()).toEqual([]);
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+  });
+
+  it("쌓은 버전이 없으면 바로 떼고, 있으면 개수를 알리고 묻는다", async () => {
+    let current = withResume(resume);
+    const calls = await open(current, {
+      "GET /applications/1": () => ok(current),
+      "DELETE /applications/1/documents/RESUME": () => {
+        current = withResume(edited);
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    fireEvent.click(button("떼기"));
+    await told("이력서를 뗐어요");
+    expect(changes(calls)).toHaveLength(1);
+
+    await within(slot("이력서")).findByText("resume_toss.pdf");
+    fireEvent.click(button("떼기"));
+    expect(dialog().textContent).toContain("이력서를 뗄까요?");
+    expect(dialog().textContent).toContain("이 공고에서 고친 버전 2개도 함께 지워져요.");
+    press("취소");
+    expect(changes(calls)).toHaveLength(1);
+
+    fireEvent.click(button("떼기"));
+    press("떼기");
+    await waitFor(() => expect(changes(calls)).toHaveLength(2));
+    await waitFor(() => expect(dialogs()).toEqual([]));
+  });
+
+  it("그새 다른 곳에서 지원했으면 이유를 알리고 잠긴 모습으로 바꾼다", async () => {
+    let locked = false;
+    await open(withResume(resume), {
+      "GET /applications/1": () =>
+        ok(
+          locked
+            ? { ...withResume(resume), status: "APPLIED", documentsLocked: true }
+            : withResume(resume),
+        ),
+      "DELETE /applications/1/documents/RESUME": () => {
+        locked = true;
+        return fail(409, "DOCUMENTS_LOCKED", "지원한 공고의 문서는 고칠 수 없어요.");
+      },
+    });
+
+    fireEvent.click(button("떼기"));
+    await told("지원한 공고의 문서는 고칠 수 없어요.");
+    expect(await screen.findByText("지원한 공고라 고칠 수 없어요")).toBeTruthy();
+    noButton("떼기");
   });
 });

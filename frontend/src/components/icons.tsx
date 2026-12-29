@@ -51,10 +51,10 @@ export function ThemeIcon() {
   );
 }
 
-/** 로그인해야 쓰는 버튼에 붙이는 자물쇠 */
-export function Lock() {
+/** 자물쇠. 따로 정하지 않으면 로그인해야 쓰는 버튼에 붙이는 것이다. */
+export function Lock({ title = "로그인이 필요해요" }: { title?: string }) {
   return (
-    <span className="lock" title="로그인이 필요해요">
+    <span className="lock" title={title}>
       <Icon>
         <rect x="5.5" y="10.5" width="13" height="9.5" rx="2" />
         <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
