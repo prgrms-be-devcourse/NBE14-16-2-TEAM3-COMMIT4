@@ -14,13 +14,17 @@ import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +40,8 @@ class AtsCollectorsTest {
     private static final String LEVER = "https://api.lever.co/v0/postings/addedsite?mode=json&limit=50&skip=0";
     private static final String GREENHOUSE_LINK = "https://job-boards.greenhouse.io/addedboard/jobs/1";
     private static final String LEVER_LINK = "https://jobs.lever.co/addedsite/";
+
+    private static final Set<String> TEST_KEYS = Set.of("greenhouse-addedboard", "lever-addedsite");
 
     @Autowired
     private List<PostingCollector> collectors;
@@ -69,6 +75,9 @@ class AtsCollectorsTest {
 
     @Autowired
     private EntityManager entityManager;
+
+    @Autowired
+    private Environment environment;
 
     private final FakeSite site = new FakeSite();
 
@@ -159,34 +168,59 @@ class AtsCollectorsTest {
     }
 
     @Test
-    @DisplayName("처음 넣은 9곳은 모두 꺼져 있고 원문 링크 앞부분이 겹치지 않는다")
-    void startsWithNineCompaniesTurnedOff() {
-        Map<String, String> prefixes = collectors.stream()
-                .filter(collector -> collector.key().matches("(greenhouse|lever)-.*"))
-                .filter(collector -> !collector.key().contains("added"))
-                .collect(Collectors.toMap(PostingCollector::key, PostingCollector::urlPrefix));
-
-        assertThat(prefixes)
-                .containsOnlyKeys(
-                        "greenhouse-furiosaai",
-                        "greenhouse-seoulrobotics",
-                        "greenhouse-moloco",
-                        "greenhouse-casetify",
-                        "greenhouse-sendbird",
-                        "greenhouse-coupang",
-                        "lever-zoyi",
-                        "lever-matchgroup",
-                        "lever-hypebeast")
+    @DisplayName("처음 넣은 9곳은 수집기 이름, 회사 이름, 링크 앞부분이 그대로다")
+    void keepsFirstNineCompanies() {
+        assertThat(companyNames("greenhouse"))
+                .containsEntry("furiosaai", "퓨리오사AI")
+                .containsEntry("seoulrobotics", "서울로보틱스")
+                .containsEntry("moloco", "몰로코")
+                .containsEntry("casetify", "케이스티파이")
+                .containsEntry("sendbird", "센드버드")
+                .containsEntry("coupang", "쿠팡");
+        assertThat(companyNames("lever"))
+                .containsEntry("zoyi", "채널톡")
+                .containsEntry("matchgroup", "매치그룹")
+                .containsEntry("hypebeast", "하입비스트");
+        assertThat(companyPrefixes())
                 .containsEntry("greenhouse-furiosaai", "https://furiosa.ai/careers?gh_jid=")
-                .containsEntry("greenhouse-sendbird", "https://sendbird.com/careers?gh_jid=")
+                .containsEntry("greenhouse-seoulrobotics", "https://job-boards.greenhouse.io/seoulrobotics/jobs/")
                 .containsEntry("greenhouse-moloco", "https://job-boards.greenhouse.io/moloco/jobs/")
+                .containsEntry("greenhouse-casetify", "https://job-boards.greenhouse.io/casetify/jobs/")
+                .containsEntry("greenhouse-sendbird", "https://sendbird.com/careers?gh_jid=")
                 .containsEntry("greenhouse-coupang", "https://www.coupang.jobs/en/jobs/?gh_jid=")
-                .containsEntry("lever-zoyi", "https://jobs.lever.co/zoyi/");
+                .containsEntry("lever-zoyi", "https://jobs.lever.co/zoyi/")
+                .containsEntry("lever-matchgroup", "https://jobs.lever.co/matchgroup/")
+                .containsEntry("lever-hypebeast", "https://jobs.lever.co/hypebeast/");
+    }
+
+    @Test
+    @DisplayName("목록의 회사는 모두 꺼져 있고 원문 링크 앞부분이 겹치지 않는다")
+    void listedCompaniesAreTurnedOffAndDoNotOverlap() {
+        Map<String, String> prefixes = companyPrefixes();
+
         assertThat(prefixes.keySet()).noneMatch(configured::isEnabled);
         assertThat(prefixes.values())
                 .allSatisfy(prefix -> assertThat(prefixes.values())
                         .filteredOn(other -> other.startsWith(prefix))
                         .hasSize(1));
+    }
+
+    /** 이 테스트가 더한 회사를 뺀, 그린하우스와 레버 수집기의 이름과 링크 앞부분. */
+    private Map<String, String> companyPrefixes() {
+        return collectors.stream()
+                .filter(collector -> collector.key().matches("(greenhouse|lever)-.*"))
+                .filter(collector -> !TEST_KEYS.contains(collector.key()))
+                .collect(Collectors.toMap(PostingCollector::key, PostingCollector::urlPrefix));
+    }
+
+    private Map<String, String> companyNames(String system) {
+        return Binder.get(environment)
+                .bind("app.crawl." + system, Bindable.mapOf(String.class, AtsCollectors.Board.class))
+                .get()
+                .entrySet()
+                .stream()
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey, entry -> entry.getValue().company()));
     }
 
     @Test

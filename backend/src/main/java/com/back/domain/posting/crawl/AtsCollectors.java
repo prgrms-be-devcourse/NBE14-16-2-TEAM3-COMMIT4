@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.ObjectMapper;
 
-/** 설정(app.crawl.greenhouse, app.crawl.lever)에 적은 회사마다 수집기 빈을 하나씩 만든다. 회사는 설정만 더하면 는다. */
+/** 설정(app.crawl.greenhouse, app.crawl.lever. 파일은 crawl-companies.yml)에 적은 회사마다 수집기 빈을 하나씩 만든다. */
 @Configuration(proxyBeanMethods = false)
 @Import(AtsCollectors.Registrar.class)
 class AtsCollectors {
