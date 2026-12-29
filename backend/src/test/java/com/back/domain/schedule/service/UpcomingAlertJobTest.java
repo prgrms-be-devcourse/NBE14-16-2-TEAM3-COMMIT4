@@ -13,6 +13,7 @@ import com.back.domain.application.repository.ApplicationRepository;
 import com.back.domain.document.support.DocumentFixture;
 import com.back.domain.notification.dto.NotificationSettingRequest;
 import com.back.domain.notification.entity.NotificationSetting;
+import com.back.domain.notification.entity.NotificationTiming;
 import com.back.domain.notification.event.NotificationEvent.ScheduleUpcoming;
 import com.back.domain.notification.repository.NotificationSettingRepository;
 import com.back.domain.notification.service.NotificationSettingService;
@@ -151,6 +152,22 @@ class UpcomingAlertJobTest {
                 .satisfies(deadline -> assertThat(deadline)
                         .containsEntry("body", "백엔드 개발자 · 3월 11일 (화)")
                         .containsEntry("applicationId", tomorrow.intValue()));
+    }
+
+    // 보낸 기록의 CHECK 에 없는 시점은 INSERT IGNORE 가 오류 없이 건너뛰어 알림이 나가지 않는다
+    @Test
+    @DisplayName("고를 수 있는 시점은 일정도 마감도 모두 알린다")
+    void everySelectableDay() throws Exception {
+        List<Integer> days = List.copyOf(NotificationTiming.SELECTABLE_DAYS);
+        alertDays(days, days);
+        for (int day : days) {
+            String date = LocalDate.now(CLOCK).plusDays(day).toString();
+            addSchedule(saveApplication("토스", date), day + "일 전 일정", date);
+        }
+
+        job().run();
+
+        assertThat(titles(notifications())).hasSize(days.size() * 2);
     }
 
     @Test
