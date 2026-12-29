@@ -212,6 +212,18 @@ class GeminiAiClientTest {
         assertThat(requests).hasValue(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {400, 429, 503})
+    @DisplayName("실패하면 상태 번호를 로그에 남기고 받은 글과 키는 남기지 않는다")
+    void logsStatus(int code, CapturedOutput output) {
+        status = code;
+        response = "{\"error\": \"" + SECRET + "\"}";
+
+        catchThrowableOfType(AiCallException.class, () -> client().ask(prompt)).getFailure();
+
+        assertThat(output.getAll()).contains("status=" + code).doesNotContain(SECRET, KEY);
+    }
+
     @Test
     @DisplayName("연결할 수 없으면 서비스 오류다")
     void unreachable() {
