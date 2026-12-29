@@ -718,3 +718,143 @@ describe("문서 붙이기와 떼기", () => {
     noButton("떼기");
   });
 });
+
+const VERSIONS = "POST /applications/1/documents/RESUME/versions";
+const APPLY = "POST /application-document-versions/4/apply-to-base";
+const uploaded = (askApplyToBase: boolean) => () =>
+  ok({ id: 4, versionNo: 3, fileName: "new.pdf", askApplyToBase });
+const applied = (over: object = {}) =>
+  ok({
+    documentId: 10,
+    newVersion: { id: 45, versionNo: 4 },
+    status: "PROCESSING",
+    reviewSkippedReason: null,
+    ...over,
+  });
+
+describe("새 버전 올리기와 베이스에 반영", () => {
+  /** 새 버전을 올려 베이스에도 반영할지 묻는 창까지 연다. */
+  async function askReflect(answer: Answer) {
+    const calls = await open(withResume(edited), { [VERSIONS]: uploaded(true), [APPLY]: answer });
+    fireEvent.click(button("새 버전 올리기"));
+    chooseFile(pdf());
+    submitFile();
+    await screen.findByText("이 버전을 베이스에도 반영할까요?");
+    return calls;
+  }
+  const applies = (calls: Call[]) => calls.filter(({ key }) => key === APPLY);
+
+  it("몇 번째 버전으로 쌓이는지 알리고 파일만 보낸다. 베이스가 아니면 반영을 묻지 않는다", async () => {
+    const calls = await open(withResume(resume), { [VERSIONS]: uploaded(false) });
+
+    fireEvent.click(button("새 버전 올리기"));
+    expect(dialog().textContent).toContain(
+      "이 공고의 v2로 쌓여요. 내 문서의 원래 문서는 바뀌지 않아요.",
+    );
+    chooseFile(pdf());
+    submitFile();
+
+    await told("새 버전을 올렸어요");
+    expect(changes(calls)).toEqual([[VERSIONS, { file: "new.pdf" }]]);
+    expect(dialogs()).toEqual([]);
+  });
+
+  it("올리는 동안 창을 닫아도, 다 올라가면 반영할지 묻는다", async () => {
+    const held = hold();
+    await open(withResume(resume), { [VERSIONS]: held.wait });
+
+    fireEvent.click(button("새 버전 올리기"));
+    chooseFile(pdf());
+    submitFile();
+    await screen.findByText(/닫아도 계속 올라가요/);
+    press("취소");
+    expect(dialogs()).toEqual([]);
+
+    await held.answer(uploaded(true)());
+    expect(await screen.findByText("이 버전을 베이스에도 반영할까요?")).toBeTruthy();
+  });
+
+  it("'이 공고에만'을 고르면 반영하지 않는다", async () => {
+    const calls = await askReflect(() => applied());
+
+    press("이 공고에만");
+    expect(dialogs()).toEqual([]);
+    expect(applies(calls)).toEqual([]);
+  });
+
+  it("반영을 연달아 눌러도 한 번만 보내고, 답을 기다리는 동안 닫히지 않는다", async () => {
+    const held = hold();
+    const calls = await askReflect(held.wait);
+
+    const reflect = within(dialog()).getByRole("button", { name: "반영" });
+    fireEvent.click(reflect);
+    fireEvent.click(reflect);
+    await waitFor(() => expect(applies(calls)).toHaveLength(1));
+    fireEvent.click(reflect);
+    press("이 공고에만");
+    expect(dialogs()).toHaveLength(1);
+
+    await held.answer(applied());
+    await screen.findByText("내 문서에 새 버전(v4)으로 추가했어요");
+    expect(within(dialog()).queryByRole("button", { name: "반영" })).toBeNull();
+    expect(applies(calls)).toHaveLength(1);
+  });
+
+  it("검토를 시작했으면 결과를 저장해야 베이스가 바뀐다고 알리고 문서로 잇는다", async () => {
+    await askReflect(() => applied());
+
+    press("반영");
+    await screen.findByText("내 문서에 새 버전(v4)으로 추가했어요");
+    expect(dialog().textContent).toContain("AI가 새 버전을 검토하고 있어요.");
+    expect(dialog().textContent).toContain("베이스는 검토 결과를 확인하고 저장할 때 바뀌어요.");
+    expect(
+      within(dialog()).getByRole("link", { name: "문서에서 확인하기" }).getAttribute("href"),
+    ).toBe("/documents/10");
+    press("닫기");
+    expect(dialogs()).toEqual([]);
+  });
+
+  it.each([
+    ["DAILY_LIMIT_EXCEEDED", "오늘 검토 횟수를 다 썼어요."],
+    ["DAILY_AI_CALL_LIMIT_EXCEEDED", "오늘 서비스 전체의 AI 사용량이 다 찼어요."],
+    ["AI_CONSENT_REQUIRED", "외부 AI 처리에 동의해야 AI 검토를 할 수 있어요."],
+    ["TEXT_NOT_EXTRACTED", "파일에서 글자를 읽지 못했어요."],
+    ["REVIEW_IN_PROGRESS", "다른 AI 검토가 진행 중이에요."],
+    ["INTERNAL_ERROR", "새 버전은 추가됐고 검토만 시작하지 못했어요."],
+    ["SOMETHING_NEW", "새 버전은 추가됐고 검토만 시작하지 못했어요."],
+    [null, "새 버전은 추가됐고 검토만 시작하지 못했어요."],
+  ])("검토를 시작하지 못한 이유가 %s 여도 새 버전은 남았다고 알린다", async (reason, message) => {
+    await askReflect(() => applied({ status: null, reviewSkippedReason: reason }));
+
+    press("반영");
+    await screen.findByText("내 문서에 새 버전(v4)으로 추가했어요");
+    expect(dialog().textContent).toContain(message);
+    expect(dialog().textContent).toContain("베이스는 검토 결과를 확인하고 저장할 때 바뀌어요.");
+    expect(dialog().textContent).not.toContain("검토하고 있어요");
+  });
+
+  it("답을 받지 못하면 다시 보내는 버튼 없이 문서를 확인하게 한다", async () => {
+    const calls = await askReflect(() => new Response("", { status: 504 }));
+
+    press("반영");
+    await screen.findByText("서버의 답을 받지 못했어요");
+    expect(dialog().textContent).toContain("이미 추가됐을 수 있으니 문서에서 확인해 주세요.");
+    expect(within(dialog()).getByRole("link", { name: "문서에서 확인하기" })).toBeTruthy();
+    expect(within(dialog()).queryByRole("button", { name: "반영" })).toBeNull();
+    expect(applies(calls)).toHaveLength(1);
+  });
+
+  it("확실히 실패했으면 이유를 알리고 다시 누를 수 있다", async () => {
+    let failing = true;
+    const calls = await askReflect(() =>
+      failing ? fail(500, "INTERNAL_ERROR", "잠시 뒤에 다시 시도해 주세요.") : applied(),
+    );
+
+    press("반영");
+    await told("잠시 뒤에 다시 시도해 주세요.");
+    failing = false;
+    press("반영");
+    await screen.findByText("내 문서에 새 버전(v4)으로 추가했어요");
+    expect(applies(calls)).toHaveLength(2);
+  });
+});

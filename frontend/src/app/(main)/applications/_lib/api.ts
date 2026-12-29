@@ -157,3 +157,39 @@ export function attachFile(applicationId: number, docType: DocType, form: FormDa
 export function detachDocument(applicationId: number, docType: DocType) {
   return apiFetch<void>(documentPath(applicationId, docType), { method: "DELETE" });
 }
+
+export type UploadedVersion = {
+  id: number;
+  versionNo: number;
+  fileName: string;
+  /** 붙인 문서가 지금 베이스라서 반영할지 물어야 한다. */
+  askApplyToBase: boolean;
+};
+
+/** 이 공고에만 새 버전을 쌓는다. `form`의 칸은 file 하나다. */
+export function uploadApplicationVersion(applicationId: number, docType: DocType, form: FormData) {
+  return apiFetch<UploadedVersion>(`${documentPath(applicationId, docType)}/versions`, {
+    method: "POST",
+    body: form,
+  });
+}
+
+export type AppliedToBase = {
+  documentId: number;
+  newVersion: { id: number; versionNo: number };
+  /** 새 버전만 쌓고 검토를 시작하지 못했으면 null */
+  status: "PROCESSING" | null;
+  /** 검토를 시작하지 못한 이유. 서버가 모르는 값을 줄 수도 있다. */
+  reviewSkippedReason: string | null;
+};
+
+/**
+ * 이 공고의 버전을 내 문서의 원래 문서에 새 버전으로 쌓고 AI 검토를 시작한다. 부를 때마다 하나씩 생긴다.
+ *
+ * 베이스는 아직 바뀌지 않는다. 검토 결과를 확인하고 저장할 때 바뀐다.
+ */
+export function applyToBase(versionId: number) {
+  return apiFetch<AppliedToBase>(`/application-document-versions/${versionId}/apply-to-base`, {
+    method: "POST",
+  });
+}

@@ -9,6 +9,7 @@ import type { AttachedDocument } from "../_lib/api";
 import styles from "./application-detail.module.css";
 import { AttachDialog } from "./attach-dialog";
 import { DetachButton } from "./detach-button";
+import { NewVersionButton } from "./new-version-button";
 import { applicationVersionFile, sourceVersionFile, useDownload } from "./use-download";
 
 /** 문서 칸 하나. 시작한 버전(v1)과 이 공고에서 쌓은 버전을 함께 보여 준다. */
@@ -55,6 +56,7 @@ export function DocumentSlot({
           {document && (
             <>
               <DetachButton {...target} document={document} />
+              <NewVersionButton {...target} document={document} />
             </>
           )}
         </div>
