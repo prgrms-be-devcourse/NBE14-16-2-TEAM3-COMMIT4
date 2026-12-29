@@ -113,8 +113,10 @@ type Choosing = {
 
 type Version = { id: number; versionNo: number; fileName: string; uploadedAt: string };
 
-type MyDocumentSummary = Pick<DocumentSummary, "id" | "name" | "isBase" | "versionCount"> & {
+type MyDocumentSummary = Pick<DocumentSummary, "id" | "name" | "versionCount"> & {
   latestVersion: Version;
+  /** 베이스로 정한 버전. 최신 버전이 아닐 수 있다. */
+  baseVersionNo?: number;
 };
 
 /** 이 종류의 베이스 문서. 정하지 않았으면 null 이다. */
@@ -125,9 +127,9 @@ async function fetchBase(docType: DocType, signal: AbortSignal): Promise<MyDocum
   return {
     id: base.documentId,
     name,
-    isBase: true,
     latestVersion: versions[0],
     versionCount: versions.length,
+    baseVersionNo: base.versionNo,
   };
 }
 
@@ -142,16 +144,10 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
     staleTime: 0,
   });
   const received = list.data?.pages.flatMap((page) => page.items) ?? [];
-  // 서버는 최근에 올린 순으로 줘서, 베이스가 아직 받지 않은 쪽에 있을 수 있다.
-  const baseMissing = list.hasNextPage && !received.some(({ isBase }) => isBase);
-  const {
-    data: base,
-    isPending,
-    isFetchedAfterMount,
-  } = useQuery({
+  // 목록은 어느 버전이 베이스인지 주지 않아서 따로 조회한다.
+  const { data, isSuccess, isFetchedAfterMount } = useQuery({
     queryKey: ["documents", "base", docType],
     queryFn: ({ signal }) => fetchBase(docType, signal),
-    enabled: baseMissing,
     retry: retryServerError,
     staleTime: 0,
   });
@@ -159,13 +155,20 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
   if (!list.data) {
     return list.error ? <LoadFailed error={list.error} onRetry={list.refetch} /> : <Loading />;
   }
+  // 서버는 최근에 올린 순으로 줘서, 베이스가 아직 받지 않은 쪽에 있을 수 있다.
+  const baseMissing = list.hasNextPage && !received.some(({ isBase }) => isBase);
   // 고르려는 순간 베이스가 끼어들어 목록이 밀리지 않게 기다린다. 실패한 뒤 다시 불러올 때는 보던 목록을 남긴다.
-  if (baseMissing && isPending && !isFetchedAfterMount) return <Loading />;
+  if (baseMissing && !isFetchedAfterMount) return <Loading />;
 
-  const documents: MyDocumentSummary[] =
-    baseMissing && base
-      ? [base, ...received.filter(({ id }) => id !== base.id)]
-      : received.sort((a, b) => Number(b.isBase) - Number(a.isBase));
+  // 전에 받아 둔 베이스는 그새 바뀌었을 수 있어서, 창을 연 뒤 조회에 성공한 것만 쓴다.
+  const base = isSuccess && isFetchedAfterMount ? data : null;
+  // 목록에도 있는 문서면 최신 버전은 목록의 것을 쓴다.
+  const documents: MyDocumentSummary[] = base
+    ? [
+        { ...base, ...received.find(({ id }) => id === base.id) },
+        ...received.filter(({ id }) => id !== base.id),
+      ]
+    : received.sort((a, b) => Number(b.isBase) - Number(a.isBase));
   if (documents.length === 0) {
     return (
       <p className="note">올려 둔 {DOC_TYPE_NAMES[docType]}가 없어요. 새 파일을 올려 주세요.</p>
@@ -192,7 +195,7 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
 
 /** 문서 하나. 최신 버전을 바로 고르고, 앞선 버전은 펼쳐서 고른다. */
 function MyDocument({ document, ...choosing }: { document: MyDocumentSummary } & Choosing) {
-  const { id, name, isBase, latestVersion, versionCount } = document;
+  const { id, name, latestVersion, versionCount, baseVersionNo } = document;
   const [opened, setOpened] = useState(false);
   const older = useQuery({
     queryKey: ["document", String(id)],
@@ -204,7 +207,12 @@ function MyDocument({ document, ...choosing }: { document: MyDocumentSummary } &
 
   return (
     <>
-      <VersionChoice name={name} isBase={isBase} version={latestVersion} {...choosing} />
+      <VersionChoice
+        name={name}
+        baseVersionNo={baseVersionNo}
+        version={latestVersion}
+        {...choosing}
+      />
       {versionCount > 1 && !opened && (
         <div>
           <button type="button" className="btn sm" onClick={() => setOpened(true)}>
@@ -217,7 +225,13 @@ function MyDocument({ document, ...choosing }: { document: MyDocumentSummary } &
           older.data.versions
             .filter((version) => version.id !== latestVersion.id)
             .map((version) => (
-              <VersionChoice key={version.id} name={name} version={version} {...choosing} />
+              <VersionChoice
+                key={version.id}
+                name={name}
+                baseVersionNo={version.versionNo === baseVersionNo ? baseVersionNo : undefined}
+                version={version}
+                {...choosing}
+              />
             ))
         ) : older.error ? (
           <LoadFailed error={older.error} onRetry={older.refetch} />
@@ -230,14 +244,14 @@ function MyDocument({ document, ...choosing }: { document: MyDocumentSummary } &
 
 function VersionChoice({
   name,
-  isBase = false,
+  baseVersionNo,
   version,
   currentVersionId,
   busy,
   onChoose,
 }: {
   name: string;
-  isBase?: boolean;
+  baseVersionNo?: number;
   version: Version;
 } & Choosing) {
   const current = version.id === currentVersionId;
@@ -252,7 +266,7 @@ function VersionChoice({
         <b>
           {name} v{version.versionNo}
         </b>
-        {isBase && <span className="tag is-outline">베이스</span>}
+        {baseVersionNo && <span className="tag is-outline">베이스 v{baseVersionNo}</span>}
         {current && <span className="tag is-match">지금 붙인 버전</span>}
       </span>
       <span className="text-sub">{version.fileName}</span>
