@@ -231,6 +231,29 @@ class RequirementOrganizerTest {
         assertThat(organize(postingId)).isEqualTo(Outcome.DONE);
     }
 
+    @Test
+    @DisplayName("원문을 세 번 읽지 못한 공고는 그 기록이 남는 동안 원문도 행 잠금도 다시 쓰지 않는다")
+    void skipsAfterGivingUp() {
+        Long postingId = fixture.crawled("https://example.com/jobs/gave-up");
+        PostingBodyReader reader = mock(PostingBodyReader.class);
+        // 이번 읽기가 세 번째 실패다.
+        when(reader.read(anyLong(), anyString(), anyString())).thenAnswer(invocation -> {
+            when(reader.gaveUp(postingId)).thenReturn(true);
+            return Optional.empty();
+        });
+        RequirementOrganizer organizer = organizers.organizer(aiClient, false, reader);
+
+        assertThat(organizer.organize(postingId)).isEqualTo(Outcome.SKIPPED);
+        assertThat(fixture.status(postingId)).isEqualTo("FAILED");
+
+        // 잠금을 잡고 다시 적으면 FAILED 로 돌아간다.
+        jdbcTemplate.update("update job_postings set requirement_status = 'PENDING' where id = ?", postingId);
+        assertThat(organizer.organize(postingId)).isEqualTo(Outcome.SKIPPED);
+
+        assertThat(fixture.status(postingId)).isEqualTo("PENDING");
+        verify(reader, times(1)).read(anyLong(), anyString(), anyString());
+    }
+
     private RequirementOrganizer reading(Long postingId, String text) {
         PostingBodyReader reader = mock(PostingBodyReader.class);
         when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of(text));

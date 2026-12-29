@@ -190,6 +190,10 @@ public class RequirementOrganizer {
     }
 
     public Outcome organize(long postingId) {
+        // 원문 읽기를 그만둔 공고는 그 기록이 남는 동안 조회도 행 잠금도 하지 않는다. 그만둔 회차에 FAILED 는 이미 적었다.
+        if (bodyReader.gaveUp(postingId)) {
+            return Outcome.SKIPPED;
+        }
         Target target = transaction.execute(status -> target(postingId));
         if (target == null) {
             return Outcome.SKIPPED;
