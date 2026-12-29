@@ -343,6 +343,22 @@ class RequirementOrganizerTest {
     }
 
     @Test
+    @DisplayName("AI 에 주는 지시에 기술 이름, 영문 약어, 숫자는 공고에 적힌 표기대로 쓰라고 알린다")
+    void tellsToKeepNamesAndNumbers() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(EMPTY);
+
+        organize(postingId);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.instructions())
+                        .contains(
+                                "기술, 제품, 자격증, 기관 이름과 영문 약어, 숫자는 공고에 적힌 표기 그대로 쓰고",
+                                "한글로 풀어 적지 않는다(예: SQL, Python, 3년)"));
+    }
+
+    @Test
     @DisplayName("버린 답은 걸린 항목마다 공고 번호, 검사 이름, 항목 번호, 겹친 글자 수를 남기고 글은 남기지 않는다")
     void logsWhyAnswerWasRejected(CapturedOutput output) {
         // 띄어쓰기를 빼면 40글자다.
