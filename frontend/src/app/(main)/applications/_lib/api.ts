@@ -42,6 +42,19 @@ export type Schedule = {
   /** `HH:mm`. 정하지 않았으면 null */
   startTime: string | null;
   endTime: string | null;
+  /** 다른 회사 지원의 것까지, 내 다른 일정과 시간이 겹치면 true */
+  hasOverlap: boolean;
+};
+
+/** 화면에서 보내는 일정. 제목과 시간을 비우면 null 이고, 빈 제목은 서버가 채운다. */
+export type ScheduleInput = Pick<Schedule, "kind" | "date" | "startTime" | "endTime"> & {
+  title: string | null;
+};
+
+export type SavedSchedule = {
+  schedule: Omit<Schedule, "hasOverlap">;
+  /** 시간이 겹치는 다른 일정 */
+  overlaps: Pick<Schedule, "id" | "title" | "startTime" | "endTime">[];
 };
 
 export type TimelineStep = {
@@ -214,4 +227,24 @@ export function applyToBase(versionId: number) {
   return apiFetch<AppliedToBase>(`/application-document-versions/${versionId}/apply-to-base`, {
     method: "POST",
   });
+}
+
+export function createSchedule(applicationId: number, schedule: ScheduleInput) {
+  return apiFetch<SavedSchedule>(`/applications/${applicationId}/schedules`, {
+    method: "POST",
+    body: JSON.stringify(schedule),
+    timeoutMs: QUICK_TIMEOUT_MS,
+  });
+}
+
+export function updateSchedule(id: number, schedule: ScheduleInput) {
+  return apiFetch<SavedSchedule>(`/schedules/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(schedule),
+    timeoutMs: QUICK_TIMEOUT_MS,
+  });
+}
+
+export function deleteSchedule(id: number) {
+  return apiFetch<void>(`/schedules/${id}`, { method: "DELETE", timeoutMs: QUICK_TIMEOUT_MS });
 }

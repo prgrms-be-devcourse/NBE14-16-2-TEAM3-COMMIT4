@@ -8,11 +8,6 @@
   margin-bottom: var(--space-5);
 }
 
-/* 누를 수 없는 줄이라 가리켜도 색을 바꾸지 않는다. */
-.schedule:hover {
-  background: var(--color-well);
-}
-
 /* 좁으면 제목을 접지 않고 날짜를 다음 줄로 내린다. */
 .scheduleTitle {
   flex-basis: 140px;

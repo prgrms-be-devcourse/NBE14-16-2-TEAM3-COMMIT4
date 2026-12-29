@@ -84,7 +84,8 @@ public class HomeService {
                         schedules.stream()
                                 .filter(schedule -> !FINISHED.contains(
                                         schedule.getApplication().getStatus()))
-                                .map(Event::from),
+                                // 홈은 겹침을 보여 주지 않는다
+                                .map(schedule -> Event.from(schedule, null)),
                         deadlines.stream()
                                 .filter(deadline -> !FINISHED.contains(deadline.applicationStatus()))
                                 .map(deadline -> Event.of(deadline, CalendarLayer.MY)))

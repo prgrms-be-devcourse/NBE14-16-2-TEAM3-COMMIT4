@@ -1,0 +1,47 @@
+/* 860px 이하에서는 공용 CSS 가 한 줄로 바꾼다. */
+.layout {
+  grid-template-columns: minmax(0, 1fr) 330px;
+  align-items: start;
+}
+
+.month {
+  padding: 0;
+  overflow: hidden;
+}
+
+.toolbar {
+  padding: 16px;
+}
+
+.title {
+  min-width: 120px;
+  text-align: center;
+}
+
+.layer {
+  gap: 8px;
+}
+
+.list {
+  margin: 12px 0 16px;
+}
+
+/* 날짜를 고르는 버튼이 칸 전체를 덮고, 항목 링크는 그 위에 올린다. */
+.day {
+  position: relative;
+}
+
+.pick {
+  align-self: flex-start;
+}
+
+.pick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.item {
+  position: relative;
+  z-index: 1;
+}

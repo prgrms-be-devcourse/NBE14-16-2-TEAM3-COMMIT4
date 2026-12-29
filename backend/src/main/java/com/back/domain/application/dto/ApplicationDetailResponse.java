@@ -20,6 +20,7 @@ import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public record ApplicationDetailResponse(
         Long id,
@@ -36,6 +37,7 @@ public record ApplicationDetailResponse(
             List<ApplicationStatusHistory> histories,
             List<SubmittedDocumentRow> submittedDocuments,
             List<Schedule> schedules,
+            Set<Long> overlappingIds,
             PostingSummaryResponse posting,
             Map<DocType, ApplicationDocumentResponse> documents,
             List<TailoredAnalysis> analyses) {
@@ -47,7 +49,7 @@ public record ApplicationDetailResponse(
                 posting,
                 histories.stream()
                         .map(history -> TimelineEntry.of(
-                                history, history == histories.getLast(), submittedDocuments, schedules))
+                                history, history == histories.getLast(), submittedDocuments, schedules, overlappingIds))
                         .toList(),
                 Documents.from(documents),
                 analyses.stream().map(Analysis::from).toList());
@@ -65,7 +67,8 @@ public record ApplicationDetailResponse(
                 ApplicationStatusHistory history,
                 boolean isCurrent,
                 List<SubmittedDocumentRow> submittedDocuments,
-                List<Schedule> schedules) {
+                List<Schedule> schedules,
+                Set<Long> overlappingIds) {
             return new TimelineEntry(
                     history.getId(),
                     history.getStatus(),
@@ -79,7 +82,7 @@ public record ApplicationDetailResponse(
                     schedules.stream()
                             .filter(schedule ->
                                     schedule.getStatusHistory().getId().equals(history.getId()))
-                            .map(ScheduleSummary::from)
+                            .map(schedule -> ScheduleSummary.from(schedule, overlappingIds.contains(schedule.getId())))
                             .toList());
         }
     }
@@ -92,16 +95,18 @@ public record ApplicationDetailResponse(
             String title,
             LocalDate date,
             @JsonFormat(pattern = "HH:mm") LocalTime startTime,
-            @JsonFormat(pattern = "HH:mm") LocalTime endTime) {
+            @JsonFormat(pattern = "HH:mm") LocalTime endTime,
+            boolean hasOverlap) {
 
-        private static ScheduleSummary from(Schedule schedule) {
+        private static ScheduleSummary from(Schedule schedule, boolean hasOverlap) {
             return new ScheduleSummary(
                     schedule.getId(),
                     schedule.getKind(),
                     schedule.getTitle(),
                     schedule.getDate(),
                     schedule.getStartTime(),
-                    schedule.getEndTime());
+                    schedule.getEndTime(),
+                    hasOverlap);
         }
     }
 

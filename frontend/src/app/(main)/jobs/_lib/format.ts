@@ -61,11 +61,16 @@ export const SOURCE_NAMES: Record<SourceType, string> = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
+/** 한국 날짜로 `YYYY-MM-DD` */
+export function kstDate(now: Date): string {
+  return new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 export type Dday = { label: string; state: "urgent" | "closed" | null };
 
 /** 마감까지 남은 날. 날짜는 한국 시간으로 센다. */
 export function dday(deadline: string | null, status: PostingStatus | null, now: Date): Dday {
-  const today = new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  const today = kstDate(now);
   const days = deadline === null ? null : (Date.parse(deadline) - Date.parse(today)) / DAY_MS;
 
   if (status === "CLOSED" || (days !== null && days < 0)) {

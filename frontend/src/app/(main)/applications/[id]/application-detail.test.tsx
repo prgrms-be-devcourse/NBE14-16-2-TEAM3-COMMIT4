@@ -114,6 +114,7 @@ const interviewing = detail({
           date: "2027-01-07",
           startTime: "14:00",
           endTime: "15:00",
+          hasOverlap: false,
         },
         {
           id: 8,
@@ -122,6 +123,7 @@ const interviewing = detail({
           date: "2027-01-09",
           startTime: null,
           endTime: null,
+          hasOverlap: false,
         },
       ],
     },
@@ -218,6 +220,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -444,7 +447,10 @@ describe("붙인 문서", () => {
 
     expect(screen.getByText("지원한 공고라 고칠 수 없어요")).toBeTruthy();
     expect(screen.getByText("상태를 '준비 중'으로 되돌리면 다시 고칠 수 있어요.")).toBeTruthy();
-    for (const name of [/추가$/, "바꾸기", "떼기", "새 버전 올리기"]) noButton(name);
+    const documents = within(screen.getByRole("region", { name: "붙인 문서" }));
+    for (const name of [/추가$/, "바꾸기", "떼기", "새 버전 올리기"]) {
+      expect(documents.queryByRole("button", { name })).toBeNull();
+    }
     expect(button("이력서 v2 파일 받기")).toBeTruthy();
   });
 
@@ -1111,5 +1117,249 @@ describe("지원 삭제", () => {
     await told("잠시 뒤에 다시 시도해 주세요.");
     expect(dialogs()).toHaveLength(1);
     expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("일정", () => {
+  const field = (name: RegExp) => within(dialog()).getByLabelText<HTMLInputElement>(name);
+
+  it("현재 상태 줄에서만 추가하고, 면접과 한국 날짜의 오늘이 채워져 있다", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime("2026-12-31T15:30:00Z");
+    await open(interviewing);
+
+    expect(within(steps()[2]).getByRole("button", { name: "일정 추가" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "일정 추가" })).toHaveLength(1);
+    fireEvent.click(button("일정 추가"));
+
+    expect(within(dialog()).getByRole("heading", { name: "일정 추가" })).toBeTruthy();
+    expect(dialog().textContent).toContain("토스, 서버 개발자, 면접 단계");
+    expect(field(/^종류/).value).toBe("INTERVIEW");
+    expect(field(/^날짜/).value).toBe("2027-01-01");
+  });
+
+  const ADD = "POST /applications/1/schedules";
+  const created = {
+    id: 9,
+    kind: "INTERVIEW",
+    title: "토스 면접",
+    date: "2027-01-12",
+    startTime: null,
+    endTime: null,
+    hasOverlap: false,
+  } as const;
+  const saved = (overlaps: object[] = []) => ok({ schedule: created, overlaps });
+  const added = detail({ timeline: [{ ...prepared, schedules: [created] }] });
+  const fill = (name: RegExp, value: string) =>
+    fireEvent.change(field(name), { target: { value } });
+  const openAdd = async (answers: Record<string, Answer>) => {
+    let current = detail();
+    const calls = await open(current, {
+      "GET /applications/1": () => ok(current),
+      ...answers,
+    });
+    fireEvent.click(button("일정 추가"));
+    return { calls, change: (next: ApplicationDetail) => (current = next) };
+  };
+
+  it("저장하면 빈 제목과 시간은 null 로 보내고, 창을 닫고 새 일정을 보여 준다", async () => {
+    const { calls, change } = await openAdd({ [ADD]: () => saved() });
+    change(added);
+    fill(/^날짜/, "2027-01-12");
+
+    press("저장");
+
+    await told("일정을 추가했어요");
+    expect(changes(calls)).toEqual([
+      [ADD, { kind: "INTERVIEW", title: null, date: "2027-01-12", startTime: null, endTime: null }],
+    ]);
+    expect(dialogs()).toEqual([]);
+    await waitFor(() => expect(steps()[0].textContent).toContain("토스 면접"));
+  });
+
+  const other = (id: number, title: string) => ({
+    id,
+    title,
+    startTime: "14:00",
+    endTime: "15:00",
+  });
+
+  it.each([
+    [[other(3, "과제")], "'과제' 일정과 시간이 겹쳐요"],
+    [[other(3, "과제"), other(4, "면접"), other(5, "기타")], "'과제' 외 2개 일정과 시간이 겹쳐요"],
+  ])("겹치는 일정이 있으면 저장한 뒤 알린다: %#", async (overlaps, message) => {
+    await openAdd({ [ADD]: () => saved(overlaps) });
+
+    press("저장");
+
+    await told(message);
+    expect(dialogs()).toEqual([]);
+  });
+
+  it.each([
+    ["", "15:00", "끝 시간을 넣으려면 시작 시간도 넣어 주세요"],
+    ["15:00", "15:00", "끝 시간은 시작 시간보다 늦어야 해요"],
+    ["15:00", "14:00", "끝 시간은 시작 시간보다 늦어야 해요"],
+  ])("시간이 맞지 않으면(%s~%s) 알리고 보내지 않는다", async (start, end, message) => {
+    const { calls } = await openAdd({});
+    fill(/^시작 시간/, start);
+    fill(/^끝 시간/, end);
+
+    press("저장");
+
+    await told(message);
+    expect(changes(calls)).toEqual([]);
+    expect(dialogs()).toHaveLength(1);
+  });
+
+  const past = {
+    id: 7,
+    kind: "CODING_TEST",
+    title: "토스 과제",
+    date: "2027-01-07",
+    startTime: "14:00",
+    endTime: "15:00",
+    hasOverlap: false,
+  } as const;
+  const withPast = (schedule: object = past) =>
+    detail({
+      status: "APPLIED",
+      documentsLocked: true,
+      timeline: [
+        { ...prepared, isCurrent: undefined, schedules: [schedule as typeof past] },
+        { ...prepared, historyId: 101, status: "APPLIED" },
+      ],
+    });
+  const EDIT = "PATCH /schedules/7";
+  const openEdit = async (answers: Record<string, Answer> = {}) => {
+    let current = withPast();
+    const calls = await open(current, {
+      "GET /applications/1": () => ok(current),
+      ...answers,
+    });
+    fireEvent.click(button(/토스 과제/));
+    return { calls, change: (next: ApplicationDetail) => (current = next) };
+  };
+
+  it("지난 단계의 일정도 눌러 고치고, 지운 시간은 null 로 보낸다", async () => {
+    const cleared = { ...past, startTime: null, endTime: null };
+    const { calls, change } = await openEdit({
+      [EDIT]: () => ok({ schedule: cleared, overlaps: [] }),
+    });
+
+    expect(within(dialog()).getByRole("heading", { name: "일정 고치기" })).toBeTruthy();
+    expect(dialog().textContent).toContain("토스, 서버 개발자, 준비 중 단계");
+    expect(field(/^종류/).value).toBe("CODING_TEST");
+    expect(field(/^날짜/).value).toBe("2027-01-07");
+    expect(field(/^제목/).value).toBe("토스 과제");
+    expect(field(/^시작 시간/).value).toBe("14:00");
+    expect(field(/^끝 시간/).value).toBe("15:00");
+
+    change(withPast(cleared));
+    fill(/^시작 시간/, "");
+    fill(/^끝 시간/, "");
+    press("저장");
+
+    await told("일정을 고쳤어요");
+    expect(changes(calls)).toEqual([
+      [
+        EDIT,
+        {
+          kind: "CODING_TEST",
+          title: "토스 과제",
+          date: "2027-01-07",
+          startTime: null,
+          endTime: null,
+        },
+      ],
+    ]);
+    expect(dialogs()).toEqual([]);
+    await waitFor(() => expect(steps()[0].textContent).toContain("시간 미정"));
+  });
+
+  it("다른 일정과 시간이 겹치는 줄에만 표시한다", async () => {
+    const schedules = [
+      { ...past, hasOverlap: true },
+      { ...past, id: 8, title: "당근 면접", hasOverlap: false },
+    ];
+    await open(detail({ timeline: [{ ...prepared, schedules }] }));
+
+    expect(button(/토스 과제/).textContent).toContain("시간 겹침");
+    expect(button(/당근 면접/).textContent).not.toContain("시간 겹침");
+  });
+
+  const REMOVE_SCHEDULE = "DELETE /schedules/7";
+
+  it("삭제는 한 번 더 묻고, 취소하면 보내지 않는다", async () => {
+    const { calls } = await openEdit();
+
+    press("삭제");
+
+    expect(within(dialog()).getByRole("heading", { name: "일정을 지울까요?" })).toBeTruthy();
+    expect(dialog().textContent).toContain("'토스 과제' 일정이 진행 단계와 달력에서 사라져요.");
+    press("취소");
+    expect(changes(calls)).toEqual([]);
+    expect(dialogs()).toHaveLength(1);
+  });
+
+  it.each([
+    ["지우면", () => new Response(null, { status: 204 })],
+    ["이미 지워졌어도", () => fail(404, "NOT_FOUND", "찾을 수 없어요.")],
+  ])("%s 지운 것으로 알리고 일정이 사라진다", async (_, answer) => {
+    const { calls, change } = await openEdit({ [REMOVE_SCHEDULE]: answer });
+    change(detail());
+
+    press("삭제");
+    press("삭제");
+
+    await told("일정을 지웠어요");
+    expect(changes(calls)).toEqual([[REMOVE_SCHEDULE, undefined]]);
+    expect(dialogs()).toEqual([]);
+    await waitFor(() => expect(screen.queryByText("토스 과제")).toBeNull());
+  });
+
+  it("연달아 눌러도 한 번만 보내고, 실패하면 이유를 알리고 창과 입력을 남긴다", async () => {
+    const held = hold();
+    const { calls } = await openAdd({ [ADD]: held.wait });
+    fill(/^제목/, "1차 면접");
+
+    press("저장");
+    press("저장");
+    await waitFor(() => expect(changes(calls)).toHaveLength(1));
+    fireEvent(dialog(), new Event("cancel", { cancelable: true }));
+    press("취소");
+    expect(dialogs()).toHaveLength(1);
+    await held.answer(fail(500, "INTERNAL_ERROR", "잠시 뒤에 다시 시도해 주세요."));
+
+    await told("잠시 뒤에 다시 시도해 주세요.");
+    expect(changes(calls)).toHaveLength(1);
+    expect(field(/^제목/).value).toBe("1차 면접");
+  });
+
+  it("추가 요청의 답을 받지 못하면 창을 닫고 확인하라고 알리고 지원을 새로 받는다", async () => {
+    const { calls, change } = await openAdd({
+      [ADD]: () => Promise.reject(new TypeError("network")),
+    });
+    change(added);
+
+    press("저장");
+
+    await told("서버의 답을 받지 못했어요. 이미 추가됐을 수 있으니 진행 단계를 확인해 주세요");
+    expect(changes(calls)).toHaveLength(1);
+    expect(dialogs()).toEqual([]);
+    await waitFor(() => expect(steps()[0].textContent).toContain("토스 면접"));
+  });
+
+  it("고치기의 답을 기다리는 동안에는 삭제를 묻지 않는다", async () => {
+    const held = hold();
+    const { calls } = await openEdit({ [EDIT]: held.wait });
+
+    press("저장");
+    await waitFor(() => expect(changes(calls)).toHaveLength(1));
+    press("삭제");
+
+    expect(dialogs()).toHaveLength(1);
+    await held.answer(ok({ schedule: past, overlaps: [] }));
   });
 });
