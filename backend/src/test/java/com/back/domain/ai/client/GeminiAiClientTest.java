@@ -192,13 +192,17 @@ class GeminiAiClientTest {
 
     @Test
     @DisplayName("다시 부르려고 쉬는 동안 멈추라고 하면 더 부르지 않는다. 전체 제한 시간은 이렇게 지킨다")
-    void stopsWhileWaiting() throws Exception {
+    void stopsWhileWaiting(CapturedOutput output) throws Exception {
         status = 503;
         response = "{}";
         GeminiAiClient client = client(Duration.ofSeconds(5), Duration.ofSeconds(30));
         FutureTask<AiReply> task = new FutureTask<>(() -> client.ask(prompt));
         Thread thread = Thread.ofVirtual().start(task);
-        while (requests.get() == 0) {
+        // 상태 번호 로그는 답을 받은 뒤에 남는다. 그 뒤 시간을 정해 멈춰 있으면 쉬는 중이다.
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (!(output.getAll().contains("status=503") && thread.getState() == Thread.State.TIMED_WAITING)) {
+            assertThat(task.isDone()).as("쉬기 전에 끝남").isFalse();
+            assertThat(System.nanoTime()).as("5초 안에 쉬지 않음").isLessThan(deadline);
             Thread.sleep(5);
         }
 
