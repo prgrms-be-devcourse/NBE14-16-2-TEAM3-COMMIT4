@@ -610,6 +610,62 @@ describe("문서 붙이기와 떼기", () => {
     ]);
   });
 
+  describe("베이스 문서에 새 버전을 올린 뒤 창을 다시 열 때", () => {
+    const newer = {
+      ...baseResume,
+      versionCount: 4,
+      latestVersion: { ...baseResume.latestVersion, id: 42, versionNo: 4, fileName: "v4.pdf" },
+    };
+    const rows = () =>
+      within(dialog())
+        .getAllByRole("button", { name: / v\d/ })
+        .map((choice) => choice.querySelector(".row")!.textContent);
+
+    /** 창을 열어 v3 를 받아 두고 닫은 뒤, 목록과 베이스의 답을 바꾸고 다시 연다. */
+    async function reopen(items: object[], nextCursor: string | null, answer: Answer) {
+      let list = () => ok({ items: [baseResume], nextCursor: null, hasNext: false });
+      let lookup: Answer = bases(3);
+      const calls = await open(detail(), {
+        ...picker(),
+        "GET /documents": () => list(),
+        "GET /base-documents": (query) => lookup(query),
+      });
+      fireEvent.click(button("이력서 추가"));
+      await within(dialog()).findByText("베이스 v3");
+      press("취소");
+
+      list = () => ok({ items, nextCursor, hasNext: nextCursor !== null });
+      lookup = answer;
+      calls.length = 0;
+      fireEvent.click(button("이력서 추가"));
+      await waitFor(() => expect(calls.map(({ key }) => key)).toContain("GET /base-documents"));
+    }
+
+    it("베이스를 기다리는 동안에도, 받은 뒤에도 목록의 최신 버전을 보여 준다", async () => {
+      const held = hold();
+      await reopen([newer], null, held.wait);
+      await within(dialog()).findByRole("button", { name: /이력서 v4/ });
+      expect(rows()).toEqual(["백엔드 이력서 v4"]);
+
+      // 문서 조회는 아직 v3 까지만 답한다.
+      await held.answer(bases(3)());
+      await within(dialog()).findByText("베이스 v3");
+      expect(rows()).toEqual(["백엔드 이력서 v4베이스 v3"]);
+    });
+
+    it("베이스를 다시 조회하지 못하면 전에 받은 베이스를 쓰지 않는다", async () => {
+      await reopen([newer], null, () => fail(500, "INTERNAL_ERROR", "못 읽었어요"));
+      await within(dialog()).findByRole("button", { name: /이력서 v4/ });
+      await waitFor(() => expect(rows()).toEqual(["백엔드 이력서 v4"]));
+    });
+
+    it("베이스가 다음 쪽으로 밀렸고 다시 조회하지 못하면, 받은 목록만 보여 준다", async () => {
+      await reopen([myResume(20)], "201", () => fail(500, "INTERNAL_ERROR", "못 읽었어요"));
+      await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
+      await waitFor(() => expect(rows()).toEqual(["이력서20 v1"]));
+    });
+  });
+
   describe("베이스보다 최근에 올린 문서가 한 쪽을 넘을 때", () => {
     const firstPage = () =>
       ok({ items: [myResume(30), myResume(20)], nextCursor: "201", hasNext: true });

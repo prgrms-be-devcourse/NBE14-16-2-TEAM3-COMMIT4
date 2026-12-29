@@ -145,11 +145,7 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
   });
   const received = list.data?.pages.flatMap((page) => page.items) ?? [];
   // 목록은 어느 버전이 베이스인지 주지 않아서 따로 조회한다.
-  const {
-    data: base,
-    isPending,
-    isFetchedAfterMount,
-  } = useQuery({
+  const { data, isSuccess, isFetchedAfterMount } = useQuery({
     queryKey: ["documents", "base", docType],
     queryFn: ({ signal }) => fetchBase(docType, signal),
     retry: retryServerError,
@@ -162,10 +158,16 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
   // 서버는 최근에 올린 순으로 줘서, 베이스가 아직 받지 않은 쪽에 있을 수 있다.
   const baseMissing = list.hasNextPage && !received.some(({ isBase }) => isBase);
   // 고르려는 순간 베이스가 끼어들어 목록이 밀리지 않게 기다린다. 실패한 뒤 다시 불러올 때는 보던 목록을 남긴다.
-  if (baseMissing && isPending && !isFetchedAfterMount) return <Loading />;
+  if (baseMissing && !isFetchedAfterMount) return <Loading />;
 
+  // 전에 받아 둔 베이스는 그새 바뀌었을 수 있어서, 창을 연 뒤 조회에 성공한 것만 쓴다.
+  const base = isSuccess && isFetchedAfterMount ? data : null;
+  // 목록에도 있는 문서면 최신 버전은 목록의 것을 쓴다.
   const documents: MyDocumentSummary[] = base
-    ? [base, ...received.filter(({ id }) => id !== base.id)]
+    ? [
+        { ...base, ...received.find(({ id }) => id === base.id) },
+        ...received.filter(({ id }) => id !== base.id),
+      ]
     : received.sort((a, b) => Number(b.isBase) - Number(a.isBase));
   if (documents.length === 0) {
     return (
