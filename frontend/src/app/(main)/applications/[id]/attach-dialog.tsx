@@ -145,11 +145,13 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
   });
   const received = list.data?.pages.flatMap((page) => page.items) ?? [];
   // 목록은 어느 버전이 베이스인지 주지 않아서 따로 조회한다.
-  const { data, isSuccess, isFetchedAfterMount } = useQuery({
+  const { data: base, isFetchedAfterMount } = useQuery({
     queryKey: ["documents", "base", docType],
     queryFn: ({ signal }) => fetchBase(docType, signal),
     retry: retryServerError,
     staleTime: 0,
+    // 그새 바뀌었을 수 있어서, 창을 다시 열 때 전에 받은 것을 쓰지 않는다.
+    gcTime: 0,
   });
 
   if (!list.data) {
@@ -160,8 +162,6 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
   // 고르려는 순간 베이스가 끼어들어 목록이 밀리지 않게 기다린다. 실패한 뒤 다시 불러올 때는 보던 목록을 남긴다.
   if (baseMissing && !isFetchedAfterMount) return <Loading />;
 
-  // 전에 받아 둔 베이스는 그새 바뀌었을 수 있어서, 창을 연 뒤 조회에 성공한 것만 쓴다.
-  const base = isSuccess && isFetchedAfterMount ? data : null;
   // 목록에도 있는 문서면 최신 버전은 목록의 것을 쓴다.
   const documents: MyDocumentSummary[] = base
     ? [

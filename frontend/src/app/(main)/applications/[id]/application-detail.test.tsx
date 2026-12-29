@@ -639,6 +639,8 @@ describe("문서 붙이기와 떼기", () => {
       fireEvent.click(button("이력서 추가"));
       await within(dialog()).findByText("베이스 v3");
       press("취소");
+      // 닫은 창의 캐시는 다음 차례에 지워진다.
+      await act(() => new Promise((resolve) => setTimeout(resolve)));
 
       list = () => ok({ items, nextCursor, hasNext: nextCursor !== null });
       lookup = answer;
@@ -728,6 +730,27 @@ describe("문서 붙이기와 떼기", () => {
         "이력서20 v1",
         "이력서15 v1",
       ]);
+    });
+
+    it("창을 보는 중에 베이스를 다시 조회하지 못해도 보던 베이스를 남긴다", async () => {
+      let lookup: Answer = bases(3);
+      const calls = await open(detail(), {
+        ...paged,
+        "GET /base-documents": (query) => lookup(query),
+        "PUT /applications/1/documents/RESUME": () => fail(409, "CONFLICT", "붙이지 못했어요."),
+      });
+      fireEvent.click(button("이력서 추가"));
+      await within(dialog()).findByText("베이스 v3");
+
+      lookup = () => fail(404, "NOT_FOUND", "찾을 수 없어요.");
+      calls.length = 0;
+      // 붙이지 못하면 창을 둔 채 문서를 새로 받는다.
+      press(/이력서20 v1/);
+      await told("붙이지 못했어요.");
+      await waitFor(() => expect(calls.map(({ key }) => key)).toContain("GET /base-documents"));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(choices()).toEqual(["백엔드 이력서 v3", "이력서30 v1", "이력서20 v1"]);
+      expect(within(dialog()).getByText("베이스 v3")).toBeTruthy();
     });
 
     it.each<[string, Record<string, Answer>, string]>([
