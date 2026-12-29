@@ -8,8 +8,12 @@ import com.back.domain.reference.entity.JobCategory;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -53,14 +57,25 @@ record RequirementAnswer(
                 .orElse(null);
     }
 
+    /** 버리는 까닭. 로그에 남기므로 글은 담지 않는다. 항목 번호는 0부터 세고, copied 는 원문과 겹친 글자 수다(겹침 검사가 아니면 null). */
+    record Rejection(Check check, List<Integer> items, Integer copied) {}
+
+    enum Check {
+        TOO_LONG,
+        CONTACT,
+        COPIED,
+        COPIED_TOGETHER
+    }
+
     /**
-     * 답의 문장을 남겨도 되는지. 요건은 다른 사람에게도 보일 수 있어, 문장이 길거나 원문을 그대로 옮겼거나 연락처가 들어 있으면 안 된다.
-     * 여러 항목에 나눠 옮긴 것도 원문에서 이어지는 자리를 덮으면 옮긴 것으로 본다. 다만 원문에서 나열한 짧은 항목 하나와 똑같은 문장은 세지 않는다. 사람 이름은
-     * 여기서 거르지 못한다.
+     * 답의 문장을 남기면 안 되는 까닭. 비었으면 남겨도 된다. 요건은 다른 사람에게도 보일 수 있어, 문장이 길거나 원문을 그대로 옮겼거나 연락처가 들어 있으면 안
+     * 된다. 여러 항목에 나눠 옮긴 것도 원문에서 이어지는 자리를 덮으면 옮긴 것으로 본다. 다만 원문에서 나열한 짧은 항목 하나와 똑같은 문장은 세지 않는다. 사람
+     * 이름은 여기서 거르지 못한다.
      */
-    boolean isRewrittenFrom(String source) {
+    List<Rejection> rejections(String source) {
         String compactSource = compact(source);
-        boolean[] copied = new boolean[compactSource.length()];
+        // 항목마다 그 문장이 원문에서 덮는 자리
+        Map<Integer, BitSet> covered = new LinkedHashMap<>();
         // 자격 글은 표시 없이 줄만 나눠 오기도 해, 한 문장이 이어지는 줄이 아니면 줄마다 나열한 항목으로 본다.
         Set<String> listed = CONTINUED_LINE
                 .matcher(source)
@@ -70,31 +85,54 @@ record RequirementAnswer(
                 .map(segment -> compact(NUMBERING.matcher(segment).replaceFirst("")))
                 .filter(segment -> segment.length() <= MAX_LISTED)
                 .collect(Collectors.toSet());
-        for (Item item : requirements) {
-            String content = item.content();
-            if (content.length() > MAX_CONTENT || ContactRemover.containsContact(content)) {
-                return false;
+        List<Rejection> rejections = new ArrayList<>();
+        for (int index = 0; index < requirements.size(); index++) {
+            String content = requirements.get(index).content();
+            int found = rejections.size();
+            if (content.length() > MAX_CONTENT) {
+                rejections.add(new Rejection(Check.TOO_LONG, List.of(index), null));
+            }
+            if (ContactRemover.containsContact(content)) {
+                rejections.add(new Rejection(Check.CONTACT, List.of(index), null));
             }
             String compact = compact(content);
-            for (int start = 0; start + MAX_COPIED < compact.length(); start++) {
-                if (compactSource.contains(compact.substring(start, start + MAX_COPIED + 1))) {
-                    return false;
-                }
+            int longest = longestCopied(compact, compactSource);
+            if (longest > MAX_COPIED) {
+                rejections.add(new Rejection(Check.COPIED, List.of(index), longest));
             }
-            if (!compact.isEmpty() && !listed.contains(compact)) {
+            // 이미 걸린 항목은 여러 항목이 이어지는지 볼 때 넣지 않는다.
+            if (rejections.size() == found && !compact.isEmpty() && !listed.contains(compact)) {
                 for (int at = compactSource.indexOf(compact); at >= 0; at = compactSource.indexOf(compact, at + 1)) {
-                    Arrays.fill(copied, at, at + compact.length(), true);
+                    covered.computeIfAbsent(index, key -> new BitSet()).set(at, at + compact.length());
                 }
             }
         }
-        int run = 0;
-        for (boolean each : copied) {
-            run = each ? run + 1 : 0;
-            if (run > MAX_COPIED) {
-                return false;
+        BitSet copied = new BitSet();
+        covered.values().forEach(copied::or);
+        for (int start = copied.nextSetBit(0); start >= 0; start = copied.nextSetBit(copied.nextClearBit(start))) {
+            int end = copied.nextClearBit(start);
+            if (end - start > MAX_COPIED) {
+                BitSet run = new BitSet();
+                run.set(start, end);
+                List<Integer> items = covered.entrySet().stream()
+                        .filter(entry -> entry.getValue().intersects(run))
+                        .map(Map.Entry::getKey)
+                        .toList();
+                rejections.add(new Rejection(Check.COPIED_TOGETHER, items, end - start));
             }
         }
-        return true;
+        return rejections;
+    }
+
+    private static int longestCopied(String content, String source) {
+        int longest = 0;
+        for (int start = 0; start + longest < content.length(); start++) {
+            while (start + longest < content.length()
+                    && source.contains(content.substring(start, start + longest + 1))) {
+                longest++;
+            }
+        }
+        return longest;
     }
 
     private static String compact(String value) {

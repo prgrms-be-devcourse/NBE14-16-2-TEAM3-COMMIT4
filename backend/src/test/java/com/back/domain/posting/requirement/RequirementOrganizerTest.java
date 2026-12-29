@@ -42,12 +42,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -55,6 +58,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
 @Import(RequirementOrganizers.class)
 class RequirementOrganizerTest {
 
@@ -323,6 +327,70 @@ class RequirementOrganizerTest {
         assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
 
         assertThat(fixture.requirements(postingId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("버린 답은 걸린 항목마다 공고 번호, 검사 이름, 항목 번호, 겹친 글자 수를 남기고 글은 남기지 않는다")
+    void logsWhyAnswerWasRejected(CapturedOutput output) {
+        // 띄어쓰기를 빼면 40글자다.
+        String copied = "가나다라마바사아자차 카타파하거너더러머버 서어저처커터퍼허고노 도로모보소오조초코토";
+        String tooLong = "긴문장표시" + "길".repeat(80);
+        Long postingId = fixture.imported(userId, URL, BODY + "\n" + copied + "입니다");
+        aiClient.reply(requirements("통과하는 항목", tooLong, "문의 홍길동 팀장", copied, copied + "길".repeat(50)));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(output)
+                .contains(
+                        "공고=" + postingId + ", 검사=TOO_LONG, 항목=[1], 겹친 글자=-",
+                        "공고=" + postingId + ", 검사=CONTACT, 항목=[2], 겹친 글자=-",
+                        "공고=" + postingId + ", 검사=COPIED, 항목=[3], 겹친 글자=40",
+                        "공고=" + postingId + ", 검사=TOO_LONG, 항목=[4], 겹친 글자=-",
+                        "공고=" + postingId + ", 검사=COPIED, 항목=[4], 겹친 글자=40")
+                .doesNotContain("긴문장표시", "홍길동", "가나다라", "통과하는 항목", "총무를 뽑습니다");
+    }
+
+    @Test
+    @DisplayName("여러 항목에 나눠 옮긴 답은 이어진 항목 번호와 겹친 글자 수를 남긴다")
+    void logsItemsCopiedTogether(CapturedOutput output) {
+        // 띄어쓰기를 빼면 20글자씩, 이어서 40글자다.
+        String first = "가나다라마바사아자차 카타파하거너더러머버";
+        String second = "서어저처커터퍼허고노 도로모보소오조초코토";
+        Long postingId = fixture.imported(userId, URL, BODY + "\n" + first + " " + second + "입니다");
+        aiClient.reply(requirements(first, "통과하는 항목", second));
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(output)
+                .contains("공고=" + postingId + ", 검사=COPIED_TOGETHER, 항목=[0, 2], 겹친 글자=40")
+                .doesNotContain("가나다라", "서어저처", "통과하는 항목");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            quoteCharacter = '`',
+            value = {
+                // 칸에 정해 둔 값이 아닌 것
+                "`{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"가\"}, {\"kind\": \"답표시\", \"content\": \"나\"}]}`;`검사=InvalidFormatException, 칸=requirements[1].kind`",
+                "`{\"minCareerYears\": \"답표시\", \"requirements\": []}`;`검사=InvalidFormatException, 칸=minCareerYears`",
+                // 중간에 끊긴 JSON
+                "`{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \"답표시`;`검사=UnexpectedEndOfInputException, 칸=requirements[0].content`",
+                "`답표시`;`검사=StreamReadException, 칸=-`",
+                "`[\"답표시\"]`;`검사=MismatchedInputException, 칸=-`",
+                "`null`;`검사=NO_ANSWER, 칸=-`",
+                // 읽었지만 모양 검사에 걸린 것
+                "`{\"requirements\": [{\"kind\": \"REQUIRED\", \"content\": \" \"}]}`;`검사=NotBlank, 칸=requirements[0].content`",
+                "`{\"답표시\": 1}`;`검사=NotNull, 칸=requirements`"
+            })
+    @DisplayName("읽지 못했거나 모양이 틀린 답은 공고 번호, 검사 이름, 칸 경로를 남기고 답의 글은 남기지 않는다")
+    void logsWhereAnswerWasUnreadable(String json, String reason, CapturedOutput output) {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(json);
+
+        assertThat(organize(postingId)).isEqualTo(Outcome.FAILED);
+
+        assertThat(output).contains("공고=" + postingId + ", " + reason).doesNotContain("답표시");
     }
 
     @ParameterizedTest

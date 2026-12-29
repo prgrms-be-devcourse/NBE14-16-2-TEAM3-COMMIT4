@@ -45,6 +45,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -55,6 +56,7 @@ import org.springframework.transaction.support.TransactionOperations;
  *
  * <p>AI 를 기다리는 동안 DB 연결을 붙잡지 않으려고 트랜잭션 밖에서 부른다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RequirementOrganizer {
@@ -312,7 +314,16 @@ public class RequirementOrganizer {
                 INSTRUCTIONS,
                 content,
                 RequirementAnswer.class,
-                answer -> answer.isRewrittenFrom(content));
+                answer -> {
+                    List<RequirementAnswer.Rejection> rejections = answer.rejections(content);
+                    rejections.forEach(rejection -> log.warn(
+                            "AI 가 정리한 요건을 버림: 공고={}, 검사={}, 항목={}, 겹친 글자={}",
+                            target.id(),
+                            rejection.check(),
+                            rejection.items(),
+                            Objects.toString(rejection.copied(), "-")));
+                    return rejections.isEmpty();
+                });
         try {
             aiCallService.call(request, () -> takeCollectedSlot(target), answer -> {
                 save(target, answer);
