@@ -59,7 +59,11 @@ function ApplicationViews() {
       <ConfirmDialog
         open={asking !== null}
         onClose={statusChange.cancel}
-        title={asking ? `'${APPLICATION_STATUSES[asking.to].name}'(으)로 바꿀까요?` : ""}
+        title={
+          asking
+            ? `'${asking.application.posting.companyName}' 지원을 '${APPLICATION_STATUSES[asking.to].name}'(으)로 바꿀까요?`
+            : ""
+        }
         description={
           <>
             {asking?.noDocuments && (

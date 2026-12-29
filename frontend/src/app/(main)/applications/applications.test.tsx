@@ -398,7 +398,9 @@ describe("지원 현황", () => {
 
     drag("회사1", "지원 완료");
     const asked = within(dialog()!);
-    expect(asked.getByRole("heading").textContent).toBe("'지원 완료'(으)로 바꿀까요?");
+    expect(asked.getByRole("heading").textContent).toBe(
+      "'회사1' 지원을 '지원 완료'(으)로 바꿀까요?",
+    );
     expect(dialog()!.textContent).toContain(LOCK_NOTICE);
     expect(dialog()!.textContent).not.toContain(NO_DOCUMENTS);
 
@@ -532,5 +534,100 @@ describe("지원 현황", () => {
     expect(select("회사1").disabled).toBe(true);
     expect(select("회사2").value).toBe("REJECTED");
     expect(select("회사2").disabled).toBe(true);
+  });
+
+  it.each(["보드", "목록"])(
+    "%s에서 바꾼 뒤 새로 받기만 실패하면 따로 알리고, 두 보기 모두 새 상태로 다룬다",
+    async (view) => {
+      let failing = false;
+      const items = [app(1, { status: "INTERVIEW", documents: attached })];
+      const read = (response: () => Response) => () =>
+        failing ? fail(500, "INTERNAL_ERROR", "못 읽었어요") : response();
+      const calls = server({
+        "GET /applications/board": read(() => board(...items)),
+        "GET /applications": read(() => page(items, { INTERVIEW: 1 })),
+        "PATCH /applications/1/status": () => {
+          failing = true;
+          return ok({});
+        },
+      });
+      show();
+      const select = () =>
+        screen.findByRole<HTMLSelectElement>("combobox", { name: "회사1 지원 상태 바꾸기" });
+      // 두 보기가 모두 옛 상태를 받아 둔 채로 바꾼다.
+      await select();
+      await openList();
+      await select();
+      fireEvent.click(button(view));
+
+      fireEvent.change(await select(), { target: { value: "PREPARING" } });
+      const notice = "'준비 중'(으)로 바꿨어요. 지원 현황은 새로 불러오지 못했어요";
+      await waitFor(async () => expect((await select()).disabled).toBe(false));
+      expect.soft((await select()).value).toBe("PREPARING");
+      expect.soft(screen.queryAllByText(notice)).not.toEqual([]);
+
+      fireEvent.change(await select(), { target: { value: "APPLIED" } });
+      expect.soft(dialog()?.textContent ?? "").toContain(LOCK_NOTICE);
+      expect.soft(patches(calls)).toHaveLength(1);
+
+      fireEvent.click(button(view === "보드" ? "목록" : "보드"));
+      expect.soft((await select()).value).toBe("PREPARING");
+    },
+  );
+
+  it("처음 받는 목록의 답이 늦게 와도 옛 상태로 덮지 않고, 실패했다고 알리지 않는다", async () => {
+    const changes = [hold(), hold()];
+    const lates = [hold(), hold()];
+    const before = [app(1, { status: "APPLIED" }), app(2, { status: "APPLIED" })];
+    const after = [app(1, { status: "INTERVIEW" }), app(2, { status: "REJECTED" })];
+    const lists = lates.map(({ wait }) => wait);
+    server({
+      "GET /applications/board": () => board(...before),
+      "GET /applications": () => lists.shift()?.() ?? page(after, { INTERVIEW: 1, REJECTED: 1 }),
+      "PATCH /applications/1/status": changes[0].wait,
+      "PATCH /applications/2/status": changes[1].wait,
+    });
+    show();
+    await screen.findByRole("link", { name: /회사1/ });
+    drag("회사1", "면접");
+    drag("회사2", "불합격");
+    await openList();
+
+    await changes[0].answer(ok({}));
+    await changes[1].answer(ok({}));
+    for (const late of lates) await late.answer(page(before, { APPLIED: 2 }));
+
+    const selects = await screen.findAllByRole<HTMLSelectElement>("combobox");
+    await waitFor(() => expect(selects.some((select) => select.disabled)).toBe(false));
+    expect(selects.map((select) => select.value)).toEqual(["INTERVIEW", "REJECTED"]);
+    expect(screen.queryAllByText(/불러오지 못했어요/)).toEqual([]);
+  });
+
+  it("함께 바꾼 카드는 먼저 떠난 조회가 늦게 오고 다음 조회가 실패해도 모두 새 칸에 남는다", async () => {
+    const changes = [hold(), hold()];
+    const late = hold();
+    const items = [app(1, { status: "APPLIED" }), app(2, { status: "APPLIED" })];
+    const boards = [() => board(...items), late.wait];
+    server({
+      "GET /applications/board": () =>
+        boards.shift()?.() ?? fail(500, "INTERNAL_ERROR", "못 읽었어요"),
+      "PATCH /applications/1/status": changes[0].wait,
+      "PATCH /applications/2/status": changes[1].wait,
+    });
+    show();
+    await screen.findByRole("link", { name: /회사1/ });
+    drag("회사1", "면접");
+    drag("회사2", "불합격");
+    await waitFor(() => expect(companiesIn("불합격")).toEqual(["회사2"]));
+
+    await changes[0].answer(ok({}));
+    await changes[1].answer(ok({}));
+    await late.answer(board(app(1, { status: "INTERVIEW" }), items[1]));
+
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: /회사2/ }).matches(":disabled")).toBe(false),
+    );
+    expect(companiesIn("면접")).toEqual(["회사1"]);
+    expect(companiesIn("불합격")).toEqual(["회사2"]);
   });
 });
