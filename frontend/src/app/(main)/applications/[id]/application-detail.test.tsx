@@ -858,3 +858,131 @@ describe("새 버전 올리기와 베이스에 반영", () => {
     expect(applies(calls)).toHaveLength(2);
   });
 });
+
+describe("맞춤 서류 분석", () => {
+  it("분석 버튼과 지난 결과를 보여 주고 결과 화면으로 잇는다. 분석하지 못한 것은 분석 불가로 적는다", async () => {
+    await open(
+      detail({
+        analyses: [
+          {
+            id: 32,
+            requiredMatchRate: null,
+            verdict: null,
+            createdAt: "2026-12-22T10:00:00+09:00",
+          },
+          {
+            id: 31,
+            requiredMatchRate: 75,
+            verdict: "GOOD",
+            createdAt: "2026-12-21T10:00:00+09:00",
+          },
+        ],
+      }),
+    );
+
+    const card = within(screen.getByRole("region", { name: "맞춤 서류 분석" }));
+    expect(card.getByRole("button", { name: "맞춤 서류 분석하기" })).toBeTruthy();
+    const rows = card.getAllByRole("link");
+    expect(rows.map((row) => [row.getAttribute("href"), row.textContent])).toEqual([
+      ["/analyses/32", "분석하지 못했어요12.22 10:00분석 불가"],
+      ["/analyses/31", "지원하기 좋아요12.21 10:00일치율 75%"],
+    ]);
+  });
+
+  it("분석한 적이 없으면 없다고 알린다", async () => {
+    await open(detail());
+
+    expect(screen.getByText("아직 분석한 결과가 없어요.")).toBeTruthy();
+  });
+});
+
+describe("지원 삭제", () => {
+  const PREVIEW = "GET /applications/1/delete-preview";
+  const REMOVE = "DELETE /applications/1";
+  const counts = (over: object = {}) =>
+    ok({
+      attachedDocumentCount: 1,
+      applicationVersionCount: 2,
+      scheduleCount: 3,
+      historyCount: 4,
+      analysisCount: 5,
+      exclusiveFileCount: 6,
+      ...over,
+    });
+
+  it("함께 지워지는 개수를 알리고, 취소하면 지우지 않는다", async () => {
+    const calls = await open(detail(), { [PREVIEW]: () => counts() });
+
+    fireEvent.click(button("지원 삭제"));
+    await screen.findByText("지원을 지울까요?");
+    expect(dialog().textContent).toContain(
+      "진행 기록 4개, 일정 3개, 붙인 문서 1개, 이 공고에서 고친 버전 2개, 분석 결과 5개가 함께 지워져요.",
+    );
+    expect(dialog().textContent).toContain("이 공고에서만 올린 파일 6개도 지워져요.");
+    expect(dialog().textContent).toContain("내 문서의 파일은 그대로예요.");
+    press("취소");
+    expect(changes(calls)).toEqual([]);
+  });
+
+  it("없는 것은 적지 않고, 지우면 지원 현황으로 간다", async () => {
+    const calls = await open(detail(), {
+      [PREVIEW]: () =>
+        counts({
+          attachedDocumentCount: 0,
+          applicationVersionCount: 0,
+          scheduleCount: 0,
+          historyCount: 1,
+          analysisCount: 0,
+          exclusiveFileCount: 0,
+        }),
+      [REMOVE]: () => new Response(null, { status: 204 }),
+    });
+
+    fireEvent.click(button("지원 삭제"));
+    await screen.findByText("지원을 지울까요?");
+    expect(dialog().textContent).toContain("진행 기록 1개가 함께 지워져요.");
+    expect(dialog().textContent).not.toContain("파일 0개");
+    press("삭제");
+
+    await told("지원을 지웠어요");
+    expect(changes(calls)).toEqual([[REMOVE, undefined]]);
+    expect(router.replace).toHaveBeenCalledWith("/applications");
+  });
+
+  it("그새 다른 곳에서 지웠어도 지운 것으로 보고 지원 현황으로 간다", async () => {
+    await open(detail(), {
+      [PREVIEW]: () => counts(),
+      [REMOVE]: () => fail(404, "NOT_FOUND", "찾을 수 없어요."),
+    });
+
+    fireEvent.click(button("지원 삭제"));
+    await screen.findByText("지원을 지울까요?");
+    press("삭제");
+    await told("지원을 지웠어요");
+    expect(router.replace).toHaveBeenCalledWith("/applications");
+  });
+
+  it("개수를 받지 못하면 묻는 창을 열지 않고 이유를 알린다", async () => {
+    await open(detail(), {
+      [PREVIEW]: () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 다시 시도해 주세요."),
+    });
+
+    fireEvent.click(button("지원 삭제"));
+    await told("잠시 뒤에 다시 시도해 주세요.");
+    expect(dialogs()).toEqual([]);
+  });
+
+  it("지우지 못하면 이유를 알리고 창을 그대로 둔다", async () => {
+    await open(detail(), {
+      [PREVIEW]: () => counts(),
+      [REMOVE]: () => fail(500, "INTERNAL_ERROR", "잠시 뒤에 다시 시도해 주세요."),
+    });
+
+    fireEvent.click(button("지원 삭제"));
+    await screen.findByText("지원을 지울까요?");
+    press("삭제");
+    await told("잠시 뒤에 다시 시도해 주세요.");
+    expect(dialogs()).toHaveLength(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+});

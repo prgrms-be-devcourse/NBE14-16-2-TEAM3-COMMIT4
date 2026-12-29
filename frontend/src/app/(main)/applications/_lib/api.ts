@@ -135,6 +135,27 @@ export function fetchDocumentVersionFile(versionId: number) {
   return apiFetch<Blob>(`/document-versions/${versionId}/file`, { as: "blob" });
 }
 
+/** 지원을 지우면 함께 지워지는 것의 개수 */
+export type DeletePreview = {
+  attachedDocumentCount: number;
+  applicationVersionCount: number;
+  scheduleCount: number;
+  historyCount: number;
+  analysisCount: number;
+  /** 이 지원에서만 쓰는 파일 */
+  exclusiveFileCount: number;
+};
+
+export function fetchDeletePreview(id: number) {
+  return apiFetch<DeletePreview>(`/applications/${id}/delete-preview`, {
+    timeoutMs: QUICK_TIMEOUT_MS,
+  });
+}
+
+export function deleteApplication(id: number) {
+  return apiFetch<void>(`/applications/${id}`, { method: "DELETE", timeoutMs: QUICK_TIMEOUT_MS });
+}
+
 const documentPath = (applicationId: number, docType: DocType) =>
   `/applications/${applicationId}/documents/${docType}`;
 

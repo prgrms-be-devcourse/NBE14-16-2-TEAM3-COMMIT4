@@ -7,7 +7,9 @@ import { PageHead } from "@/components/page-head";
 import { DdayBadge } from "../../jobs/_components/dday-badge";
 import { APPLICATION_STATUSES, deadlineDate } from "../../jobs/_lib/format";
 import type { ApplicationDetail } from "../_lib/api";
+import { AnalysesCard } from "./analyses-card";
 import styles from "./application-detail.module.css";
+import { DeleteCard } from "./delete-card";
 import { DocumentsCard } from "./documents-card";
 import { Timeline } from "./timeline";
 
@@ -41,6 +43,8 @@ export function ApplicationDetailView({
         </div>
         <Timeline application={application} />
         <DocumentsCard application={application} userId={userId} />
+        <AnalysesCard application={application} />
+        <DeleteCard application={application} userId={userId} />
       </div>
     </>
   );
