@@ -2,7 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { PageHead } from "@/components/page-head";
 import { useSession } from "@/lib/auth/session";
@@ -13,7 +14,7 @@ import { CareerNeeded } from "../../jobs/_components/recommended-notice";
 import { retryServerError } from "../../jobs/_lib/api";
 import { deadlineDate, kstDate } from "../../jobs/_lib/format";
 import { type CalendarEvent, type CalendarLayer, fetchCalendar } from "../_lib/api";
-import { monthGrid, monthStart } from "../_lib/dates";
+import { isDate, monthGrid, monthStart } from "../_lib/dates";
 import styles from "./calendar.module.css";
 
 const LAYERS: { layer: CalendarLayer; name: string }[] = [
@@ -60,8 +61,19 @@ export function Calendar() {
 
 function MonthView({ careerFilled }: { careerFilled: boolean }) {
   const today = kstDate(new Date());
+  const asked = useSearchParams().get("date");
   // 보는 달은 고른 날이 든 달이다.
-  const [selected, setSelected] = useState(today);
+  const [selected, setSelected] = useState(asked && isDate(asked) ? asked : today);
+  // Next 는 캘린더를 지우지 않고 숨겨 두어 처음 값만으로는 다시 들어온 날짜를 놓친다.
+  const [followed, setFollowed] = useState(asked);
+  if (asked !== followed) {
+    setFollowed(asked);
+    if (asked && isDate(asked)) setSelected(asked);
+  }
+  // 한 번 쓴 날짜는 주소에서 지워, 뒤로 돌아왔을 때 그 사이에 고른 날이 바뀌지 않게 한다.
+  useEffect(() => {
+    if (asked) window.history.replaceState(null, "", window.location.pathname);
+  }, [asked]);
   const [on, setOn] = useState<Record<CalendarLayer, boolean>>({
     MY: true,
     RECOMMENDED: true,
