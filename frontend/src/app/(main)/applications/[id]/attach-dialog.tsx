@@ -144,7 +144,11 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
   const received = list.data?.pages.flatMap((page) => page.items) ?? [];
   // 서버는 최근에 올린 순으로 줘서, 베이스가 아직 받지 않은 쪽에 있을 수 있다.
   const baseMissing = list.hasNextPage && !received.some(({ isBase }) => isBase);
-  const { data: base } = useQuery({
+  const {
+    data: base,
+    isPending,
+    isFetchedAfterMount,
+  } = useQuery({
     queryKey: ["documents", "base", docType],
     queryFn: ({ signal }) => fetchBase(docType, signal),
     enabled: baseMissing,
@@ -155,6 +159,9 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
   if (!list.data) {
     return list.error ? <LoadFailed error={list.error} onRetry={list.refetch} /> : <Loading />;
   }
+  // 고르려는 순간 베이스가 끼어들어 목록이 밀리지 않게 기다린다. 실패한 뒤 다시 불러올 때는 보던 목록을 남긴다.
+  if (baseMissing && isPending && !isFetchedAfterMount) return <Loading />;
+
   const documents: MyDocumentSummary[] =
     baseMissing && base
       ? [base, ...received.filter(({ id }) => id !== base.id)]

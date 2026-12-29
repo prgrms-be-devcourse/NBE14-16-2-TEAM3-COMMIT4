@@ -572,17 +572,22 @@ describe("문서 붙이기와 떼기", () => {
         .getAllByRole("button", { name: / v\d/ })
         .map((choice) => choice.querySelector("b")!.textContent);
 
-    it("'더 보기'를 누르지 않아도 베이스를 맨 위에 보여 주고 바로 고를 수 있다", async () => {
+    it("베이스까지 받은 뒤 맨 위에 두고 한 번에 보여 주며, 바로 고를 수 있다", async () => {
+      const held = hold();
       const calls = await open(detail(), {
         ...paged,
+        "GET /documents/10": held.wait,
         "PUT /applications/1/documents/RESUME": () => ok(resume),
       });
 
       fireEvent.click(button("이력서 추가"));
+      await waitFor(() => expect(calls.map(({ key }) => key)).toContain("GET /documents/10"));
+      expect(within(dialog()).queryByRole("button", { name: / v\d/ })).toBeNull();
+      expect(within(dialog()).getByRole("status", { name: "불러오는 중" })).toBeTruthy();
+
+      await held.answer(baseVersions());
       await within(dialog()).findByRole("button", { name: /이력서30 v1/ });
-      await waitFor(() =>
-        expect(choices()).toEqual(["백엔드 이력서 v3", "이력서30 v1", "이력서20 v1"]),
-      );
+      expect(choices()).toEqual(["백엔드 이력서 v3", "이력서30 v1", "이력서20 v1"]);
       const base = within(dialog()).getByRole("button", { name: /백엔드 이력서 v3/ });
       expect(base.textContent).toBe("백엔드 이력서 v3베이스resume.pdf12.12 10:00");
 
@@ -642,6 +647,26 @@ describe("문서 붙이기와 떼기", () => {
 
       press(/이력서20 v1/);
       await told("이력서를 붙였어요");
+    });
+
+    it("조회하지 못한 베이스를 다시 불러오는 동안에도 보던 목록을 남긴다", async () => {
+      const held = hold();
+      let answerBases: Answer = () => fail(404, "NOT_FOUND", "찾을 수 없어요.");
+      const calls = await open(detail(), {
+        ...paged,
+        "GET /base-documents": (query) => answerBases(query),
+        "PUT /applications/1/documents/RESUME": () => fail(409, "CONFLICT", "붙이지 못했어요."),
+      });
+      const lookups = () => calls.filter(({ key }) => key === "GET /base-documents");
+
+      fireEvent.click(button("이력서 추가"));
+      await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
+      expect(lookups()).toHaveLength(1);
+      answerBases = held.wait;
+      press(/이력서20 v1/);
+      await told("붙이지 못했어요.");
+      await waitFor(() => expect(lookups()).toHaveLength(2));
+      expect(choices()).toEqual(["이력서30 v1", "이력서20 v1"]);
     });
 
     it("첫 쪽에 베이스가 있으면 따로 조회하지 않는다", async () => {
