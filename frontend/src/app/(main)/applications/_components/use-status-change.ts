@@ -11,10 +11,12 @@ import { useState } from "react";
 import { useToast } from "@/components/toast";
 import { ApiError } from "@/lib/api/client";
 
+import type { DocType } from "../../analyses/_lib/types";
 import { APPLICATION_STATUSES } from "../../jobs/_lib/format";
 import type { ApplicationStatus } from "../../jobs/_lib/types";
 import {
   type ApplicationBoard,
+  type ApplicationDetail,
   type ApplicationList,
   type ApplicationSummary,
   changeStatus,
@@ -22,7 +24,16 @@ import {
   STATUS_ORDER,
 } from "../_lib/api";
 
-type Move = { application: ApplicationSummary; to: ApplicationStatus };
+/** 상태를 바꿀 지원. 보드, 목록, 상세가 저마다 가진 모양에서 필요한 칸만 받는다. */
+export type StatusTarget = {
+  id: number;
+  status: ApplicationStatus;
+  posting: { id: number; companyName: string };
+  /** 붙인 문서가 없는 칸은 null */
+  documents: Record<DocType, object | null>;
+};
+
+type Move = { application: StatusTarget; to: ApplicationStatus };
 /** `confirmNoDocuments` 는 확인 창에서 붙인 문서가 없다고 알렸을 때만 true */
 type Change = Move & { confirmNoDocuments: boolean };
 type Question = Move & { noDocuments: boolean };
@@ -55,7 +66,7 @@ function writeStatus(client: QueryClient, id: number, status: ApplicationStatus)
   );
 }
 
-/** 보드와 목록이 함께 쓰는 상태 바꾸기 */
+/** 보드, 목록, 상세가 함께 쓰는 상태 바꾸기 */
 export function useStatusChange() {
   const toast = useToast();
   const client = useQueryClient();
@@ -74,12 +85,16 @@ export function useStatusChange() {
     mutationKey: MUTATION_KEY,
     mutationFn: ({ application, to, confirmNoDocuments }: Change) =>
       changeStatus(application.id, to, confirmNoDocuments),
-    onSuccess: async (_, { application, to }) => {
+    onSuccess: async (detail, { application, to }) => {
       const changed = `'${APPLICATION_STATUSES[to].name}'(으)로 바꿨어요`;
       toast(changed);
       // 먼저 떠난 조회가 늦게 와서 옛 상태로 덮지 않게 한다.
       await client.cancelQueries({ queryKey: ["applications"] });
       writeStatus(client, application.id, to);
+      client.setQueryData<ApplicationDetail>(
+        ["applications", "detail", String(application.id)],
+        (old) => old && detail,
+      );
       try {
         await refresh(application);
       } catch (error) {
@@ -101,7 +116,7 @@ export function useStatusChange() {
   });
 
   /** 지원과, 내 지원 상태를 보여 주는 공고 화면을 새로 받는다. 지원을 못 받으면 reject 한다. */
-  function refresh({ posting }: ApplicationSummary) {
+  function refresh({ posting }: StatusTarget) {
     client.invalidateQueries({ queryKey: ["postings"] });
     client.invalidateQueries({ queryKey: ["posting", String(posting.id)] });
     return client.invalidateQueries({ queryKey: ["applications"] }, { throwOnError: true });
@@ -109,10 +124,9 @@ export function useStatusChange() {
 
   return {
     /** 지금 화면에 보일 상태 */
-    statusOf: (application: ApplicationSummary) =>
-      pending.get(application.id) ?? application.status,
-    isPending: (application: ApplicationSummary) => pending.has(application.id),
-    change(application: ApplicationSummary, to: ApplicationStatus) {
+    statusOf: (application: StatusTarget) => pending.get(application.id) ?? application.status,
+    isPending: (application: StatusTarget) => pending.has(application.id),
+    change(application: StatusTarget, to: ApplicationStatus) {
       if (to === application.status || pending.has(application.id)) return;
       // 처음 지원할 때는 문서가 잠기므로 먼저 묻는다.
       if (application.status === "PREPARING") {

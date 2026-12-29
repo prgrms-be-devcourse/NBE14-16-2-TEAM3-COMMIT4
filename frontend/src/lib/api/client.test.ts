@@ -162,4 +162,26 @@ describe("apiFetch", () => {
       fieldErrors: [{ field: "name", reason: "비어 있음" }],
     });
   });
+
+  it("파일을 받을 때는 본문을 Blob 으로 돌려준다", async () => {
+    mockFetch(new Response("%PDF", { headers: { "Content-Type": "application/pdf" } }));
+
+    const file = await apiFetch<Blob>("/document-versions/1/file", { as: "blob" });
+    expect(file.type).toBe("application/pdf");
+    await expect(file.text()).resolves.toBe("%PDF");
+  });
+
+  it("파일을 받지 못하면 서버의 코드와 메시지로 던진다", async () => {
+    mockFetch(json({ error: { code: "NOT_FOUND", message: "찾을 수 없어요." } }, 404));
+
+    await expectApiError(apiFetch("/document-versions/1/file", { as: "blob" }), 404, "NOT_FOUND");
+  });
+
+  it("파일을 받다가 끊기면 NETWORK_ERROR 로 던진다", async () => {
+    const response = new Response("%PDF");
+    vi.spyOn(response, "blob").mockRejectedValue(new TypeError("network error"));
+    mockFetch(response);
+
+    await expectApiError(apiFetch("/document-versions/1/file", { as: "blob" }), 0, "NETWORK_ERROR");
+  });
 });

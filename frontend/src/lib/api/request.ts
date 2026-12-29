@@ -31,10 +31,14 @@ export const SLOW_TIMEOUT_MS = 30_000;
 export type RequestOptions = RequestInit & {
   /** 이 시간 안에 응답을 다 받지 못하면 그만두고 `TIMEOUT` 에러를 던진다. 없으면 끝까지 기다린다. */
   timeoutMs?: number;
+  /** 성공 응답의 본문을 읽는 법. 파일을 받을 때만 "blob"을 넘긴다. */
+  as?: "blob";
 };
 
 export const timeoutError = () =>
   new ApiError(0, "TIMEOUT", "서버가 답하지 않아요. 잠시 뒤에 다시 시도해 주세요.");
+
+const networkError = () => new ApiError(0, "NETWORK_ERROR", "서버에 연결할 수 없습니다.");
 
 /** 앞선 요청을 기다리다 그만두어 이 요청은 보내지도 않았다. */
 export const notSentError = () =>
@@ -53,15 +57,16 @@ export function isTimeout(error: unknown) {
  * 요청을 한 번 보내고 공통 응답 형식을 읽는다. 화면에서는 로그인까지 챙기는 `apiFetch`(client.ts)를 쓴다.
  *
  * - 성공하면 `data`만 돌려주고, 본문이 없는 성공(204)은 `undefined`를 돌려준다.
+ * - `as: "blob"`이면 성공한 본문을 그대로 `Blob`으로 돌려준다. 실패 응답은 똑같이 읽는다.
  * - 본문이 JSON 문자열이면 `Content-Type: application/json`을 붙인다. FormData, Blob 등은 fetch에 맡긴다.
  * - 요청을 취소하면(AbortSignal) 원래의 취소 예외를 그대로 던진다.
  */
 export async function sendRequest<T>(
   path: string,
-  { timeoutMs, ...init }: RequestOptions = {},
+  { timeoutMs, as, ...init }: RequestOptions = {},
   accessToken: string | null = null,
 ): Promise<T> {
-  if (timeoutMs === undefined) return send<T>(path, init, accessToken);
+  if (timeoutMs === undefined) return send<T>(path, init, accessToken, as);
 
   const controller = new AbortController();
   const cancel = () => controller.abort(init.signal?.reason);
@@ -73,7 +78,7 @@ export async function sendRequest<T>(
     controller.abort();
   }, timeoutMs);
   try {
-    return await send<T>(path, { ...init, signal: controller.signal }, accessToken);
+    return await send<T>(path, { ...init, signal: controller.signal }, accessToken, as);
   } catch (error) {
     if (timedOut && !init.signal?.aborted) {
       throw timeoutError();
@@ -85,7 +90,12 @@ export async function sendRequest<T>(
   }
 }
 
-async function send<T>(path: string, init: RequestInit, accessToken: string | null): Promise<T> {
+async function send<T>(
+  path: string,
+  init: RequestInit,
+  accessToken: string | null,
+  as: RequestOptions["as"],
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (accessToken) {
     headers.set("Authorization", `Bearer ${accessToken}`);
@@ -105,11 +115,22 @@ async function send<T>(path: string, init: RequestInit, accessToken: string | nu
     if (init.signal?.aborted) {
       throw error;
     }
-    throw new ApiError(0, "NETWORK_ERROR", "서버에 연결할 수 없습니다.");
+    throw networkError();
   }
 
   if (response.status === 204) {
     return undefined as T;
+  }
+
+  if (response.ok && as === "blob") {
+    try {
+      return (await response.blob()) as T;
+    } catch (error) {
+      if (init.signal?.aborted) {
+        throw error;
+      }
+      throw networkError();
+    }
   }
 
   let body: unknown = null;
