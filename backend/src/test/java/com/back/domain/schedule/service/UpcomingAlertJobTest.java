@@ -2,9 +2,8 @@ package com.back.domain.schedule.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -14,10 +13,12 @@ import com.back.domain.application.repository.ApplicationRepository;
 import com.back.domain.document.support.DocumentFixture;
 import com.back.domain.notification.dto.NotificationSettingRequest;
 import com.back.domain.notification.entity.NotificationSetting;
+import com.back.domain.notification.entity.NotificationTiming;
 import com.back.domain.notification.event.NotificationEvent.ScheduleUpcoming;
 import com.back.domain.notification.repository.NotificationSettingRepository;
 import com.back.domain.notification.service.NotificationSettingService;
 import com.back.domain.schedule.repository.ScheduleRepository;
+import com.back.domain.schedule.repository.SentAlertRepository;
 import com.back.global.security.LoginUser;
 import com.back.support.IntegrationTest;
 import com.jayway.jsonpath.JsonPath;
@@ -28,8 +29,14 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,8 +47,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.redis.RedisConnectionFailureException;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -50,6 +55,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** 오늘을 한국 시간 2031-03-10 으로 고정하고 작업을 돌린 뒤, 회원이 보는 알림 목록으로 확인한다. */
 @IntegrationTest
@@ -82,7 +88,10 @@ class UpcomingAlertJobTest {
     private ApplicationEventPublisher eventPublisher;
 
     @Autowired
-    private StringRedisTemplate redis;
+    private SentAlertRepository sentAlertRepository;
+
+    @Autowired
+    private TransactionOperations transaction;
 
     private DocumentFixture fixture;
     private Long userId;
@@ -143,6 +152,22 @@ class UpcomingAlertJobTest {
                 .satisfies(deadline -> assertThat(deadline)
                         .containsEntry("body", "백엔드 개발자 · 3월 11일 (화)")
                         .containsEntry("applicationId", tomorrow.intValue()));
+    }
+
+    // 보낸 기록의 CHECK 에 없는 시점은 INSERT IGNORE 가 오류 없이 건너뛰어 알림이 나가지 않는다
+    @Test
+    @DisplayName("고를 수 있는 시점은 일정도 마감도 모두 알린다")
+    void everySelectableDay() throws Exception {
+        List<Integer> days = List.copyOf(NotificationTiming.SELECTABLE_DAYS);
+        alertDays(days, days);
+        for (int day : days) {
+            String date = LocalDate.now(CLOCK).plusDays(day).toString();
+            addSchedule(saveApplication("토스", date), day + "일 전 일정", date);
+        }
+
+        job().run();
+
+        assertThat(titles(notifications())).hasSize(days.size() * 2);
     }
 
     @Test
@@ -225,22 +250,47 @@ class UpcomingAlertJobTest {
     }
 
     @Test
-    @DisplayName("7시에 Redis 가 끊겨 멈춰도 남은 알림이 그날 아침에 나간다")
-    void resumesAfterRedisFailure() throws Exception {
+    @DisplayName("알림을 저장하기 직전에 서버가 꺼져도 남은 알림이 그날 아침에 한 번씩 나간다")
+    void resumesAfterCrash() throws Exception {
         alertDays(List.of(3), List.of(3));
         Long applicationId = saveApplication("토스", "2031-03-13");
         addSchedule(applicationId, "코딩 테스트", "2031-03-13");
         addSchedule(applicationId, "면접", "2031-03-13");
-        StringRedisTemplate failingFromSecond = mock();
-        when(failingFromSecond.opsForValue())
-                .thenReturn(redis.opsForValue())
-                .thenThrow(new RedisConnectionFailureException("연결 끊김"));
+        ApplicationEventPublisher crashing = event -> {
+            if (event instanceof ScheduleUpcoming schedule
+                    && schedule.scheduleTitle().equals("면접")) {
+                throw new Error("서버 꺼짐");
+            }
+            eventPublisher.publishEvent(event);
+        };
         List<ZonedDateTime> runs = runsOn(LocalDate.of(2031, 3, 10));
 
-        assertThatThrownBy(() -> job(runs.getFirst(), failingFromSecond).run())
-                .isInstanceOf(RedisConnectionFailureException.class);
+        assertThatThrownBy(() -> job(runs.getFirst(), crashing).run()).hasMessage("서버 꺼짐");
         for (ZonedDateTime run : runs.subList(1, runs.size())) {
-            job(run, redis).run();
+            job(run, eventPublisher).run();
+        }
+
+        assertThat(titles(notifications())).containsExactlyInAnyOrder("코딩 테스트", "면접", "토스 공고 마감 3일 전");
+    }
+
+    @Test
+    @DisplayName("서버 여러 대가 동시에 돌아도 알림은 한 번씩만 나간다")
+    void runsOnSeveralServers() throws Exception {
+        alertDays(List.of(3), List.of(3));
+        Long applicationId = saveApplication("토스", "2031-03-13");
+        addSchedule(applicationId, "코딩 테스트", "2031-03-13");
+        addSchedule(applicationId, "면접", "2031-03-13");
+        CyclicBarrier together = new CyclicBarrier(4);
+
+        try (ExecutorService servers = Executors.newFixedThreadPool(4)) {
+            List<Future<Void>> runs = servers.invokeAll(Collections.nCopies(4, () -> {
+                together.await(10, TimeUnit.SECONDS);
+                job().run();
+                return null;
+            }));
+            for (Future<Void> run : runs) {
+                run.get();
+            }
         }
 
         assertThat(titles(notifications())).containsExactlyInAnyOrder("코딩 테스트", "면접", "토스 공고 마감 3일 전");
@@ -258,9 +308,25 @@ class UpcomingAlertJobTest {
         addSchedule(before, "7시 뒤에 만듦", "2031-03-13", "2031-03-10 07:05:00", "2031-03-10 07:05:00");
         addSchedule(before, "7시 뒤에 고침", "2031-03-13", "2031-03-01 12:00:00", "2031-03-10 07:05:00");
 
-        job(ZonedDateTime.of(2031, 3, 10, 7, 10, 0, 0, SEOUL), redis).run();
+        job(ZonedDateTime.of(2031, 3, 10, 7, 10, 0, 0, SEOUL), eventPublisher).run();
 
         assertThat(titles(notifications())).containsExactlyInAnyOrder("7시 전", "토스 공고 마감 3일 전");
+    }
+
+    @Test
+    @DisplayName("지원을 지우면 그 지원의 보낸 기록만 지워진다")
+    void deletesSentAlertsWithApplication() throws Exception {
+        alertDays(List.of(3), List.of(3));
+        Long deleted = saveApplication("토스", "2031-03-13");
+        Long kept = saveApplication("당근", "2031-03-13");
+        addSchedule(deleted, "면접", "2031-03-13");
+        job().run();
+        assertThat(sentAlertCount(deleted)).isEqualTo(2);
+
+        perform(delete("/api/v1/applications/{id}", deleted)).andExpect(status().isNoContent());
+
+        assertThat(sentAlertCount(deleted)).isZero();
+        assertThat(sentAlertCount(kept)).isEqualTo(1);
     }
 
     @Test
@@ -294,16 +360,17 @@ class UpcomingAlertJobTest {
     }
 
     private UpcomingAlertJob job(ApplicationEventPublisher publisher) {
-        return new UpcomingAlertJob(scheduleRepository, applicationRepository, settingService, publisher, redis, CLOCK);
+        return job(ZonedDateTime.now(CLOCK), publisher);
     }
 
-    private UpcomingAlertJob job(ZonedDateTime now, StringRedisTemplate redis) {
+    private UpcomingAlertJob job(ZonedDateTime now, ApplicationEventPublisher publisher) {
         return new UpcomingAlertJob(
                 scheduleRepository,
                 applicationRepository,
                 settingService,
-                eventPublisher,
-                redis,
+                publisher,
+                sentAlertRepository,
+                transaction,
                 Clock.fixed(now.toInstant(), SEOUL));
     }
 
@@ -355,6 +422,11 @@ class UpcomingAlertJobTest {
                         patch("/api/v1/applications/{id}/status", applicationId),
                         "{\"status\": \"%s\", \"confirmNoDocuments\": true}".formatted(status))
                 .andExpect(status().isOk());
+    }
+
+    private int sentAlertCount(Long applicationId) {
+        return jdbc.queryForObject(
+                "select count(*) from sent_upcoming_alerts where application_id = ?", Integer.class, applicationId);
     }
 
     private String notifications() throws Exception {
