@@ -1,0 +1,29 @@
+/* 긴 이름은 좁은 화면에서도 옆으로 넘치지 않게 줄을 바꾼다. 보드는 제 안에서 가로로 넘긴다. */
+.card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.card > :global(select.mini) {
+  width: 100%;
+}
+
+.drop {
+  padding: var(--space-6) 0;
+  text-align: center;
+}
+
+.filter {
+  margin-bottom: var(--space-6);
+}
+
+.info {
+  flex-basis: min(240px, 100%);
+  overflow-wrap: anywhere;
+}
+
+.warning {
+  display: block;
+  margin-bottom: var(--space-3);
+  color: var(--color-text);
+}
