@@ -94,7 +94,7 @@ export function MyPage({
             {tab === "account" && (
               <AccountPane userId={user.id} onWithdraw={() => setWithdrawing(true)} />
             )}
-            {tab === "career" && <CareerPane />}
+            {tab === "career" && <CareerPane userId={user.id} />}
             {tab === "notifications" && <NotificationPane userId={user.id} />}
             {tab === "display" && <DisplayPane />}
           </section>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useOnboarding } from "@/app/_onboarding/onboarding";
 import { EmptyState } from "@/components/empty-state";
 import { useGoToLogin } from "@/lib/auth/use-go-to-login";
 
@@ -21,12 +22,17 @@ export function LoginNeeded() {
   );
 }
 
-/** 직무, 연차, 기술을 다 채우지 않았을 때. 입력 화면이 생기면 '입력하기' 버튼을 여기에 둔다. */
+/** 직무, 연차, 기술을 다 채우지 않았을 때. 채우고 저장하면 목록을 새로 받아 추천 공고가 나온다. */
 export function CareerNeeded() {
+  const { start } = useOnboarding();
   return (
     <EmptyState
       title="커리어 정보를 넣으면 볼 수 있어요"
       description="관심 직무, 경력 연차, 기술을 알려 주면 맞는 공고를 골라 줘요."
-    />
+    >
+      <button type="button" className="btn sm primary" onClick={start}>
+        입력하기
+      </button>
+    </EmptyState>
   );
 }

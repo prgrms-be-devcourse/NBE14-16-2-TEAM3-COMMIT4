@@ -1,0 +1,23 @@
+.start {
+  align-self: flex-start;
+}
+
+.end {
+  justify-content: flex-end;
+}
+
+/* 찾은 스킬이 많아도 아래 항목이 멀리 밀리지 않게 한다. */
+.found {
+  max-height: 200px;
+  margin-top: var(--space-3);
+  overflow: auto;
+}
+
+.none {
+  margin-top: var(--space-3);
+}
+
+.score {
+  max-width: 280px;
+  margin-bottom: var(--space-4);
+}

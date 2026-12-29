@@ -6,3 +6,8 @@
   opacity: 0.35;
   cursor: not-allowed;
 }
+
+/* 아직 고를 수 없는 방법. 마우스를 올려도 눌릴 것처럼 바뀌지 않게 한다. */
+.notReady {
+  pointer-events: none;
+}
