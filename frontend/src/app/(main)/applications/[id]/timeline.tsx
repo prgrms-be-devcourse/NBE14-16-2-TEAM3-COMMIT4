@@ -1,17 +1,15 @@
+import { useState } from "react";
+
 import { analyzedAt } from "../../analyses/_lib/format";
 import { APPLICATION_STATUSES, deadlineDate } from "../../jobs/_lib/format";
 import type { ApplicationStatus } from "../../jobs/_lib/types";
+import { ScheduleDialog } from "../_components/schedule-dialog";
 import { StatusConfirm } from "../_components/status-confirm";
 import { StatusSelect } from "../_components/status-select";
 import { type StatusTarget, useStatusChange } from "../_components/use-status-change";
 import type { ApplicationDetail, Schedule } from "../_lib/api";
+import { SCHEDULE_KINDS } from "../_lib/format";
 import styles from "./application-detail.module.css";
-
-const SCHEDULE_KINDS: Record<Schedule["kind"], { name: string; tone: string }> = {
-  CODING_TEST: { name: "코딩 테스트", tone: "tone-notice" },
-  INTERVIEW: { name: "면접", tone: "tone-info" },
-  ETC: { name: "기타", tone: "tone-neutral" },
-};
 
 /** 버튼 하나로 넘어갈 다음 상태. 끝난 상태에는 없다. */
 const NEXT_STATUS: Partial<Record<ApplicationStatus, ApplicationStatus>> = {
@@ -22,8 +20,18 @@ const NEXT_STATUS: Partial<Record<ApplicationStatus, ApplicationStatus>> = {
 };
 
 /** 진행 단계: 상태를 바꾼 때, 그때 낸 문서와 일정. 현재 상태 줄에서 상태를 바꾼다. */
-export function Timeline({ application }: { application: ApplicationDetail }) {
+export function Timeline({
+  application,
+  userId,
+}: {
+  application: ApplicationDetail;
+  userId: number;
+}) {
   const statusChange = useStatusChange();
+  const [editing, setEditing] = useState<{
+    status: ApplicationStatus;
+    schedule?: Schedule;
+  } | null>(null);
   const { id, status, posting, documents } = application;
   const target: StatusTarget = {
     id,
@@ -48,6 +56,9 @@ export function Timeline({ application }: { application: ApplicationDetail }) {
                 </div>
                 {step.isCurrent && (
                   <div className={`row wrap ${styles.actions}`}>
+                    <button type="button" className="btn sm" onClick={() => setEditing({ status })}>
+                      일정 추가
+                    </button>
                     {next && (
                       <button
                         type="button"
@@ -68,28 +79,47 @@ export function Timeline({ application }: { application: ApplicationDetail }) {
                 </div>
               ))}
               {step.schedules.map((schedule) => (
-                <ScheduleRow key={schedule.id} schedule={schedule} />
+                <ScheduleRow
+                  key={schedule.id}
+                  schedule={schedule}
+                  onClick={() => setEditing({ status: step.status, schedule })}
+                />
               ))}
             </div>
           );
         })}
       </div>
       <StatusConfirm statusChange={statusChange} />
+      {editing && (
+        <ScheduleDialog
+          applicationId={id}
+          userId={userId}
+          posting={{ companyName: posting.company.name, title: posting.title }}
+          status={editing.status}
+          schedule={editing.schedule}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </section>
   );
 }
 
-function ScheduleRow({ schedule }: { schedule: Schedule }) {
+function ScheduleRow({ schedule, onClick }: { schedule: Schedule; onClick: () => void }) {
   const { kind, title, date, startTime, endTime } = schedule;
   const { name, tone } = SCHEDULE_KINDS[kind];
   return (
-    <div className={`sched-row ${styles.schedule}`}>
+    <button
+      type="button"
+      className="sched-row"
+      aria-label={`${title} 일정 고치기`}
+      onClick={onClick}
+    >
       <span className={`status ${tone}`}>{name}</span>
       <b className={`grow ${styles.scheduleTitle}`}>{title}</b>
       <span className="text-sub">
         {deadlineDate(date)} {startTime ?? "시간 미정"}
         {endTime && `~${endTime}`}
       </span>
-    </div>
+    </button>
   );
 }

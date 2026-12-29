@@ -41,7 +41,7 @@ export function ApplicationDetailView({
           <span className="grow" />
           <span className={`status ${tone}`}>{name}</span>
         </div>
-        <Timeline application={application} />
+        <Timeline application={application} userId={userId} />
         <DocumentsCard application={application} userId={userId} />
         <AnalysesCard application={application} />
         <DeleteCard application={application} userId={userId} />
