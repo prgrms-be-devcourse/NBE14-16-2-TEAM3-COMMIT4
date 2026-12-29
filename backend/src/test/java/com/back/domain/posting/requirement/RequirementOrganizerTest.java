@@ -330,6 +330,19 @@ class RequirementOrganizerTest {
     }
 
     @Test
+    @DisplayName("AI 에 주는 지시에 원문과 겹쳐 답이 버려지는 글자 수를 알린다")
+    void tellsCopyLimit() {
+        Long postingId = fixture.imported(userId, URL, BODY);
+        aiClient.reply(EMPTY);
+
+        organize(postingId);
+
+        assertThat(aiClient.prompts())
+                .singleElement()
+                .satisfies(prompt -> assertThat(prompt.instructions()).contains("31자 이상 이어서 같으면", "여러 항목에 나눠", "80자"));
+    }
+
+    @Test
     @DisplayName("버린 답은 걸린 항목마다 공고 번호, 검사 이름, 항목 번호, 겹친 글자 수를 남기고 글은 남기지 않는다")
     void logsWhyAnswerWasRejected(CapturedOutput output) {
         // 띄어쓰기를 빼면 40글자다.

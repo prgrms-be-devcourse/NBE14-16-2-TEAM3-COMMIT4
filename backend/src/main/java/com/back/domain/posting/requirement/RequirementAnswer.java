@@ -36,9 +36,9 @@ record RequirementAnswer(
 
     record SkillRef(String name, Integer minScore) {}
 
-    private static final int MAX_CONTENT = 80;
+    static final int MAX_CONTENT = 80;
     // 띄어쓰기와 문장 부호를 뺀 글자가 이보다 길게 원문과 그대로 겹치면 옮겨 적은 것으로 본다.
-    private static final int MAX_COPIED = 30;
+    static final int MAX_COPIED = 30;
     // "경력 3년 이상"처럼 원문에 따로 적힌 항목은 더 줄여 쓸 수 없다. 이 길이까지는 통째로 옮겨도 된다.
     private static final int MAX_LISTED = 20;
     private static final Pattern SEGMENT = Pattern.compile("[\\n\\r/|•●▪■○◦※]+");
