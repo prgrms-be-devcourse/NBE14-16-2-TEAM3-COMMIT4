@@ -10,6 +10,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -35,6 +42,9 @@ class GeminiAiClientTest {
 
     private HttpServer server;
     private int status = 200;
+    // 먼저 쓸 상태 번호. 비면 status 를 쓴다.
+    private final Queue<Integer> statuses = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger requests = new AtomicInteger();
     private String response;
     private String requestPath;
     private String requestKey;
@@ -48,7 +58,9 @@ class GeminiAiClientTest {
             requestKey = exchange.getRequestHeaders().getFirst("x-goog-api-key");
             requestBody = objectMapper.readTree(exchange.getRequestBody().readAllBytes());
             byte[] body = response.getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status, body.length);
+            requests.incrementAndGet();
+            Integer next = statuses.poll();
+            exchange.sendResponseHeaders(next == null ? status : next, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -61,11 +73,16 @@ class GeminiAiClientTest {
     }
 
     private GeminiAiClient client() {
+        return client(Duration.ofSeconds(5), Duration.ofMillis(1));
+    }
+
+    private GeminiAiClient client(Duration timeout, Duration wait) {
         return new GeminiAiClient(
                 "http://127.0.0.1:" + server.getAddress().getPort(),
                 new GeminiProperties(KEY, "gemini-test"),
-                Duration.ofSeconds(5),
-                objectMapper);
+                timeout,
+                objectMapper,
+                List.of(wait, wait));
     }
 
     private static String reply(String finishReason, String text) {
@@ -135,6 +152,80 @@ class GeminiAiClientTest {
         assertThat(e).hasNoCause();
         assertThat(e.getMessage()).doesNotContain(SECRET, KEY);
         assertThat(output.getAll()).doesNotContain(SECRET, KEY);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {500, 503})
+    @DisplayName("잠시 붐비거나 서버 쪽에서 실패하면 다시 불러 답을 받는다")
+    void retries(int code) {
+        statuses.add(code);
+        response = reply("STOP", "답");
+
+        assertThat(client().ask(prompt).json()).isEqualTo("답");
+        assertThat(requests).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("계속 붐비면 세 번까지만 부르고 서비스 오류다")
+    void givesUp() {
+        status = 503;
+        response = "{}";
+
+        AiCallException e = catchThrowableOfType(AiCallException.class, () -> client().ask(prompt));
+
+        assertThat(e.getFailure()).isEqualTo(AiFailure.PROVIDER_ERROR);
+        assertThat(requests).hasValue(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 403, 429, 504})
+    @DisplayName("다시 불러도 나아지지 않는 오류는 한 번만 부른다")
+    void doesNotRetry(int code) {
+        status = code;
+        response = "{}";
+
+        AiCallException e = catchThrowableOfType(AiCallException.class, () -> client().ask(prompt));
+
+        assertThat(e).isNotNull();
+        assertThat(requests).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("다시 부르려고 쉬는 동안 멈추라고 하면 더 부르지 않는다. 전체 제한 시간은 이렇게 지킨다")
+    void stopsWhileWaiting(CapturedOutput output) throws Exception {
+        status = 503;
+        response = "{}";
+        GeminiAiClient client = client(Duration.ofSeconds(5), Duration.ofSeconds(30));
+        FutureTask<AiReply> task = new FutureTask<>(() -> client.ask(prompt));
+        Thread thread = Thread.ofVirtual().start(task);
+        // 상태 번호 로그는 답을 받은 뒤에 남는다. 그 뒤 시간을 정해 멈춰 있으면 쉬는 중이다.
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (!(output.getAll().contains("status=503") && thread.getState() == Thread.State.TIMED_WAITING)) {
+            assertThat(task.isDone()).as("쉬기 전에 끝남").isFalse();
+            assertThat(System.nanoTime()).as("5초 안에 쉬지 않음").isLessThan(deadline);
+            Thread.sleep(5);
+        }
+
+        // AiCallService 가 app.ai.timeout 을 넘기면 하는 일이다.
+        thread.interrupt();
+
+        assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+        assertThat(catchThrowableOfType(ExecutionException.class, task::get).getCause())
+                .isInstanceOfSatisfying(
+                        AiCallException.class, e -> assertThat(e.getFailure()).isEqualTo(AiFailure.INTERRUPTED));
+        assertThat(requests).hasValue(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 429, 503})
+    @DisplayName("실패하면 상태 번호를 로그에 남기고 받은 글과 키는 남기지 않는다")
+    void logsStatus(int code, CapturedOutput output) {
+        status = code;
+        response = "{\"error\": \"" + SECRET + "\"}";
+
+        catchThrowableOfType(AiCallException.class, () -> client().ask(prompt)).getFailure();
+
+        assertThat(output.getAll()).contains("status=" + code).doesNotContain(SECRET, KEY);
     }
 
     @Test

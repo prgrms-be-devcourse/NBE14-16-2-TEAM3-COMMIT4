@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -18,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>보낸 글, 받은 글, 키는 로그와 예외에 남기지 않는다.
  */
+@Slf4j
 class GeminiAiClient implements AiClient {
 
     static final String BASE_URL = "https://generativelanguage.googleapis.com";
@@ -26,14 +28,29 @@ class GeminiAiClient implements AiClient {
     private static final int MODEL_LENGTH = 50;
     private static final Set<String> REFUSALS =
             Set.of("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII");
+    // 잠시 뒤 다시 부르면 풀릴 수 있는 상태 번호. 429 는 한도라 다시 부르지 않는다.
+    private static final Set<Integer> RETRIABLE = Set.of(500, 503);
+    // 처음 부른 뒤 다시 부르기 전에 쉬는 시간. 개수가 다시 부르는 횟수다.
+    private static final List<Duration> RETRY_WAITS = List.of(Duration.ofSeconds(2), Duration.ofSeconds(5));
 
     private final URI endpoint;
     private final GeminiProperties properties;
     private final Duration timeout;
     private final ObjectMapper objectMapper;
     private final HttpClient http;
+    private final List<Duration> retryWaits;
 
     GeminiAiClient(String baseUrl, GeminiProperties properties, Duration timeout, ObjectMapper objectMapper) {
+        this(baseUrl, properties, timeout, objectMapper, RETRY_WAITS);
+    }
+
+    GeminiAiClient(
+            String baseUrl,
+            GeminiProperties properties,
+            Duration timeout,
+            ObjectMapper objectMapper,
+            List<Duration> retryWaits) {
+        this.retryWaits = retryWaits;
         this.endpoint = URI.create(baseUrl + "/v1beta/models/" + properties.model() + ":generateContent");
         this.properties = properties;
         this.timeout = timeout;
@@ -89,7 +106,15 @@ class GeminiAiClient implements AiClient {
                     .header("x-goog-api-key", properties.apiKey())
                     .POST(HttpRequest.BodyPublishers.ofByteArray(objectMapper.writeValueAsBytes(body)))
                     .build();
-            HttpResponse<byte[]> response = http.send(request, BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response = sendOnce(request);
+            // 다시 부르기와 쉬는 시간을 합친 상한은 AiCallService 가 지킨다. 넘으면 이 스레드를 멈춘다.
+            for (Duration wait : retryWaits) {
+                if (!RETRIABLE.contains(response.statusCode())) {
+                    break;
+                }
+                Thread.sleep(wait);
+                response = sendOnce(request);
+            }
             if (response.statusCode() == 429) {
                 throw new AiCallException(AiFailure.RATE_LIMITED);
             }
@@ -106,6 +131,15 @@ class GeminiAiClient implements AiClient {
             // 원래 예외의 메시지에는 받은 글의 조각이나 키가 섞일 수 있어 잇지 않는다.
             throw new AiCallException(AiFailure.PROVIDER_ERROR);
         }
+    }
+
+    // 다시 부르다 멈춰도 까닭을 알 수 있게 답을 받을 때마다 남긴다. 받은 글은 남기지 않는다.
+    private HttpResponse<byte[]> sendOnce(HttpRequest request) throws IOException, InterruptedException {
+        HttpResponse<byte[]> response = http.send(request, BodyHandlers.ofByteArray());
+        if (response.statusCode() != 200) {
+            log.warn("Gemini 호출 실패: status={}", response.statusCode());
+        }
+        return response;
     }
 
     private static Integer count(JsonNode node) {
