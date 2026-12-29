@@ -118,9 +118,10 @@ export function changeStatus(id: number, status: ApplicationStatus, confirmNoDoc
   });
 }
 
-/** 내 문서 하나의 버전들. 최신 순이다. */
+/** 내 문서 하나의 이름과 버전들. 버전은 최신 순이다. */
 export function fetchDocumentVersions(documentId: number, signal?: AbortSignal) {
   return apiFetch<{
+    name: string;
     versions: { id: number; versionNo: number; fileName: string; uploadedAt: string }[];
   }>(`/documents/${documentId}`, { signal });
 }

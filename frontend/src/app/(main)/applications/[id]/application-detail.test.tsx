@@ -393,6 +393,7 @@ const baseResume = myResume(10, {
 const baseVersions = () =>
   ok({
     id: 10,
+    name: "백엔드 이력서",
     versions: [
       { id: 41, versionNo: 3, fileName: "resume.pdf", uploadedAt: "2026-12-12T10:00:00+09:00" },
       { id: 40, versionNo: 2, fileName: "resume_v2.pdf", uploadedAt: "2026-12-11T10:00:00+09:00" },
@@ -554,6 +555,107 @@ describe("문서 붙이기와 떼기", () => {
     expect(changes(calls)).toEqual([
       ["PUT /applications/1/documents/RESUME", { documentVersionId: 39 }],
     ]);
+  });
+
+  describe("베이스보다 최근에 올린 문서가 한 쪽을 넘을 때", () => {
+    const firstPage = () =>
+      ok({ items: [myResume(30), myResume(20)], nextCursor: "201", hasNext: true });
+    const paged = {
+      "GET /documents": (query: URLSearchParams) =>
+        query.get("cursor") ? myDocuments(myResume(15), baseResume) : firstPage(),
+      "GET /base-documents": () =>
+        ok({ RESUME: { documentId: 10, versionNo: 3 }, PORTFOLIO: null, COVER_LETTER: null }),
+      "GET /documents/10": baseVersions,
+    };
+    const choices = () =>
+      within(dialog())
+        .getAllByRole("button", { name: / v\d/ })
+        .map((choice) => choice.querySelector("b")!.textContent);
+
+    it("'더 보기'를 누르지 않아도 베이스를 맨 위에 보여 주고 바로 고를 수 있다", async () => {
+      const calls = await open(detail(), {
+        ...paged,
+        "PUT /applications/1/documents/RESUME": () => ok(resume),
+      });
+
+      fireEvent.click(button("이력서 추가"));
+      await within(dialog()).findByRole("button", { name: /이력서30 v1/ });
+      await waitFor(() =>
+        expect(choices()).toEqual(["백엔드 이력서 v3", "이력서30 v1", "이력서20 v1"]),
+      );
+      const base = within(dialog()).getByRole("button", { name: /백엔드 이력서 v3/ });
+      expect(base.textContent).toBe("백엔드 이력서 v3베이스resume.pdf12.12 10:00");
+
+      fireEvent.click(base);
+      await told("이력서를 붙였어요");
+      expect(changes(calls)).toEqual([
+        ["PUT /applications/1/documents/RESUME", { documentVersionId: 41 }],
+      ]);
+    });
+
+    it("'더 보기'로 베이스가 든 쪽을 받아도 한 번만 보여 주고, 펼친 앞선 버전을 닫지 않는다", async () => {
+      await open(detail(), paged);
+
+      fireEvent.click(button("이력서 추가"));
+      fireEvent.click(await within(dialog()).findByRole("button", { name: "앞선 버전 보기" }));
+      await within(dialog()).findByRole("button", { name: /백엔드 이력서 v1/ });
+      press("더 보기");
+      await within(dialog()).findByRole("button", { name: /이력서15 v1/ });
+      expect(choices()).toEqual([
+        "백엔드 이력서 v3",
+        "백엔드 이력서 v2",
+        "백엔드 이력서 v1",
+        "이력서30 v1",
+        "이력서20 v1",
+        "이력서15 v1",
+      ]);
+    });
+
+    it.each<[string, Record<string, Answer>, string]>([
+      [
+        "베이스를 조회하지 못해도",
+        { "GET /base-documents": () => fail(500, "INTERNAL_ERROR", "못 읽었어요") },
+        "GET /base-documents",
+      ],
+      [
+        "베이스 문서를 읽지 못해도",
+        { "GET /documents/10": () => fail(404, "NOT_FOUND", "찾을 수 없어요.") },
+        "GET /documents/10",
+      ],
+      [
+        "베이스를 정하지 않았어도",
+        { "GET /base-documents": () => ok({ RESUME: null, PORTFOLIO: null, COVER_LETTER: null }) },
+        "GET /base-documents",
+      ],
+    ])("%s 나머지 문서를 고르고 더 볼 수 있다", async (_, answers, lookup) => {
+      const calls = await open(detail(), {
+        ...paged,
+        ...answers,
+        "PUT /applications/1/documents/RESUME": () => ok(resume),
+      });
+
+      fireEvent.click(button("이력서 추가"));
+      await waitFor(() => expect(calls.map(({ key }) => key)).toContain(lookup));
+      await within(dialog()).findByRole("button", { name: /이력서30 v1/ });
+      expect(choices()).toEqual(["이력서30 v1", "이력서20 v1"]);
+      expect(within(dialog()).getByRole("button", { name: "더 보기" })).toBeTruthy();
+
+      press(/이력서20 v1/);
+      await told("이력서를 붙였어요");
+    });
+
+    it("첫 쪽에 베이스가 있으면 따로 조회하지 않는다", async () => {
+      const calls = await open(detail(), {
+        ...paged,
+        "GET /documents": () =>
+          ok({ items: [myResume(20), baseResume], nextCursor: "41", hasNext: true }),
+      });
+
+      fireEvent.click(button("이력서 추가"));
+      await within(dialog()).findByRole("button", { name: /이력서20 v1/ });
+      expect(choices()).toEqual(["백엔드 이력서 v3", "이력서20 v1"]);
+      expect(calls.map(({ key }) => key)).not.toContain("GET /base-documents");
+    });
   });
 
   it("올려 둔 문서가 없으면 새 파일을 올리라고 알린다", async () => {

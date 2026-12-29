@@ -10,7 +10,7 @@ import { useToast } from "@/components/toast";
 import { analyzedAt, DOC_TYPE_NAMES } from "../../analyses/_lib/format";
 import type { DocType } from "../../analyses/_lib/types";
 import { mayBeSaved } from "../../documents/_components/upload-dialog";
-import { type DocumentSummary, fetchDocuments } from "../../documents/_lib/api";
+import { type DocumentSummary, fetchBaseDocuments, fetchDocuments } from "../../documents/_lib/api";
 import { ACCEPT } from "../../documents/_lib/format";
 import { LoadFailed, Loading } from "../../jobs/_components/load-state";
 import { retryServerError } from "../../jobs/_lib/api";
@@ -111,6 +111,26 @@ type Choosing = {
   onChoose: (versionId: number) => void;
 };
 
+type Version = { id: number; versionNo: number; fileName: string; uploadedAt: string };
+
+type MyDocumentSummary = Pick<DocumentSummary, "id" | "name" | "isBase" | "versionCount"> & {
+  latestVersion: Version;
+};
+
+/** 이 종류의 베이스 문서. 정하지 않았으면 null 이다. */
+async function fetchBase(docType: DocType, signal: AbortSignal): Promise<MyDocumentSummary | null> {
+  const base = (await fetchBaseDocuments(signal))[docType];
+  if (!base) return null;
+  const { name, versions } = await fetchDocumentVersions(base.documentId, signal);
+  return {
+    id: base.documentId,
+    name,
+    isBase: true,
+    latestVersion: versions[0],
+    versionCount: versions.length,
+  };
+}
+
 function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) {
   // 내 문서 화면의 목록과 같은 조건이라 받아 둔 것을 함께 쓴다.
   const list = useInfiniteQuery({
@@ -121,13 +141,24 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
     retry: retryServerError,
     staleTime: 0,
   });
+  const received = list.data?.pages.flatMap((page) => page.items) ?? [];
+  // 서버는 최근에 올린 순으로 줘서, 베이스가 아직 받지 않은 쪽에 있을 수 있다.
+  const baseMissing = list.hasNextPage && !received.some(({ isBase }) => isBase);
+  const { data: base } = useQuery({
+    queryKey: ["documents", "base", docType],
+    queryFn: ({ signal }) => fetchBase(docType, signal),
+    enabled: baseMissing,
+    retry: retryServerError,
+    staleTime: 0,
+  });
 
   if (!list.data) {
     return list.error ? <LoadFailed error={list.error} onRetry={list.refetch} /> : <Loading />;
   }
-  const documents = list.data.pages
-    .flatMap((page) => page.items)
-    .sort((a, b) => Number(b.isBase) - Number(a.isBase));
+  const documents: MyDocumentSummary[] =
+    baseMissing && base
+      ? [base, ...received.filter(({ id }) => id !== base.id)]
+      : received.sort((a, b) => Number(b.isBase) - Number(a.isBase));
   if (documents.length === 0) {
     return (
       <p className="note">올려 둔 {DOC_TYPE_NAMES[docType]}가 없어요. 새 파일을 올려 주세요.</p>
@@ -153,7 +184,7 @@ function MyDocuments({ docType, ...choosing }: { docType: DocType } & Choosing) 
 }
 
 /** 문서 하나. 최신 버전을 바로 고르고, 앞선 버전은 펼쳐서 고른다. */
-function MyDocument({ document, ...choosing }: { document: DocumentSummary } & Choosing) {
+function MyDocument({ document, ...choosing }: { document: MyDocumentSummary } & Choosing) {
   const { id, name, isBase, latestVersion, versionCount } = document;
   const [opened, setOpened] = useState(false);
   const older = useQuery({
@@ -200,7 +231,7 @@ function VersionChoice({
 }: {
   name: string;
   isBase?: boolean;
-  version: { id: number; versionNo: number; fileName: string; uploadedAt: string };
+  version: Version;
 } & Choosing) {
   const current = version.id === currentVersionId;
   return (
