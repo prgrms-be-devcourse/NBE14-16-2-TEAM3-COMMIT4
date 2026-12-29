@@ -2,7 +2,9 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OnboardingProvider } from "@/app/_onboarding/onboarding";
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 import type { SessionUser } from "@/lib/auth/session";
 import { endSession, startSession } from "@/lib/auth/token";
 
@@ -66,9 +68,13 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 const show = (user: SessionUser | null = member) => {
   if (!user) endSession();
   return renderPage(
-    <LoginPromptProvider>
-      <CalendarPage />
-    </LoginPromptProvider>,
+    <ToastProvider>
+      <LoginPromptProvider>
+        <OnboardingProvider>
+          <CalendarPage />
+        </OnboardingProvider>
+      </LoginPromptProvider>
+    </ToastProvider>,
     user,
   );
 };
