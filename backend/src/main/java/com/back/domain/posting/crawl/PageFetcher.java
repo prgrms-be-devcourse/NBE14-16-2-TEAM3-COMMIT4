@@ -9,6 +9,12 @@ public interface PageFetcher {
 
     FetchedPage fetch(URI uri, String userAgent) throws IOException, InterruptedException;
 
+    /** 머리글을 붙여 GET 한다. 수집기가 쓰는 {@link JdkPageFetcher} 만 할 수 있다. */
+    default FetchedPage fetch(URI uri, String userAgent, Map<String, String> headers)
+            throws IOException, InterruptedException {
+        throw new IOException("머리글을 붙인 GET 을 지원하지 않음");
+    }
+
     /** JSON 글을 POST 로 보낸다. 수집기가 쓰는 {@link JdkPageFetcher} 만 할 수 있다. */
     default FetchedPage post(URI uri, String userAgent, Map<String, String> headers, String json)
             throws IOException, InterruptedException {

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
@@ -14,12 +15,16 @@ import tools.jackson.databind.ObjectMapper;
  * 마이다스 채용 시스템(회사.recruiter.co.kr). 화면이 스크립트로 그려져, 화면이 부르는 목록 API 를 읽는다. 모든 회사가 같은 주소를 쓰고
  * prefix 머리글로 갈린다.
  *
- * <p>접수중인 공고만 담는다. 목록에 근무지가 없어 지역은 비우고, 원문은 읽지 않는다. 첨부 파일과 /resources 는 요청하지 않는다.
+ * <p>접수중인 공고만 담는다. 목록에 근무지가 없어 지역은 비운다. 원문은 요건을 정리할 때 상세 API 로
+ * 공고 한 건씩 읽는다. 첨부 파일과 /resources 는 요청하지 않는다.
  */
 class MidasCollector extends AtsCollector {
 
     private static final String HOST = "api-recruiter.recruiter.co.kr";
     private static final URI LIST = URI.create("https://" + HOST + "/position/v1/jobflex");
+    private static final String DETAIL = "https://" + HOST + "/position/v2/jobflex/";
+    // 연락처를 지운 글의 글자가 이보다 적으면 그림뿐인 공고로 본다.
+    private static final int MIN_LETTERS = 50;
     private static final String IN_SUBMISSION = "IN_SUBMISSION";
     // 접수 전, 접수중, 접수 마감
     private static final Set<String> STATUSES = Set.of("PRE_SUBMISSION", IN_SUBMISSION, "POST_SUBMISSION");
@@ -44,11 +49,6 @@ class MidasCollector extends AtsCollector {
         super("midas-" + name, companyName, "https://" + name + ".recruiter.co.kr/career/jobs/", HOST, objectMapper);
         this.headers = Map.of("prefix", name + ".recruiter.co.kr");
         this.objectMapper = objectMapper;
-    }
-
-    @Override
-    public boolean readsBody() {
-        return false;
     }
 
     @Override
@@ -88,6 +88,30 @@ class MidasCollector extends AtsCollector {
             }
         }
         return tasks(session, jobs, complete && received == total);
+    }
+
+    /** 공고 글 칸(jobDescription)만 읽는다. */
+    @Override
+    public Optional<String> readBody(CrawlSession session, String url) {
+        String number = postingNumber(url);
+        if (!number.matches("\\d+")) {
+            return Optional.empty();
+        }
+        URI uri = URI.create(DETAIL + number);
+        JsonNode item = read(uri, session.get(uri, headers).text());
+        JsonNode description = item.path("jobDescription");
+        if (!description.isString() && !description.isNull()) {
+            throw unreadable(uri);
+        }
+        if (!IN_SUBMISSION.equals(text(item.path("submissionStatus")))) {
+            return Optional.empty();
+        }
+        String body = plain(text(description));
+        long letters = ContactRemover.remove(body)
+                .codePoints()
+                .filter(Character::isLetterOrDigit)
+                .count();
+        return Optional.of(letters < MIN_LETTERS ? "" : body);
     }
 
     private JsonNode read(CrawlSession session, int page) {
