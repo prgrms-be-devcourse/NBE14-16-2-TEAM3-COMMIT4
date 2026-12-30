@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import { ToastProvider } from "@/components/toast";
 import type { SessionUser } from "@/lib/auth/session";
 import { endSession, startSession } from "@/lib/auth/token";
 
+import { fetchBoard } from "../../applications/_lib/api";
 import { posting } from "../_lib/fixture";
 import { fail, ok, renderPage } from "../_lib/test-page";
 import type { PostingDetail } from "../_lib/types";
@@ -106,13 +108,24 @@ function server(
 
 const saved = () => posting({ myApplication: { id: 45, status: "PREPARING" } });
 
-function show(page: "list" | "detail", user: SessionUser | null = member) {
+/** 지원 현황이 한 번 받아 둔 상황판. 스스로는 다시 받지 않는다. */
+function Board() {
+  useQuery({
+    queryKey: ["applications", "board"],
+    queryFn: ({ signal }) => fetchBoard(signal),
+    staleTime: Infinity,
+  });
+  return null;
+}
+
+function show(page: "list" | "detail", user: SessionUser | null = member, board = false) {
   if (user) startSession({ accessToken: "token", user });
   else endSession();
   renderPage(
     <ToastProvider>
       <LoginPromptProvider>
         {page === "list" ? <JobList /> : <JobDetailLoader id="7" />}
+        {board && <Board />}
       </LoginPromptProvider>
     </ToastProvider>,
     user,
@@ -158,6 +171,17 @@ describe("담기", () => {
     expect(remove.className).toContain("is-active");
     expect(sent(calls, "POST")).toEqual(['POST /applications {"postingId":7}']);
     await toasted(/공고를 담았어요. 지원 현황의 '준비 중'에 들어갔어요/);
+  });
+
+  it("담으면 받아 둔 지원 현황을 다시 받는다", async () => {
+    const calls = server([posting()]);
+    show("list", member, true);
+    const save = await button(SAVE);
+    await waitFor(() => expect(sent(calls, "GET /applications/board")).toHaveLength(1));
+
+    fireEvent.click(save);
+
+    await waitFor(() => expect(sent(calls, "GET /applications/board")).toHaveLength(2));
   });
 
   it("상세에서 담으면 '담음'이 된다", async () => {
