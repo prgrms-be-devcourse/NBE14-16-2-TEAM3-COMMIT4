@@ -17,7 +17,7 @@ final class KoreanLocations {
             region("경기", "\\b(gyeonggi|pangyo|seongnam|suwon|hwaseong|dongtan)\\b|경기|판교|성남|수원|화성|동탄"),
             region("부산", "\\bbusan\\b|부산"),
             region("대구", "\\bdaegu\\b|대구"),
-            region("인천", "\\b(incheon|songdo)\\b|인천|송도"),
+            region("인천", "\\bincheon\\b|인천"),
             region("전남광주", "\\b(gwangju|jeollanam|south jeolla)\\b|광주|전남|전라남"),
             region("대전", "\\bdaejeon\\b|대전"),
             region("울산", "\\bulsan\\b|울산"),

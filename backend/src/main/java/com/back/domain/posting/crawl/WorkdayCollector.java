@@ -33,11 +33,12 @@ class WorkdayCollector extends AtsCollector {
     private static final Pattern KOREA_NAME = Pattern.compile(
             "south korea|republic of korea|korea(, (republic of|south)| \\((south|republic of)\\))?|대한민국|한국",
             Pattern.CASE_INSENSITIVE);
-    // 나라를 담는 필터. 앞의 것부터 고른다. locationHierarchy1 은 회사에 따라 일부 근무지만 담는다.
-    private static final List<String> COUNTRY_FACETS = List.of("locationCountry", "Country", "locationHierarchy1");
+    // 모든 근무지를 나라로 담는 필터. 여기에 한국이 없으면 한국 공고가 없는 것이다.
+    private static final List<String> COUNTRY_FACETS = List.of("locationCountry", "Country");
+    // 일부 근무지만 담거나 도시 이름뿐인 필터. 여기에 한국이 안 보여도 한국 공고가 없다고 할 수 없다.
+    private static final String PART_FACET = "locationHierarchy1";
     private static final String CITY_FACET = "locations";
-    // 둘 가운데 하나에 한국이 없으면 한국 공고가 없는 것이다. 다른 필터만 있으면 알 수 없다.
-    private static final List<String> WHOLE_FACETS = List.of("locationCountry", "Country", CITY_FACET);
+    private static final List<String> SEARCH_ORDER = List.of("locationCountry", "Country", PART_FACET);
 
     private final String api;
     private final ObjectMapper objectMapper;
@@ -71,19 +72,34 @@ class WorkdayCollector extends AtsCollector {
         }
         Map<String, List<JsonNode>> values = new LinkedHashMap<>();
         collect(facets, values);
+        boolean countryFacet = COUNTRY_FACETS.stream().anyMatch(values::containsKey);
         Filter korea = korea(values);
-        if (korea == null) {
-            return withoutKorea(session, uri, all, values);
+        // 판단에 쓰는 필터에 이름 없는 값이 있으면 그것이 한국일 수 있어 마감하지 않는다.
+        List<String> deciding = new ArrayList<>(countryFacet ? COUNTRY_FACETS : List.of(PART_FACET, CITY_FACET));
+        if (korea != null) {
+            deciding.add(korea.facet());
         }
-        return koreanPostings(session, uri, korea, total.asInt());
-    }
-
-    /** 필터에 한국이 없으면 받은 해외 공고를 목록으로 적어, 사라진 한국 공고를 마감하게 한다. */
-    private List<PostingTask> withoutKorea(
-            CrawlSession session, URI uri, JsonNode all, Map<String, List<JsonNode>> values) {
-        if (WHOLE_FACETS.stream().noneMatch(values::containsKey)) {
+        boolean broken = deciding.stream()
+                .flatMap(facet -> values.getOrDefault(facet, List.of()).stream())
+                .anyMatch(value -> name(value).isEmpty());
+        if (korea != null) {
+            if (!korea.usable()) {
+                throw unreadable(uri);
+            }
+            return koreanPostings(session, uri, korea, total.asInt(), !broken);
+        }
+        if (total.asInt() == 0) {
             return List.of();
         }
+        // 도시 표기가 바뀐 것과 공고가 없어진 것을 가를 수 없다. 실패로 남겨 사람이 보게 한다.
+        if (!countryFacet || broken) {
+            throw unreadable(uri);
+        }
+        return withoutKorea(session, uri, all);
+    }
+
+    /** 나라 필터에 한국이 없으면 받은 해외 공고를 목록으로 적어, 사라진 한국 공고를 마감하게 한다. */
+    private List<PostingTask> withoutKorea(CrawlSession session, URI uri, JsonNode all) {
         List<Job> foreign = new ArrayList<>();
         for (JsonNode item : all.path("jobPostings")) {
             foreign.add(new Job(text(item.path("title")), link(uri, item), false, true, List.of(), false, ""));
@@ -91,7 +107,8 @@ class WorkdayCollector extends AtsCollector {
         return tasks(session, foreign, true);
     }
 
-    private List<PostingTask> koreanPostings(CrawlSession session, URI uri, Filter korea, int allTotal) {
+    private List<PostingTask> koreanPostings(
+            CrawlSession session, URI uri, Filter korea, int allTotal, boolean closable) {
         Map<String, Job> jobs = new LinkedHashMap<>();
         int total = 0;
         int received = 0;
@@ -105,8 +122,8 @@ class WorkdayCollector extends AtsCollector {
                     throw unreadable(uri);
                 }
                 total = count.asInt();
-                // 필터가 안 먹으면 해외 공고가 한국 공고로 저장된다.
-                if (total != korea.count() && total >= allTotal) {
+                // 필터가 안 먹거나 다르게 먹으면 해외 공고가 저장되거나 남은 공고가 마감된다.
+                if (!korea.matches(total, allTotal)) {
                     throw unreadable(uri);
                 }
             }
@@ -125,7 +142,7 @@ class WorkdayCollector extends AtsCollector {
         }
         List<Job> hiring =
                 jobs.values().stream().filter(job -> !isTalentPool(job.title())).toList();
-        return tasks(session, hiring, !repeated && received == total);
+        return tasks(session, hiring, closable && !repeated && received == total);
     }
 
     private JsonNode search(CrawlSession session, URI uri, Map<String, List<String>> appliedFacets, int offset) {
@@ -152,8 +169,40 @@ class WorkdayCollector extends AtsCollector {
         return urlPrefix() + path.substring(PATH.length());
     }
 
-    /** @param count 고른 값들의 공고 수를 더한 것. 근무지가 여럿인 공고는 겹쳐 센다 */
-    private record Filter(String facet, List<String> ids, int count) {}
+    /** 고른 필터 하나. 값마다 ID 와 공고 수가 있다. */
+    private record Filter(String facet, List<JsonNode> values) {
+
+        List<String> ids() {
+            return values.stream().map(value -> text(value.path("id"))).toList();
+        }
+
+        boolean usable() {
+            return values.stream()
+                    .allMatch(value -> !text(value.path("id")).isEmpty()
+                            && value.path("count").isInt()
+                            && value.path("count").asInt() > 0);
+        }
+
+        /**
+         * 필터를 건 총수가 값들의 건수와 맞는지. 값이 여럿이면 근무지가 여럿인 공고를 겹쳐 세므로 가장 큰 건수와 합계 사이면 되고,
+         * 전체 총수와 같으면 필터가 먹었는지 알 수 없다.
+         */
+        boolean matches(int total, int allTotal) {
+            int max = values.stream()
+                    .mapToInt(value -> value.path("count").asInt())
+                    .max()
+                    .orElse(0);
+            int sum = values.stream()
+                    .mapToInt(value -> value.path("count").asInt())
+                    .sum();
+            return values.size() == 1 ? total == sum : total >= max && total <= sum && total < allTotal;
+        }
+    }
+
+    /** 값의 이름. 비었거나 글자가 아니면 빈 글자. */
+    private static String name(JsonNode value) {
+        return placeText(value.path("descriptor"));
+    }
 
     /** 필터는 묶음 안에 묶음이 있는 모양이다. 값을 바로 감싼 묶음의 이름이 필터 이름이다. */
     private static void collect(JsonNode facets, Map<String, List<JsonNode>> values) {
@@ -168,10 +217,11 @@ class WorkdayCollector extends AtsCollector {
         }
     }
 
+    /** 나라 필터, 일부 근무지 필터, 도시 순서로 한국 값을 찾는다. */
     private static Filter korea(Map<String, List<JsonNode>> values) {
-        for (String facet : COUNTRY_FACETS) {
-            Filter found =
-                    filter(facet, values, name -> KOREA_NAME.matcher(name).matches());
+        Predicate<String> country = name -> KOREA_NAME.matcher(name).matches();
+        for (String facet : SEARCH_ORDER) {
+            Filter found = filter(facet, values, country);
             if (found != null) {
                 return found;
             }
@@ -181,15 +231,9 @@ class WorkdayCollector extends AtsCollector {
 
     private static Filter filter(String facet, Map<String, List<JsonNode>> values, Predicate<String> korean) {
         List<JsonNode> found = values.getOrDefault(facet, List.of()).stream()
-                .filter(value -> korean.test(text(value.path("descriptor"))))
+                .filter(value -> korean.test(name(value)))
                 .toList();
-        if (found.isEmpty()) {
-            return null;
-        }
-        return new Filter(
-                facet,
-                found.stream().map(value -> text(value.path("id"))).toList(),
-                found.stream().mapToInt(value -> value.path("count").asInt()).sum());
+        return found.isEmpty() ? null : new Filter(facet, found);
     }
 
     @Override

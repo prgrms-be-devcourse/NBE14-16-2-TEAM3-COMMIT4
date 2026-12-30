@@ -18,6 +18,8 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -213,16 +215,6 @@ class WorkdayCollectorTest {
         // 근무지가 여럿이면 어디인지 알 수 없어 지역을 비운다.
         assertThat(at(TWO, 2).getRegion()).isNull();
         assertThat(collected(ONE)).containsOnlyKeys("1");
-    }
-
-    @Test
-    @DisplayName("송도 공고의 지역은 인천이다")
-    void savesSongdoAsIncheon() {
-        company(ONE, posting(1, "지어낸 직무", "Songdo"));
-
-        crawl(ONE);
-
-        assertThat(at(ONE, 1).getRegion().getName()).isEqualTo("인천");
     }
 
     @Test
@@ -425,5 +417,157 @@ class WorkdayCollectorTest {
         crawl(ONE);
 
         assertThat(collected(ONE)).containsOnlyKeys("1", "2");
+    }
+
+    private static Map<String, Object> facet(String name, Object... values) {
+        return Map.of("facetParameter", name, "values", List.of(values));
+    }
+
+    private static String cities(String... ids) {
+        return "{\"locations\":[\"" + String.join("\",\"", ids) + "\"]}";
+    }
+
+    /** 나라 필터가 없고 도시만 있는 회사. 첫 쪽에는 해외 공고만 있다. */
+    private void cityCompany(List<Object> facets) {
+        answer(ONE, ALL, 0, 100, facets, List.of(posting(9000, "지어낸 해외 직무", "Berlin")));
+    }
+
+    /** 서울과 부산에 공고가 하나씩 있는 상태로 만든다. */
+    private void collectSeoulAndBusan() {
+        cityCompany(List.of(facet("locations", value("Seoul", "seoul-id", 1), value("Busan", "busan-id", 1))));
+        answer(ONE, cities("seoul-id", "busan-id"), 0, 2, List.of(), List.of(posting(1), posting(2)));
+        crawl(ONE);
+        assertThat(collected(ONE)).containsOnlyKeys("1", "2");
+    }
+
+    private void assertUntouched() {
+        assertThat(collected(ONE))
+                .containsOnlyKeys("1", "2")
+                .containsEntry("1", PostingStatus.OPEN)
+                .containsEntry("2", PostingStatus.OPEN);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("도시나 일부 근무지 필터뿐인데 한국 값이 하나도 없으면 있던 공고를 마감하지 않는다")
+    @ValueSource(strings = {"locations", "locationHierarchy1"})
+    void keepsPostingsWhenNoKoreanValueWithoutCountryFilter(String name) {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(
+                facet(name, value("Madeup City", "unknown-id", 2)),
+                facet("locations", value("Berlin", "berlin-id", 5))));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @Test
+    @DisplayName("한국 도시가 일부 보이는 평소 회차는 빠진 공고를 마감한다")
+    void closesWhenSomeKoreanCitiesRemain() {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(facet("locations", value("Seoul", "seoul-id", 1))));
+        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(1)));
+        crawl(ONE);
+
+        assertThat(collected(ONE)).containsEntry("1", PostingStatus.OPEN).containsEntry("2", PostingStatus.CLOSED);
+    }
+
+    static List<Map<String, Object>> badValues() {
+        return List.of(
+                value("", "blank-id", 1),
+                Map.of("id", "nameless-id", "count", 1),
+                Map.of("descriptor", 7, "id", "number-id", "count", 1));
+    }
+
+    @ParameterizedTest
+    @DisplayName("이름이 비었거나 모양이 틀린 값이 섞인 회차는 마감하지 않는다")
+    @MethodSource("badValues")
+    void keepsPostingsWhenFacetValueIsBroken(Map<String, Object> bad) {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(facet("locations", value("Seoul", "seoul-id", 1), bad)));
+        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(1)));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @ParameterizedTest
+    @DisplayName("나라 필터에 모양이 틀린 값이 있고 한국이 없으면 마감하지 않는다")
+    @MethodSource("badValues")
+    void keepsPostingsWhenCountryValueIsBroken(Map<String, Object> bad) {
+        company(ONE, posting(1), posting(2));
+        crawl(ONE);
+
+        cityCompany(List.of(facet("locationCountry", value("Germany", "de-id", 100), bad)));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @ParameterizedTest(name = "필터 {0}건, 조회 {1}건")
+    @DisplayName("값이 하나면 필터의 건수와 조회 건수가 다를 때 저장도 마감도 하지 않는다")
+    @CsvSource({"7, 3", "1, 3", "3, 0"})
+    void changesNothingWhenSingleCountDiffers(int filterCount, int received) {
+        company(ONE, posting(1), posting(2));
+        crawl(ONE);
+
+        cityCompany(facets(List.of(value("Korea, Republic of", "kr-id", filterCount)), List.of()));
+        answer(
+                ONE,
+                KOREA_ONLY,
+                0,
+                received,
+                List.of(),
+                IntStream.range(0, received)
+                        .mapToObj(number -> posting(10 + number))
+                        .toList());
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @ParameterizedTest(name = "전체 {0}건, 조회 {1}건")
+    @DisplayName("값이 여럿이면 조회 건수가 가장 큰 건수와 합계 사이가 아니거나 전체와 같을 때 저장도 마감도 하지 않는다")
+    @CsvSource({"100, 2", "100, 6", "4, 4"})
+    void changesNothingWhenSumCountDoesNotFit(int allTotal, int received) {
+        collectSeoulAndBusan();
+
+        List<Object> facets = List.of(facet("locations", value("Seoul", "seoul-id", 3), value("Busan", "busan-id", 2)));
+        answer(ONE, ALL, 0, allTotal, facets, List.of());
+        answer(
+                ONE,
+                cities("seoul-id", "busan-id"),
+                0,
+                received,
+                List.of(),
+                IntStream.range(0, received)
+                        .mapToObj(number -> posting(10 + number))
+                        .toList());
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    static List<Map<String, Object>> unusableValues() {
+        return List.of(
+                Map.of("descriptor", "Seoul", "count", 1),
+                Map.of("descriptor", "Seoul", "id", "seoul-id"),
+                value("Seoul", "seoul-id", 0));
+    }
+
+    @ParameterizedTest
+    @DisplayName("고른 값의 ID 나 건수를 쓸 수 없으면 저장도 마감도 하지 않는다")
+    @MethodSource("unusableValues")
+    void changesNothingWhenChosenValueIsUnusable(Map<String, Object> unusable) {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(facet("locations", unusable)));
+        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(10)));
+        answer(ONE, cities(""), 0, 1, List.of(), List.of(posting(10)));
+        crawl(ONE);
+
+        assertUntouched();
     }
 }
