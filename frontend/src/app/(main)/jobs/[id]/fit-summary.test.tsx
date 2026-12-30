@@ -307,4 +307,31 @@ describe("맞춤 요약", () => {
     expect(screen.getByRole("heading", { name: "채움소프트" })).toBeTruthy();
     expect(screen.getByText("서버를 만듭니다")).toBeTruthy();
   });
+
+  it("계산이 끝나 추천하지 않게 되면 상세에 옛 추천 표시가 남지 않는다", async () => {
+    vi.useFakeTimers();
+    let done = false;
+    fakeServer((url) => {
+      if (!url.pathname.endsWith("/fit-summary")) {
+        return ok(posting({ recommendation: { isRecommended: true, fitLevel: "HIGH" } }));
+      }
+      return done ? ok(summary()) : calculating();
+    });
+    renderPage(
+      <ToastProvider>
+        <LoginPromptProvider>
+          <JobDetailLoader id="7" />
+        </LoginPromptProvider>
+      </ToastProvider>,
+      member,
+    );
+    await wait(100);
+
+    done = true;
+    await wait(2000);
+    await wait(100);
+
+    expect(screen.getByText("추천하지 않아요")).toBeTruthy();
+    expect(screen.queryByText(/추천 · 맞는 정도/)).toBeNull();
+  });
 });
