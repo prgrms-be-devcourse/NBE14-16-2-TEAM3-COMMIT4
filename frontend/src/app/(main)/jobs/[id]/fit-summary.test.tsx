@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { focusManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 
 import { posting } from "../_lib/fixture";
 import { fail, fakeServer, ok, renderPage } from "../_lib/test-page";
 import { FitSummary } from "./fit-summary";
+import { JobDetailLoader } from "./job-detail-loader";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 const start = vi.fn();
@@ -67,6 +69,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  focusManager.setFocused(undefined);
 });
 
 describe("맞춤 요약", () => {
@@ -268,5 +271,40 @@ describe("맞춤 요약", () => {
     expect(screen.getByText("맞춤 요약을 불러오지 못했어요")).toBeTruthy();
     await wait(10_000);
     expect(calls).toHaveLength(2);
+  });
+
+  it("화면이 뒤에 있어도 계산이 끝났는지 다시 부른다", async () => {
+    vi.useFakeTimers();
+    focusManager.setFocused(false);
+    let done = false;
+    fakeServer(() => (done ? ok(summary()) : calculating()));
+    show();
+    await wait(0);
+
+    done = true;
+    await wait(2000);
+    await wait(100);
+
+    expect(screen.getByText("필수 요건 2개 중 1개가 맞아요.")).toBeTruthy();
+  });
+
+  it("요약을 불러오지 못해도 공고 상세는 그대로 보인다", async () => {
+    fakeServer((url) =>
+      url.pathname.endsWith("/fit-summary")
+        ? fail(500, "ERROR", "잠시 뒤에 다시 해 주세요.")
+        : ok(posting({ description: "서버를 만듭니다" })),
+    );
+    renderPage(
+      <ToastProvider>
+        <LoginPromptProvider>
+          <JobDetailLoader id="7" />
+        </LoginPromptProvider>
+      </ToastProvider>,
+      member,
+    );
+
+    expect(await screen.findByText("맞춤 요약을 불러오지 못했어요")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "채움소프트" })).toBeTruthy();
+    expect(screen.getByText("서버를 만듭니다")).toBeTruthy();
   });
 });

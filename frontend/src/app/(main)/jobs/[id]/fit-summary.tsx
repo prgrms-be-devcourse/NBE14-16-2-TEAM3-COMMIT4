@@ -61,6 +61,8 @@ function MemberSummary({ posting, userId }: { posting: PostingDetail; userId: nu
     queryFn: ({ signal }) => fetchFitSummary(posting.id, signal),
     retry: retryServerError,
     refetchOnMount: "always",
+    // 화면이 뒤에 있어도 30초는 흐르므로 그동안 부르지 않으면 결과를 놓친다.
+    refetchIntervalInBackground: true,
     refetchInterval: ({ state }) =>
       !gaveUp && state.status !== "error" && state.data && "status" in state.data ? POLL_MS : false,
   });
