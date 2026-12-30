@@ -1,5 +1,10 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
+import { SessionProvider } from "@/lib/auth/session";
 
 import { posting } from "../_lib/fixture";
 import type { PostingSummary } from "../_lib/types";
@@ -7,7 +12,20 @@ import { JobRow } from "./job-row";
 
 const NOW = new Date("2027-01-01T00:00:00+09:00");
 const html = (over: Partial<PostingSummary> = {}) =>
-  renderToStaticMarkup(<JobRow posting={posting(over)} now={NOW} />);
+  renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider>
+        <ToastProvider>
+          <LoginPromptProvider>
+            <JobRow posting={posting(over)} now={NOW} />
+          </LoginPromptProvider>
+        </ToastProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
+  );
+
+// 로그인 안내 창이 쓴다. 앱 밖에서는 라우터가 없다.
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
 describe("공고 카드", () => {
   it("누르면 상세로 가는 링크다", () => {
@@ -22,8 +40,9 @@ describe("공고 카드", () => {
     expect(card).not.toContain("null");
   });
 
-  it("로그인 전 담기는 눌리지 않고 자물쇠가 붙는다", () => {
-    expect(html()).toMatch(/<button[^>]*disabled=""[^>]*aria-label="채움소프트 공고 담기"/);
+  it("로그인 전 담기는 누를 수 있고 자물쇠가 붙는다", () => {
+    expect(html()).toMatch(/<button[^>]*aria-label="채움소프트 공고 담기"/);
+    expect(html()).not.toContain(' disabled=""');
     expect(html()).toContain('class="lock"');
   });
 
