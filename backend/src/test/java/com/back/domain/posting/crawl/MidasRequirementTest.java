@@ -185,6 +185,7 @@ class MidasRequirementTest {
                 "<p><img src=\"https://madeup.example/a.png\"></p><p>자세한 내용은 위 그림 참조</p>",
                 // 연락처를 지우면 남는 글이 거의 없다.
                 "<p>문의: 채용 관련 궁금한 점은 아무 때나 편하게 지어낸 총무팀 담당자에게 전화 주시면 친절하게 알려 드립니다 02-123-4567</p>"
+                        + "<p>자세한 내용은 위 그림 참조</p>"
             })
     void skipsAlmostEmptyText(String html) {
         Long empty = posting(number);
@@ -203,9 +204,8 @@ class MidasRequirementTest {
     @DisplayName("내려갔거나 모양이 다른 답이면 AI 를 부르지 않고 글을 로그에 남기지 않으며, 다음 공고는 정리한다")
     @ValueSource(
             strings = {
-                "{\"jobDescription\": \"" + MARK
-                        + " 접수가 끝난 지어낸 공고의 글입니다. 요건을 정리할 만큼 길게 적어 둔 문장이며 더 덧붙입니다.\","
-                        + " \"submissionStatus\": \"POST_SUBMISSION\"}",
+                // 접수중이었다면 정리했을 만큼 긴 글
+                "{\"jobDescription\": \"" + MARK + DUTIES + "\"," + " \"submissionStatus\": \"POST_SUBMISSION\"}",
                 "{\"title\": \"" + MARK + "\", \"submissionStatus\": \"IN_SUBMISSION\"}",
                 "{\"jobDescription\": {\"text\": \"" + MARK + "\"}, \"submissionStatus\": \"IN_SUBMISSION\"}",
                 "<html>" + MARK + "</html>"
@@ -219,6 +219,8 @@ class MidasRequirementTest {
 
         assertThat(organizer().organize(gone)).isEqualTo(Outcome.SKIPPED);
         assertThat(aiClient.prompts()).isEmpty();
+        // 빈 글이 아니라 읽지 못한 것이어서 다시 해 본다.
+        assertThat(fixture.status(gone)).isEqualTo("PENDING");
         assertThat(organizer().organize(next)).isEqualTo(Outcome.DONE);
         assertThat(output.getAll()).doesNotContain(MARK);
     }
