@@ -200,6 +200,10 @@ class SeoulEducationJobsCollector implements PostingCollector {
             if (institution.isEmpty()) {
                 throw new IllegalStateException("기관명 없음");
             }
+            // 기관명은 회사 이름이 된다. 연락처가 섞였으면 고쳐 쓰지 않고 담지 않는다.
+            if (ContactRemover.containsContact(institution)) {
+                throw new IllegalStateException("기관명에 연락처가 있음");
+            }
             // 제목은 학교가 직접 쓰는 글이라 담당자 정보가 있으면 지운다.
             String cleaned = ContactRemover.containsContact(title)
                     ? ContactRemover.remove(title).strip()

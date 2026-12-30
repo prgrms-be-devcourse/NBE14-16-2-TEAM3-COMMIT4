@@ -424,4 +424,22 @@ class SeoulEducationJobsCollectorTest {
                 .doesNotContain("홍길동", "02-000-0000", "made@school.example", "표시글", "made-up");
         assertThat(output).doesNotContain("홍길동", "02-000-0000", "made@school.example", "표시글", "made-up");
     }
+
+    @Test
+    @DisplayName("기관명에 연락처가 섞이면 그 공고와 회사를 만들지 않고 마감하지 않는다")
+    void contactInInstitutionName() {
+        collectOneAndTwo();
+        Map<String, Object> broken = item(3);
+        broken.put("institutionName", "지어낸가상학교 (담당자 홍길동 02-000-0000)");
+        items(item(1), broken);
+
+        crawl();
+
+        assertThat(collected()).hasSize(2);
+        assertStillOpen(2);
+        List<?> companies = entityManager
+                .createNativeQuery("select name from companies where name like '지어낸가상학교%'")
+                .getResultList();
+        assertThat(companies).isEmpty();
+    }
 }
