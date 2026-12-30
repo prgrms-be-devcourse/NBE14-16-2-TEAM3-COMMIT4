@@ -265,4 +265,30 @@ class NhnCollectorTest {
         assertThat(collector().readBody(session, LINK + 1)).contains("지어낸 자격 요건\n- 지어낸 조건 하나\n- 지어낸 조건 둘");
         assertThat(collector().readBody(session, "https://jobs.example/1")).isEmpty();
     }
+
+    @Test
+    @DisplayName("인재풀이라는 말 뒤에 직무가 이어지는 채용 공고는 저장하고 마감하지 않는다")
+    void keepsRecruitingPostingAboutTalentPool() {
+        postings(posting(1), posting(2));
+        crawl();
+
+        postings(posting(1, "name", "지어낸 인재풀 운영 담당"), posting(2));
+        crawl();
+
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at(1).getTitle()).isEqualTo("지어낸 인재풀 운영 담당");
+    }
+
+    @Test
+    @DisplayName("제목과 경력의 메일 주소와 전화번호는 저장하지 않는다")
+    void removesContactsBeforeSaving() {
+        postings(
+                posting(1, "name", "지어낸 직무 (문의: jobs@example.com)"),
+                posting(2, "careerType", Map.of("name", "경력 010-1234-5678")));
+
+        crawl();
+
+        assertThat(at(1).getTitle()).isEqualTo("지어낸 직무");
+        assertThat(at(2).getExperience()).isEqualTo("경력");
+    }
 }

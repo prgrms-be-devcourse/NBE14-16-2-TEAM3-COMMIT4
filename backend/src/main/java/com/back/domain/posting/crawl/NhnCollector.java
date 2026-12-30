@@ -27,8 +27,6 @@ class NhnCollector implements PostingCollector {
     // 홈페이지 약관을 확인한 회사. 해외 법인은 넣지 않는다
     private static final Set<String> CORPORATIONS = Set.of("NHN", "NHN Cloud", "NHN Enterprise", "NHN Bugs", "NHN AD");
     private static final Pattern NUMBER = Pattern.compile("[0-9]+");
-    private static final Pattern TALENT_POOL =
-            Pattern.compile("(인재|인력)\\s*(풀|pool|DB)|talent\\s*pool", Pattern.CASE_INSENSITIVE);
     private static final int PAGE_SIZE = 30;
     // 끝없이 읽지 않게 두는 상한
     private static final int MAX_PAGES = 20;
@@ -112,13 +110,18 @@ class NhnCollector implements PostingCollector {
                 complete &= numbers.add(number);
                 if (finished.equals("Y")
                         || posted.equals("N")
-                        || TALENT_POOL.matcher(title).find()) {
+                        || HtmlCollector.TALENT_POOL.matcher(title).find()) {
                     continue;
                 }
                 // 거른 회사의 공고도 목록에 있는 것이라 마감하지 않는다.
                 listed.add(LINK + number);
                 if (CORPORATIONS.contains(corporation)) {
-                    tasks.add(() -> posting(item, number, corporation, title));
+                    String shown = ContactRemover.removeAddresses(title);
+                    if (shown.isEmpty()) {
+                        complete = false;
+                        continue;
+                    }
+                    tasks.add(() -> posting(item, number, corporation, shown));
                 }
             }
             if (numbers.size() >= total || items.isEmpty()) {
@@ -188,7 +191,8 @@ class NhnCollector implements PostingCollector {
         if (deadline != null && deadline.getYear() >= NO_DEADLINE_YEAR) {
             deadline = null;
         }
-        String career = text(item.path("careerType").path("name"));
+        String career =
+                ContactRemover.removeAddresses(text(item.path("careerType").path("name")));
         if (career.equals("무관")) {
             career = "경력 무관";
         }
