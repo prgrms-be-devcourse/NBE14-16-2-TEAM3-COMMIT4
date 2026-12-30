@@ -1,0 +1,109 @@
+package com.back.domain.posting.crawl;
+
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * 마이다스 채용 시스템(회사.recruiter.co.kr). 화면이 스크립트로 그려져, 화면이 부르는 목록 API 를 읽는다. 모든 회사가 같은 주소를 쓰고
+ * prefix 머리글로 갈린다.
+ *
+ * <p>접수중인 공고만 담는다. 목록에 근무지가 없어 지역은 비우고, 원문은 읽지 않는다. 첨부 파일과 /resources 는 요청하지 않는다.
+ */
+class MidasCollector extends AtsCollector {
+
+    private static final String HOST = "api-recruiter.recruiter.co.kr";
+    private static final URI LIST = URI.create("https://" + HOST + "/position/v1/jobflex");
+    private static final String IN_SUBMISSION = "IN_SUBMISSION";
+    private static final int PAGE_SIZE = 100;
+    // 끝없이 읽지 않게 두는 상한
+    private static final int MAX_PAGES = 10;
+    // 뽑는 자리가 없이 지원서를 받아 두기만 하는 글
+    private static final Pattern TALENT_POOL =
+            Pattern.compile("인재\\s*풀|인력\\s*풀|인재\\s*DB|talent\\s*pool", Pattern.CASE_INSENSITIVE);
+    private static final Map<String, String> EXPERIENCE = Map.of(
+            "NEW", "신입",
+            "CAREER", "경력",
+            "NEW_CAREER", "신입/경력",
+            "INTERNSHIP", "인턴",
+            "ANY", "경력 무관",
+            "FIELD_DIFFERENCE", "분야별 상이");
+
+    private final Map<String, String> headers;
+    private final ObjectMapper objectMapper;
+
+    MidasCollector(String name, String companyName, ObjectMapper objectMapper) {
+        super("midas-" + name, companyName, "https://" + name + ".recruiter.co.kr/career/jobs/", HOST, objectMapper);
+        this.headers = Map.of("prefix", name + ".recruiter.co.kr");
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    public boolean readsBody() {
+        return false;
+    }
+
+    @Override
+    public List<PostingTask> list(CrawlSession session) {
+        List<Job> jobs = new ArrayList<>();
+        Set<Integer> numbers = new HashSet<>();
+        int total = -1;
+        int received = 0;
+        boolean complete = true;
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            JsonNode body = read(session, page);
+            JsonNode count = body.path("pagination").path("totalCount");
+            JsonNode items = body.path("list");
+            if (!count.isInt() || !items.isArray()) {
+                throw unreadable(LIST);
+            }
+            // 읽는 사이에 공고가 늘거나 줄면 쪽이 밀려 빠지는 것이 있다.
+            complete &= total < 0 || total == count.asInt();
+            total = count.asInt();
+            for (JsonNode item : items) {
+                JsonNode number = item.path("positionSn");
+                String status = text(item.path("submissionStatus"));
+                if (!number.isInt() || status.isEmpty()) {
+                    throw unreadable(LIST);
+                }
+                received++;
+                complete &= numbers.add(number.asInt());
+                String title = text(item.path("title"));
+                if (status.equals(IN_SUBMISSION) && !TALENT_POOL.matcher(title).find()) {
+                    jobs.add(job(item, title, urlPrefix() + number.asInt()));
+                }
+            }
+            if (received >= total || items.isEmpty()) {
+                break;
+            }
+        }
+        return tasks(session, jobs, complete && received == total);
+    }
+
+    private JsonNode read(CrawlSession session, int page) {
+        String request = objectMapper.writeValueAsString(Map.of(
+                "pageableRq", Map.of("page", page, "size", PAGE_SIZE, "sort", List.of()),
+                "filter", Map.of("submissionStatusList", List.of(IN_SUBMISSION))));
+        return read(LIST, session.post(LIST, headers, request).text());
+    }
+
+    private static Job job(JsonNode item, String title, String url) {
+        // 시간대 없이 한국 시각을 준다. 상시채용은 마감 시각이 없다.
+        String end = text(item.path("endDateTime"));
+        return new Job(
+                title,
+                url,
+                true,
+                false,
+                List.of(),
+                false,
+                end.isEmpty() ? "" : end + "+09:00",
+                EXPERIENCE.get(text(item.path("careerType"))));
+    }
+}

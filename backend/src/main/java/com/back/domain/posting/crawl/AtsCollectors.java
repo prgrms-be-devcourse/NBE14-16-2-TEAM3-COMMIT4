@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.ObjectMapper;
 
-/** 설정(app.crawl.greenhouse, app.crawl.lever. 파일은 crawl-companies.yml)에 적은 회사마다 수집기 빈을 하나씩 만든다. */
+/** 설정(app.crawl.greenhouse, app.crawl.lever, app.crawl.midas. 파일은 crawl-companies.yml)에 적은 회사마다 수집기 빈을 하나씩 만든다. */
 @Configuration(proxyBeanMethods = false)
 @Import(AtsCollectors.Registrar.class)
 class AtsCollectors {
@@ -47,6 +47,12 @@ class AtsCollectors {
                                     board.company(),
                                     "https://jobs.lever.co/" + name + "/",
                                     context.bean(ObjectMapper.class)))));
+            boards(env, "midas")
+                    .forEach((name, board) -> registry.registerBean(
+                            "midas-" + name,
+                            MidasCollector.class,
+                            spec -> spec.supplier(context ->
+                                    new MidasCollector(name, board.company(), context.bean(ObjectMapper.class)))));
         }
 
         private static Map<String, Board> boards(Environment env, String system) {
