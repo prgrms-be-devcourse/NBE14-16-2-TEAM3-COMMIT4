@@ -175,7 +175,10 @@ abstract class AtsCollector implements PostingCollector {
 
     /** 읽지 못하는 응답이면 이번 회차를 멈춘다. */
     JsonNode read(CrawlSession session, URI uri) {
-        String text = session.get(uri).text();
+        return read(uri, session.get(uri).text());
+    }
+
+    JsonNode read(URI uri, String text) {
         try {
             return objectMapper.readTree(text);
         } catch (JacksonException e) {
@@ -273,7 +276,7 @@ abstract class AtsCollector implements PostingCollector {
                 companyName,
                 job.title(),
                 KoreanLocations.region(job.locations()),
-                null,
+                job.experience(),
                 job.deadline(),
                 job.url(),
                 null);
@@ -296,6 +299,7 @@ abstract class AtsCollector implements PostingCollector {
      * @param foreign 시스템의 나라 칸에 다른 나라가 적혀 있는지
      * @param malformed 근무지나 나라 칸에 글자가 아닌 값이 있는지
      * @param deadlineText 마감 시각. 없으면 빈 글자
+     * @param experience 경력 조건. 알려 주지 않으면 null
      */
     record Job(
             String title,
@@ -304,7 +308,20 @@ abstract class AtsCollector implements PostingCollector {
             boolean foreign,
             List<String> locations,
             boolean malformed,
-            String deadlineText) {
+            String deadlineText,
+            String experience) {
+
+        /** 경력 조건을 알려 주지 않는 시스템. */
+        Job(
+                String title,
+                String url,
+                boolean korean,
+                boolean foreign,
+                List<String> locations,
+                boolean malformed,
+                String deadlineText) {
+            this(title, url, korean, foreign, locations, malformed, deadlineText, null);
+        }
 
         boolean locationKnown() {
             return !malformed && (korean || foreign || locations.stream().anyMatch(location -> !location.isEmpty()));

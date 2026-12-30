@@ -8,7 +8,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -40,6 +42,15 @@ class JdkPageFetcherTest {
             exchange.sendResponseHeaders(302, -1);
             exchange.close();
         });
+        server.createContext("/echo", exchange -> {
+            String received = exchange.getRequestMethod() + " "
+                    + exchange.getRequestHeaders().getFirst("prefix") + " "
+                    + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            byte[] answer = received.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, answer.length);
+            exchange.getResponseBody().write(answer);
+            exchange.close();
+        });
         server.start();
     }
 
@@ -62,6 +73,15 @@ class JdkPageFetcherTest {
     @DisplayName("본문이 끝나지 않으면 제한 시간에 끊는다")
     void tooSlow() {
         assertThatThrownBy(() -> fetcher.fetch(uri("/slow"), "test")).isInstanceOf(IOException.class);
+    }
+
+    @Test
+    @DisplayName("POST 는 머리글과 글을 그대로 보낸다")
+    void posts() throws Exception {
+        PageFetcher.FetchedPage page = new JdkPageFetcher(Duration.ofSeconds(1), 100)
+                .post(uri("/echo"), "test", Map.of("prefix", "a.example"), "{}");
+
+        assertThat(new String(page.body(), StandardCharsets.UTF_8)).isEqualTo("POST a.example {}");
     }
 
     @Test

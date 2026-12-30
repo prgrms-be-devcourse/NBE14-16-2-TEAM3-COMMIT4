@@ -23,7 +23,7 @@ import org.springframework.core.io.ClassPathResource;
 /** 회사 목록 파일(crawl-companies.yml)의 칸을 본다. 회사를 더해도 이 테스트는 고치지 않는다. */
 class CrawlCompaniesFileTest {
 
-    private static final Pattern NAME = Pattern.compile("app\\.crawl\\.((?:greenhouse|lever)\\.[^.]+)\\.([^.]+)");
+    private static final Pattern NAME = Pattern.compile("app\\.crawl\\.((?:greenhouse|lever|midas)\\.[^.]+)\\.([^.]+)");
     private static final Set<String> FIELDS =
             Set.of("company", "link-prefix", "checked", "terms", "terms-url", "robots");
     private static final Set<String> TERMS = Set.of("금지 없음", "못 찾음", "적용 범위 밖");
@@ -94,7 +94,7 @@ class CrawlCompaniesFileTest {
     }
 
     @Test
-    @DisplayName("greenhouse, lever 아래 회사가 아닌 설정은 문제로 잡는다")
+    @DisplayName("greenhouse, lever, midas 아래 회사가 아닌 설정은 문제로 잡는다")
     void findsUnknownSystem() {
         assertThat(problems(Map.of("app.crawl.grenhouse.example.company", "예시회사")))
                 .containsExactly("app.crawl.grenhouse.example.company");

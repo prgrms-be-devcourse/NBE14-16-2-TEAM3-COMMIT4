@@ -205,10 +205,10 @@ class AtsCollectorsTest {
                         .hasSize(1));
     }
 
-    /** 이 테스트가 더한 회사를 뺀, 그린하우스와 레버 수집기의 이름과 링크 앞부분. */
+    /** 이 테스트가 더한 회사를 뺀, 회사 목록 파일의 수집기의 이름과 링크 앞부분. */
     private Map<String, String> companyPrefixes() {
         return collectors.stream()
-                .filter(collector -> collector.key().matches("(greenhouse|lever)-.*"))
+                .filter(collector -> collector.key().matches("(greenhouse|lever|midas)-.*"))
                 .filter(collector -> !TEST_KEYS.contains(collector.key()))
                 .collect(Collectors.toMap(PostingCollector::key, PostingCollector::urlPrefix));
     }

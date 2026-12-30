@@ -8,6 +8,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -32,6 +33,22 @@ class CrawlSessionTest {
         assertThatThrownBy(() -> session().get(uri))
                 .isInstanceOfSatisfying(
                         CrawlException.class, e -> assertThat(e.reason()).isEqualTo(reason));
+    }
+
+    @Test
+    @DisplayName("POST 도 robots.txt 가 막으면 보내지 않고, 넘기는 응답은 따라가지 않는다")
+    void postKeepsRulesAndFollowsNoRedirect() {
+        assertThatThrownBy(() -> session().post(URI.create("https://jobs.example/private/1"), Map.of(), "{}"))
+                .isInstanceOfSatisfying(
+                        CrawlException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ROBOTS));
+        assertThat(site.postedBodies).isEmpty();
+
+        site.put(LIST + " null ", 302, "text/plain", "https://jobs.example/other", "");
+        assertThatThrownBy(() -> session().post(LIST, Map.of(), "{}"))
+                .isInstanceOfSatisfying(
+                        CrawlException.class, e -> assertThat(e.reason()).isEqualTo(Reason.REQUEST));
+        assertThat(site.postedBodies).hasSize(1);
+        assertThat(site.requested).doesNotContain("https://jobs.example/other");
     }
 
     @Test
