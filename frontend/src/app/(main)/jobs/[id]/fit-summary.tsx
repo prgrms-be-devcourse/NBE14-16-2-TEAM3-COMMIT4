@@ -69,33 +69,43 @@ function MemberSummary({ posting, userId }: { posting: PostingDetail; userId: nu
 
   const calculating = !error && !!data && "status" in data;
   if (gaveUp && !calculating) setGaveUp(false);
+  const [waited, setWaited] = useState(false);
+  if (calculating && !waited) setWaited(true);
   useEffect(() => {
     if (!calculating) return;
     const timer = setTimeout(() => setGaveUp(true), POLL_LIMIT_MS);
     return () => clearTimeout(timer);
   }, [calculating]);
 
+  let body = <Head />;
   // 받아 둔 요약이 있어도 지금은 볼 수 없다고 답하면 그 답을 보여 준다.
   if (error) {
-    return (
+    body = (
       <>
         <Head />
         <Unavailable error={error} onRetry={() => void refetch()} />
       </>
     );
+  } else if (data && !("status" in data)) {
+    body = <Result posting={posting} summary={data} />;
   }
-  if (data && !("status" in data)) return <Result posting={posting} summary={data} />;
+
+  let notice = "";
+  if (calculating) {
+    notice = gaveUp
+      ? "계산이 오래 걸려요. 잠시 뒤에 이 화면을 다시 열어 주세요."
+      : "맞춤 요약을 계산하고 있어요";
+  } else if (waited) {
+    notice = error ? "맞춤 요약 계산을 멈췄어요" : "맞춤 요약 계산이 끝났어요";
+  }
+
   return (
     <>
-      <Head />
-      {calculating &&
-        (gaveUp ? (
-          <p className="text-sub">계산이 오래 걸려요. 잠시 뒤에 이 화면을 다시 열어 주세요.</p>
-        ) : (
-          <p className="text-sub" role="status">
-            맞춤 요약을 계산하고 있어요
-          </p>
-        ))}
+      {body}
+      {/* 화면 낭독기가 결과를 놓치지 않게 안내 영역은 그대로 두고 글만 바꾼다. 끝난 뒤의 글은 화면에 이미 보인다. */}
+      <p className={calculating ? "text-sub" : styles.spoken} role="status">
+        {notice}
+      </p>
     </>
   );
 }

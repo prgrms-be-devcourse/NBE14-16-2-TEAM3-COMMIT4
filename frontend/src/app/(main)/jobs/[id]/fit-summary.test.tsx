@@ -334,4 +334,25 @@ describe("맞춤 요약", () => {
     expect(screen.getByText("추천하지 않아요")).toBeTruthy();
     expect(screen.queryByText(/추천 · 맞는 정도/)).toBeNull();
   });
+
+  it.each([
+    ["끝나면", () => ok(summary()), "맞춤 요약 계산이 끝났어요"],
+    ["실패하면", () => fail(403, "FORBIDDEN", "볼 수 없어요."), "맞춤 요약 계산을 멈췄어요"],
+    ["오래 걸리면", null, "계산이 오래 걸려요. 잠시 뒤에 이 화면을 다시 열어 주세요."],
+  ])("계산이 %s 같은 안내 영역의 문구를 바꾼다", async (_, answer, message) => {
+    vi.useFakeTimers();
+    let done = false;
+    fakeServer(() => (done && answer ? answer() : calculating()));
+    show();
+    await wait(0);
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toBe("맞춤 요약을 계산하고 있어요");
+
+    done = true;
+    await wait(31_000);
+    await wait(100);
+
+    expect(screen.getByRole("status")).toBe(notice);
+    expect(notice.textContent).toBe(message);
+  });
 });
