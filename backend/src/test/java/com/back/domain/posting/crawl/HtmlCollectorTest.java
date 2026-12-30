@@ -93,6 +93,10 @@ class HtmlCollectorTest {
     }
 
     private void crawl() {
+        crawl(collector());
+    }
+
+    private void crawl(PostingCollector collector) {
         CrawlProperties properties = new CrawlProperties(
                 "",
                 "team@jobs.example",
@@ -100,7 +104,7 @@ class HtmlCollectorTest {
                 List.of(),
                 List.of());
         new CrawlRunner(
-                        List.of(collector()),
+                        List.of(collector),
                         properties,
                         site,
                         new RequestThrottle(() -> 0L, duration -> {}),
@@ -398,5 +402,131 @@ class HtmlCollectorTest {
         assertThat(at(1).getExperience()).isEqualTo("신입");
         assertThat(at(2).getTitle()).isEqualTo("지어낸 직무");
         assertThat(at(2).getExperience()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+                    2098년 12월 1일부터 채용시까지        | 상시
+                    2098.12.01. - 채용시까지              | 상시
+                    2098.12.01.(월) - 채용시까지          | 상시
+                    2098.12.01 09시부터 채용시까지        | 상시
+                    2098.12.01 → 채용시까지               | 상시
+                    2098.12.01 채용시까지                 | 상시
+                    2098-12-01 ~ 상시채용                 | 상시
+                    2098.12.01. ~ 채용시까지              | 상시
+                    98.12.01 - 채용시까지                 | 상시
+                    2098년 12월 1일부터                   | 유지
+                    2098.12.01.                           | 2098-12-01
+                    2098.12.01(월)부터                    | 유지
+                    2098년 12월 1일 (월) 09:00 부터       | 유지
+                    2098.12.01 시작                       | 유지
+                    접수시작 2098.12.01                   | 유지
+                    등록일 : 2098.12.01                   | 유지
+                    2098.12.01 - 채용마감                 | 유지
+                    2098.12.01 ~ 채용마감                 | 유지
+                    2098.12.01. - 12.31.                  | 유지
+                    2098.12.31 / HIT : 120                | 유지
+                    98.12.01 ~ 98.12.31                   | 유지
+                    ~ 98.12.31.                           | 유지
+                    12. 01 ~ 12. 31                       | 유지
+                    2098.12.31.                           | 2098-12-31
+                    2098년 12월 31일까지                  | 2098-12-31
+                    2098년 12월 31일 (수)까지             | 2098-12-31
+                    2098.12.31(수) 18:00 까지             | 2098-12-31
+                    2098.12.31. 오후 6시 마감             | 2098-12-31
+                    2098.12.31 (Wed)                      | 2098-12-31
+                    2098-12-31 23:59:59                   | 2098-12-31
+                    마감일 2098.12.31 D-10                | 2098-12-31
+                    2098.12.31까지 (채용시 조기마감)      | 2098-12-31
+                    2098.12.31 (채용 시 조기 마감)        | 2098-12-31
+                    2098.12.01.(월) ~ 2098.12.31.(수)     | 2098-12-31
+                    2098.12.01(월) 09:00 ~ 12.31(수) 18:00 | 2098-12-31
+                    2098년 12월 1일 ~ 12월 31일           | 2098-12-31
+                    2098.12.01부터 2098.12.31까지         | 2098-12-31
+                    ~2098.12.31까지                       | 2098-12-31
+                    (2098.12.01) 부터                     | 유지
+                    (2098.12.01) - 채용시까지             | 상시
+                    (2098.12.31)                          | 2098-12-31
+                    2098.12.31 지원마감                   | 2098-12-31
+                    2098.12.31 접수마감                   | 2098-12-31
+                    2098.12.31 일요일 18:00까지           | 2098-12-31
+                    2098.12.31(일요일)까지                | 2098-12-31
+                    2098.12.31 (수요일) 마감              | 2098-12-31
+                    """)
+    @DisplayName("날짜 모양마다 마감일, 상시, 저장해 둔 값 유지를 가르고 시작일을 마감일로 쓰지 않는다")
+    void readsDateShapes(String period, String expected) {
+        rows(row(1, "지어낸 직무", "~ 2099-03-04", "본원"));
+        crawl();
+
+        rows(row(1, "지어낸 새 직무", period, "본원"));
+        crawl();
+
+        LocalDate deadline = switch (expected) {
+            case "상시" -> null;
+            case "유지" -> LocalDate.of(2099, 3, 4);
+            default -> LocalDate.parse(expected);
+        };
+        assertThat(at(1).getDeadline()).isEqualTo(deadline);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "'no=1&s=a', 'no=1&s=b'",
+        "'no=1&s=Ab', 'no=1&s=aB'",
+    })
+    @DisplayName("저장할 때 같아지는 링크는 겹친 것으로 보아 덮어쓰지도 마감하지도 않는다")
+    void comparesLinksAsSaved(String first, String second) {
+        // utm_source 는 저장할 때 떼는 값이고, DB 는 주소의 대소문자를 구분하지 않는다.
+        String name = first.endsWith("s=a") ? "utm_source" : "code";
+        HtmlCollector tracked = tracked("https://jobs.example/view?no={1}&" + name + "={2}");
+        site.html(LIST, anchor(first, "지어낸 직무 1") + anchor("no=2&s=c", "지어낸 직무 2"));
+        crawl(tracked);
+        assertThat(collectedTitles()).containsExactlyInAnyOrder("지어낸 직무 1", "지어낸 직무 2");
+
+        site.html(LIST, anchor(first, "지어낸 직무 1") + anchor(second, "지어낸 다른 직무"));
+        crawl(tracked);
+
+        assertThat(collectedTitles()).containsExactlyInAnyOrder("지어낸 직무 1", "지어낸 직무 2");
+        assertThat(collected().values()).containsOnly(PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("저장할 수 없는 링크가 있으면 마감하지 않는다")
+    void keepsPostingsWhenLinkCannotBeSaved() {
+        rows(row(1), row(2));
+        crawl();
+
+        rows(row(1), row(2).replace("no=2", "no=" + "2".repeat(800)));
+        crawl();
+
+        assertThat(collected().values()).containsOnly(PostingStatus.OPEN).hasSize(2);
+    }
+
+    private HtmlCollector tracked(String template) {
+        HtmlCollector.Site other = new HtmlCollector.Site(
+                "지어낸화면회사",
+                LIST,
+                "a.row",
+                ".title",
+                "no=([0-9]+)&s=([A-Za-z]+)",
+                template,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+        return new HtmlCollector("madeup", other, null);
+    }
+
+    private static String anchor(String query, String title) {
+        return "<a class=\"row\" href=\"/detail?" + query + "\"><p class=\"title\">" + title + "</p></a>";
+    }
+
+    private List<String> collectedTitles() {
+        return jobPostingRepository.findAll().stream()
+                .filter(posting -> posting.getSourceUrl().startsWith(LINK))
+                .map(JobPosting::getTitle)
+                .toList();
     }
 }
