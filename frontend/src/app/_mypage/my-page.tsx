@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { useLeaveConfirm } from "@/app/_career/use-leave-confirm";
 import { errorMessage } from "@/app/(auth)/_lib/error-message";
 import { useSubmit } from "@/app/(auth)/_lib/use-submit";
 import { Dialog } from "@/components/dialog";
@@ -42,6 +43,7 @@ export function MyPage({
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [withdrawing, setWithdrawing] = useState(false);
+  const { leave, leaveConfirm, onDirtyChange } = useLeaveConfirm();
   const router = useRouter();
   const toast = useToast();
   const { submit: logout, busy } = useSubmit({
@@ -59,7 +61,7 @@ export function MyPage({
 
   return (
     <>
-      <Dialog open={open} onClose={close} title="마이페이지" wide>
+      <Dialog open={open} onClose={() => leave(close)} title="마이페이지" wide>
         <div className={`settings ${styles.layout}`}>
           <nav aria-label="마이페이지">
             <b className="settings-head">마이페이지</b>
@@ -71,7 +73,7 @@ export function MyPage({
                   type="button"
                   className={`nav-item ${on ? "is-on" : ""}`}
                   aria-current={on ? "page" : undefined}
-                  onClick={() => setTab(key)}
+                  onClick={() => !on && leave(() => setTab(key))}
                 >
                   <Icon />
                   {label}
@@ -83,7 +85,7 @@ export function MyPage({
               type="button"
               className={`nav-item ${busy ? styles.waiting : ""}`}
               aria-disabled={busy}
-              onClick={() => logout(undefined)}
+              onClick={() => leave(() => logout(undefined))}
             >
               <LogoutIcon />
               로그아웃
@@ -94,15 +96,21 @@ export function MyPage({
             {tab === "account" && (
               <AccountPane userId={user.id} onWithdraw={() => setWithdrawing(true)} />
             )}
-            {tab === "career" && <CareerPane userId={user.id} />}
+            {tab === "career" && <CareerPane userId={user.id} onDirtyChange={onDirtyChange} />}
             {tab === "notifications" && <NotificationPane userId={user.id} />}
             {tab === "display" && <DisplayPane />}
           </section>
-          <button type="button" className="icon-btn close-btn" aria-label="닫기" onClick={close}>
+          <button
+            type="button"
+            className="icon-btn close-btn"
+            aria-label="닫기"
+            onClick={() => leave(close)}
+          >
             ✕
           </button>
         </div>
       </Dialog>
+      {leaveConfirm}
       <WithdrawDialog open={open && withdrawing} onClose={() => setWithdrawing(false)} />
     </>
   );

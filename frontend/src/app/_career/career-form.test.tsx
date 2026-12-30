@@ -166,6 +166,16 @@ const notified = (message: RegExp) =>
       expect.stringMatching(message),
     ),
   );
+/** 저장하지 않고 나갈지 묻는 창 */
+const asked = () => screen.queryByRole("heading", { name: "저장하지 않은 내용이 있어요" });
+/** 맨 위 창에서 Esc를 누른다. */
+const pressEsc = () =>
+  void fireEvent(screen.getAllByRole("dialog").at(-1)!, new Event("cancel", { cancelable: true }));
+function pressOutside() {
+  const top = screen.getAllByRole("dialog").at(-1)!;
+  fireEvent.pointerDown(top);
+  fireEvent.click(top);
+}
 function openTab() {
   press("마이페이지 열기");
   press("커리어 프로필");
@@ -377,13 +387,138 @@ describe("마이페이지의 커리어 프로필", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("저장하지 않고 닫으면 고친 것을 버린다", async () => {
-    await openMyCareer();
-    await pick("데이터");
-    press("닫기");
-    openTab();
-    expect((await chip("데이터")).checked).toBe(false);
-    expect(saves()).toHaveLength(0);
+  describe("저장하지 않고 나갈 때", () => {
+    const ways: [string, () => void][] = [
+      ["닫기", () => press("닫기")],
+      ["창 밖", pressOutside],
+      ["Esc", pressEsc],
+      ["다른 탭", () => press("화면 설정")],
+    ];
+
+    it.each(ways)("%s: 고친 것이 있으면 묻고, 취소하면 고른 것이 남는다", async (_, leave) => {
+      await openMyCareer();
+      await pick("데이터");
+      leave();
+      expect(asked()).toBeTruthy();
+      press("취소");
+      expect(asked()).toBeNull();
+      expect((await chip("데이터")).checked).toBe(true);
+    });
+
+    it.each(ways)("%s: 나가기를 고르면 나가고 고친 것을 버린다", async (_, leave) => {
+      await openMyCareer();
+      await pick("데이터");
+      leave();
+      press("나가기");
+      expect(asked()).toBeNull();
+      expect(screen.queryByLabelText("데이터")).toBeNull();
+      if (!screen.queryByRole("dialog")) press("마이페이지 열기");
+      press("커리어 프로필");
+      expect((await chip("데이터")).checked).toBe(false);
+      expect(saves()).toHaveLength(0);
+    });
+
+    it.each(ways)("%s: 고친 것이 없으면 묻지 않는다", async (_, leave) => {
+      await openMyCareer();
+      leave();
+      expect(asked()).toBeNull();
+      expect(screen.queryByLabelText("데이터")).toBeNull();
+    });
+
+    it("처음 값으로 되돌렸으면 고른 순서가 달라도 묻지 않는다", async () => {
+      profile = { ...SAVED, jobCategories: ["BACKEND", "DATA"] };
+      await openMyCareer();
+      await pick("백엔드");
+      await pick("백엔드");
+      await pick("신입");
+      await pick("1~3년");
+      press("Java 빼기");
+      search("java");
+      await pick("Java");
+      fireEvent.change(await score(), { target: { value: "950" } });
+      fireEvent.change(await score(), { target: { value: "900" } });
+      press("닫기");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("점수만 고쳐도 묻고, 보고 있는 탭을 다시 누르면 묻지 않는다", async () => {
+      await openMyCareer();
+      fireEvent.change(await score(), { target: { value: "950" } });
+      press("커리어 프로필");
+      expect(asked()).toBeNull();
+      press("닫기");
+      expect(asked()).toBeTruthy();
+    });
+
+    it("저장이 끝났으면 묻지 않는다", async () => {
+      await openMyCareer();
+      await pick("데이터");
+      press("저장");
+      await notified(/커리어 정보를 저장했어요/);
+      press("닫기");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("저장하지 못했으면 묻는다", async () => {
+      await openMyCareer();
+      failures[`PUT ${PROFILE}`] = { status: 500, message: "서버 오류" };
+      await pick("데이터");
+      press("저장");
+      await notified(/서버 오류/);
+      press("닫기");
+      expect(asked()).toBeTruthy();
+    });
+
+    it("저장 중에는 보낸 뒤에 더 고친 것이 있을 때만 묻는다", async () => {
+      await openMyCareer();
+      holds[`PUT ${PROFILE}`] = new Promise(() => {});
+      await pick("데이터");
+      press("저장");
+      await waitFor(() => expect(saves()).toHaveLength(1));
+      await pick("박사");
+      press("닫기");
+      expect(asked()).toBeTruthy();
+      press("취소");
+      await pick("학사");
+      press("닫기");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("로그아웃도 묻고, 나가기를 골라야 로그아웃한다", async () => {
+      await openMyCareer();
+      await pick("데이터");
+      press("로그아웃");
+      expect(asked()).toBeTruthy();
+      expect(sent("POST /auth/logout")).toHaveLength(0);
+      press("나가기");
+      await waitFor(() => expect(sent("POST /auth/logout")).toHaveLength(1));
+    });
+
+    it("브라우저가 창을 스스로 닫아 다시 열어도 묻는 창이 맨 위에 있다", async () => {
+      await openMyCareer();
+      await pick("데이터");
+      const myPage = screen.getByRole<HTMLDialogElement>("dialog");
+      const shown = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+      pressEsc();
+      // Esc를 거듭 누르면 크롬은 막아도 닫고 나중에 알린다.
+      myPage.open = false;
+      fireEvent(myPage, new Event("close"));
+      expect(shown.mock.contexts).toContain(myPage);
+      expect((shown.mock.contexts.at(-1) as HTMLElement).contains(asked())).toBe(true);
+      press("나가기");
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("묻는 사이에 뒤로 가면 함께 닫히고, 다시 열어도 묻는 창이 남아 있지 않다", async () => {
+      await openMyCareer();
+      await pick("데이터");
+      press("닫기");
+      act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      openTab();
+      await pick("데이터");
+      expect(asked()).toBeNull();
+    });
   });
 
   it("지역을 불러오지 못해도 저장된 지역을 지우지 않는다", async () => {
@@ -470,6 +605,33 @@ describe("시작하기 2/2", () => {
     press("이전");
     expect(await screen.findByText("커리어 정보를 알려 주세요")).toBeTruthy();
     expect(saves()).toHaveLength(0);
+  });
+
+  it.each([
+    ["이전", () => press("이전"), "커리어 정보를 알려 주세요"],
+    ["창 밖", pressOutside, null],
+    ["Esc", pressEsc, null],
+  ])("고른 것이 있으면 %s에서 묻고, 나가기를 골라야 나간다", async (_, leave, next) => {
+    await openFillIn();
+    await pick("백엔드");
+    leave();
+    expect(asked()).toBeTruthy();
+    press("취소");
+    expect(asked()).toBeNull();
+    expect((await chip("백엔드")).checked).toBe(true);
+
+    leave();
+    press("나가기");
+    expect(asked()).toBeNull();
+    expect(screen.queryByLabelText("백엔드", { selector: ".chip input" })).toBeNull();
+    if (next) expect(screen.getByRole("heading", { name: next })).toBeTruthy();
+    else expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("고른 것이 없으면 묻지 않고 닫는다", async () => {
+    await openFillIn();
+    pressEsc();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("저장 중에는 이전을 눌러도 남아 있다가, 저장되면 창이 닫힌다", async () => {
