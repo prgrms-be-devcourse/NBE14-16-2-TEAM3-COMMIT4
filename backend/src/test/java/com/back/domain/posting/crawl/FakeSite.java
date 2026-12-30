@@ -7,12 +7,17 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 네트워크 대신 정해 둔 응답을 주는 가짜 사이트. 없는 주소는 404. */
 class FakeSite implements PageFetcher {
 
+    private static final Pattern PAGE = Pattern.compile("\"page\":(\\d+)");
+
     final List<String> requested = new ArrayList<>();
     final List<String> userAgents = new ArrayList<>();
+    final List<String> postedBodies = new ArrayList<>();
     private final Map<String, FetchedPage> pages = new HashMap<>();
 
     FakeSite() {
@@ -37,6 +42,21 @@ class FakeSite implements PageFetcher {
 
     void put(String url, int status, String contentType, String location, String body) {
         pages.put(url, new FetchedPage(status, contentType, location, body.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** POST 의 답. 같은 주소를 여러 회사가 쓰므로 prefix 머리글과 쪽 번호로 가른다. */
+    void post(String url, String prefix, int page, int status, String body) {
+        put(url + " " + prefix + " " + page, status, "application/json", null, body);
+    }
+
+    public FetchedPage post(URI uri, String userAgent, Map<String, String> headers, String body) throws IOException {
+        requested.add(uri.toString());
+        userAgents.add(userAgent);
+        postedBodies.add(body);
+        Matcher page = PAGE.matcher(body);
+        String key = uri + " " + headers.get("prefix") + " " + (page.find() ? page.group(1) : "");
+        FetchedPage answer = pages.get(key);
+        return answer != null ? answer : new FetchedPage(404, "text/plain", null, new byte[0]);
     }
 
     @Override

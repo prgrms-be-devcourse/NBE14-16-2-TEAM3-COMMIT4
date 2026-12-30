@@ -92,6 +92,16 @@ public class CrawlSession {
         throw new CrawlException(Reason.REQUEST, uri);
     }
 
+    /** JSON 글을 보내 읽는다. 보낸 글이 다른 곳으로 가지 않게 넘김은 따라가지 않는다. */
+    Page post(URI uri, Map<String, String> headers, String json) {
+        requireAllowedAddress(uri);
+        FetchedPage page = request(uri, checkRobots(uri), () -> fetcher.post(uri, userAgent, headers, json));
+        if (page.status() != 200) {
+            throw failure(uri, page.status());
+        }
+        return new Page(uri, page.contentType(), page.body());
+    }
+
     /** 요청해도 되는 주소인지 robots.txt 로 확인하고, 지킬 요청 간격을 돌려준다. */
     private Duration checkRobots(URI uri) {
         if (apiHosts.contains(uri.getHost())) {
@@ -143,8 +153,12 @@ public class CrawlSession {
     }
 
     private FetchedPage request(URI uri, Duration delay) {
+        return request(uri, delay, () -> fetcher.fetch(uri, userAgent));
+    }
+
+    private FetchedPage request(URI uri, Duration delay, RequestThrottle.Request<FetchedPage> request) {
         try {
-            return throttle.execute(uri.getHost(), delay, () -> fetcher.fetch(uri, userAgent));
+            return throttle.execute(uri.getHost(), delay, request);
         } catch (PageTooLargeException e) {
             throw CrawlException.tooLarge(uri);
         } catch (IOException e) {
