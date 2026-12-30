@@ -49,6 +49,15 @@ describe("공고 상세", () => {
     expect(page).not.toMatch(/<button[^>]*disabled=""[^>]*>맞춤 서류 분석하기/);
   });
 
+  it("맞춤 요약을 설명줄 아래, 공고 내용 위에 두고 분석 버튼은 그 안에 둔다", () => {
+    const page = html();
+    const summary = page.indexOf(">맞춤 요약</h2>");
+    expect(summary).toBeGreaterThan(page.indexOf(">목록</a>"));
+    expect(page.indexOf(">원문</h3>")).toBeGreaterThan(summary);
+    expect(page.indexOf(">맞춤 서류 분석하기<")).toBeGreaterThan(summary);
+    expect(page.split(">맞춤 서류 분석하기<")).toHaveLength(2);
+  });
+
   it("본문이 없으면 정리 중이어도 원문 안내를 보여 준다", () => {
     const page = html({ requirementStatus: "PENDING" });
     expect(page).toContain(GUIDE);

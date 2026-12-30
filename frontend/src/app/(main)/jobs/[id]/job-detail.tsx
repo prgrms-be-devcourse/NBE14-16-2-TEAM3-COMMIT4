@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { AnalyzeButton } from "../../analyses/_components/analyze-button";
 import { DdayBadge } from "../_components/dday-badge";
 import { Lock } from "../_components/icons";
 import { MyStatus } from "../_components/my-status";
@@ -8,6 +7,7 @@ import { recommendationLabel } from "../_components/recommendation-mark";
 import { deadlineDate, metaLine, SOURCE_NAMES } from "../_lib/format";
 import { useListHref } from "../_lib/last-list";
 import type { PostingDetail } from "../_lib/types";
+import { FitSummary } from "./fit-summary";
 import styles from "./job-detail.module.css";
 import { Requirements } from "./requirements";
 import { sourceLink } from "./source-link";
@@ -41,10 +41,10 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
               <Lock />
             </button>
           )}
-          {/* 맞춤 요약 카드는 API 가 생긴 뒤에 붙인다. */}
-          <AnalyzeButton postingId={posting.id} />
         </div>
       </div>
+
+      <FitSummary posting={posting} />
 
       <div className={`card col ${styles.body}`}>
         <div className="row wrap">
