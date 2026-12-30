@@ -21,6 +21,8 @@ class MidasCollector extends AtsCollector {
     private static final String HOST = "api-recruiter.recruiter.co.kr";
     private static final URI LIST = URI.create("https://" + HOST + "/position/v1/jobflex");
     private static final String IN_SUBMISSION = "IN_SUBMISSION";
+    // 접수 전, 접수중, 접수 마감
+    private static final Set<String> STATUSES = Set.of("PRE_SUBMISSION", IN_SUBMISSION, "POST_SUBMISSION");
     private static final int PAGE_SIZE = 100;
     // 끝없이 읽지 않게 두는 상한
     private static final int MAX_PAGES = 10;
@@ -74,6 +76,8 @@ class MidasCollector extends AtsCollector {
                 }
                 received++;
                 complete &= numbers.add(number.asInt());
+                // 모르는 상태면 접수중인지 알 수 없다. 끝난 것으로 보고 마감하지 않는다.
+                complete &= STATUSES.contains(status);
                 String title = text(item.path("title"));
                 if (status.equals(IN_SUBMISSION) && !TALENT_POOL.matcher(title).find()) {
                     jobs.add(job(item, title, urlPrefix() + number.asInt()));

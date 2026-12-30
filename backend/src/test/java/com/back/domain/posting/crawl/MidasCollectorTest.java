@@ -285,21 +285,36 @@ class MidasCollectorTest {
         assertThat(collected(ONE)).hasSize(101);
     }
 
-    @ParameterizedTest(name = "둘째 쪽 전체 {0}, 공고 {1}")
+    @ParameterizedTest(name = "전체 {0} → {1}, 둘째 쪽 공고 {2}")
     @DisplayName("읽는 사이에 목록이 바뀌어 다 받지 못한 회차는 마감하지 않는다")
-    @CsvSource({"102, 101", "101, 100"})
-    void doesNotCloseWhenListChangedWhileReading(int secondTotal, int secondNumber) {
+    @CsvSource({"101, 102, 101", "101, 101, 100", "102, 101, 101"})
+    void doesNotCloseWhenListChangedWhileReading(int firstTotal, int secondTotal, int secondNumber) {
         positions(ONE, position(999));
         crawl(ONE);
 
         List<Map<String, Object>> first = IntStream.rangeClosed(1, 100)
                 .mapToObj(MidasCollectorTest::position)
                 .toList();
-        page(ONE, 1, 101, first);
+        page(ONE, 1, firstTotal, first);
         page(ONE, 2, secondTotal, List.of(position(secondNumber)));
         crawl(ONE);
 
         assertThat(collected(ONE)).containsEntry("999", PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("모르는 접수 상태가 섞이면 아는 공고는 저장하고 그 회차는 마감하지 않는다")
+    void doesNotCloseWithUnknownStatus() {
+        positions(ONE, position(999));
+        crawl(ONE);
+
+        positions(ONE, position(1), position(2, "submissionStatus", "SOMETHING"));
+        crawl(ONE);
+
+        assertThat(collected(ONE))
+                .containsOnlyKeys("999", "1")
+                .containsEntry("999", PostingStatus.OPEN)
+                .containsEntry("1", PostingStatus.OPEN);
     }
 
     @ParameterizedTest
