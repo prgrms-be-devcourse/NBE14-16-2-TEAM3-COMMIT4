@@ -28,7 +28,7 @@ class MidasCollector extends AtsCollector {
     private static final int MAX_PAGES = 10;
     // 뽑는 자리가 없이 지원서를 받아 두기만 하는 글
     private static final Pattern TALENT_POOL =
-            Pattern.compile("인재\\s*풀|인력\\s*풀|인재\\s*DB|talent\\s*pool", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("인재\\s*(?:풀|pool)|인력\\s*풀|인재\\s*DB|talent\\s*pool", Pattern.CASE_INSENSITIVE);
     private static final Map<String, String> EXPERIENCE = Map.of(
             "NEW", "신입",
             "CAREER", "경력",

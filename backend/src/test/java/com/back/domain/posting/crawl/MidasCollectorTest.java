@@ -220,7 +220,16 @@ class MidasCollectorTest {
 
     @ParameterizedTest
     @DisplayName("인재풀은 저장하지 않는다")
-    @ValueSource(strings = {"지어낸 인재풀 등록", "상시채용(인재DB)", "지어낸 인재 db", "지어낸 인력풀", "Madeup Talent Pool"})
+    @ValueSource(
+            strings = {
+                "지어낸 인재풀 등록",
+                "상시채용(인재DB)",
+                "지어낸 인재 db",
+                "지어낸 인력풀",
+                "Madeup Talent Pool",
+                "지어낸 인재 Pool",
+                "지어낸 인재POOL 등록"
+            })
     void skipsTalentPool(String title) {
         positions(ONE, position(1), position(2, "title", title));
 
@@ -231,7 +240,15 @@ class MidasCollectorTest {
 
     @ParameterizedTest
     @DisplayName("인재를 뽑는 보통 공고는 저장한다")
-    @ValueSource(strings = {"12월 부문별 인재모집", "신입 인재 모집", "경력사원 상시채용", "지어낸 DB 관리 인재"})
+    @ValueSource(
+            strings = {
+                "12월 부문별 인재모집",
+                "신입 인재 모집",
+                "경력사원 상시채용",
+                "지어낸 DB 관리 인재",
+                "지어낸 Pool 관리 인재 모집",
+                "Pool 운영 담당 신입 인재 채용"
+            })
     void savesOrdinaryPosting(String title) {
         positions(ONE, position(1, "title", title));
 
