@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
@@ -118,6 +118,17 @@ function Board() {
   return null;
 }
 
+let cache: QueryClient;
+
+/** 화면이 쓰는 캐시를 테스트에서 들여다본다. */
+function Cache() {
+  const client = useQueryClient();
+  useEffect(() => {
+    cache = client;
+  }, [client]);
+  return null;
+}
+
 function show(page: "list" | "detail", user: SessionUser | null = member, board = false) {
   if (user) startSession({ accessToken: "token", user });
   else endSession();
@@ -126,14 +137,15 @@ function show(page: "list" | "detail", user: SessionUser | null = member, board 
       <LoginPromptProvider>
         {page === "list" ? <JobList /> : <JobDetailLoader id="7" />}
         {board && <Board />}
+        <Cache />
       </LoginPromptProvider>
     </ToastProvider>,
     user,
   );
 }
 
-const SAVE = "채움소프트 공고 담기";
-const REMOVE = "채움소프트 담은 공고에서 빼기";
+const SAVE = "채움소프트 백엔드 개발자 공고 담기";
+const REMOVE = "채움소프트 백엔드 개발자 담은 공고에서 빼기";
 const button = (name: string | RegExp) => screen.findByRole<HTMLButtonElement>("button", { name });
 const toasted = (text: RegExp) => screen.findAllByText(text);
 const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]");
@@ -338,7 +350,7 @@ describe("빼기", () => {
 
   it("이미 다른 곳에서 뺐으면 뺀 것으로 본다", async () => {
     const items = [saved()];
-    server(items, (_method, path) => {
+    const calls = server(items, (_method, path) => {
       if (!path.endsWith("/delete-preview")) return undefined;
       items[0].myApplication = null;
       return fail(404, "NOT_FOUND", "찾을 수 없어요.");
@@ -349,6 +361,101 @@ describe("빼기", () => {
 
     expect(await button(SAVE)).toBeTruthy();
     await toasted(/담은 공고에서 뺐어요/);
+    expect(sent(calls, "DELETE")).toEqual([]);
+  });
+
+  it("삭제가 NOT_FOUND 면 그새 뺀 것으로 본다", async () => {
+    const items = [saved()];
+    server(items, (method) => {
+      if (method !== "DELETE") return undefined;
+      items[0].myApplication = null;
+      return fail(404, "NOT_FOUND", "찾을 수 없어요.");
+    });
+    show("list");
+
+    fireEvent.click(await button(REMOVE));
+
+    await toasted(/담은 공고에서 뺐어요/);
+    expect(await button(SAVE)).toBeTruthy();
+  });
+
+  it.each(["GET", "DELETE"])(
+    "NOT_FOUND 가 아닌 404(%s)는 실패로 알리고 뺐다고 하지 않는다",
+    async (broken) => {
+      const calls = server([saved()], (method, path) =>
+        method === broken && path.startsWith("/applications/")
+          ? new Response("<html></html>", { status: 404 })
+          : undefined,
+      );
+      show("list");
+
+      fireEvent.click(await button(REMOVE));
+
+      await toasted(/요청을 처리하지 못했습니다/);
+      expect(await button(REMOVE)).toBeTruthy();
+      expect(screen.queryByText("담은 공고에서 뺐어요")).toBeNull();
+      expect(sent(calls, "DELETE")).toHaveLength(broken === "GET" ? 0 : 1);
+    },
+  );
+
+  it("확인 창을 띄운 사이 지원이 바뀌어도 물어본 지원만 지운다", async () => {
+    const items = [saved()];
+    const calls = server(items, (_method, path) =>
+      path.endsWith("/delete-preview") ? ok({ ...nothingToLose, scheduleCount: 1 }) : undefined,
+    );
+    show("list");
+    fireEvent.click(await button(REMOVE));
+    await waitFor(() => expect(dialog()).not.toBeNull());
+
+    items[0].myApplication = { id: 99, status: "PREPARING" };
+    await act(() => cache.refetchQueries({ queryKey: ["postings"] }));
+    await settle();
+    fireEvent.click(within(dialog()!).getByRole("button", { name: "빼기" }));
+
+    await waitFor(() => expect(sent(calls, "DELETE")).toEqual(["DELETE /applications/45"]));
+  });
+
+  it("이 지원에서만 쓰는 파일이 있으면 몇 개가 지워지는지 적는다", async () => {
+    server([saved()], (_method, path) =>
+      path.endsWith("/delete-preview")
+        ? ok({ ...nothingToLose, attachedDocumentCount: 1, exclusiveFileCount: 2 })
+        : undefined,
+    );
+    show("list");
+
+    fireEvent.click(await button(REMOVE));
+
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()!.textContent).toContain(
+      "붙인 문서 1개가 함께 지워져요. 이 공고에서만 올린 파일 2개도 지워져요.",
+    );
+  });
+
+  it("파일만 있어도 묻는다", async () => {
+    const calls = server([saved()], (_method, path) =>
+      path.endsWith("/delete-preview")
+        ? ok({ ...nothingToLose, exclusiveFileCount: 1 })
+        : undefined,
+    );
+    show("list");
+
+    fireEvent.click(await button(REMOVE));
+
+    await waitFor(() => expect(dialog()).not.toBeNull());
+    expect(dialog()!.textContent).toContain("이 공고에서만 올린 파일 1개가 함께 지워져요.");
+    expect(sent(calls, "DELETE")).toEqual([]);
+  });
+
+  it("빼면 받아 둔 분석 상세를 버린다", async () => {
+    server([saved()]);
+    show("list");
+    const remove = await button(REMOVE);
+    cache.setQueryData(["analysis", "5"], { id: 5 });
+
+    fireEvent.click(remove);
+
+    expect(await button(SAVE)).toBeTruthy();
+    await waitFor(() => expect(cache.getQueryData(["analysis", "5"])).toBeUndefined());
   });
 
   it.each(["list", "detail"] as const)("지원 완료부터는 %s에 버튼이 없다", async (page) => {

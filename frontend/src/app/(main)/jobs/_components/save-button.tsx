@@ -21,18 +21,25 @@ type Request = { userId: number; postingId: number } & (
   { kind: "save" } | { kind: "remove"; applicationId: number; confirmed: boolean }
 );
 
-/** 바뀐 뒤의 담은 상태. `lost` 가 있으면 함께 지워지는 것이 있어 아직 빼지 않았다. */
-type Result = { saved: PostingSummary["myApplication"] } | { lost: string };
+/** 지원과 함께 지워지는 것을 알리며 물을 때의 글과, 그때 본 지원 번호. */
+type Question = { applicationId: number; description: string };
 
-const ignoreMissing = (error: unknown) => {
-  if (!(error instanceof ApiError && error.status === 404)) throw error;
-};
+/** 바뀐 뒤의 담은 상태. `question` 이 있으면 함께 지워지는 것이 있어 아직 빼지 않았다. */
+type Result = { saved: PostingSummary["myApplication"] } | { question: Question };
 
-/** 뺄 때 지워지는 것. 지울 것이 없으면 빈 글자. 담을 때 생긴 진행 기록 한 줄은 치지 않는다. */
-async function lostByRemoving(applicationId: number) {
+/** 지원이 이미 없다는 답. 경로가 없는 것처럼 다른 까닭의 404 는 실패다. */
+const isGone = (error: unknown) =>
+  error instanceof ApiError && error.status === 404 && error.code === "NOT_FOUND";
+
+/** 뺄 때 지워지는 것을 알리는 글. 지울 것이 없으면 빈 글자. 담을 때 생긴 진행 기록 한 줄은 치지 않는다. */
+async function describeLoss(applicationId: number) {
   const preview = await fetchDeletePreview(applicationId);
   const historyCount = preview.historyCount > 1 ? preview.historyCount : 0;
-  return lostWith({ ...preview, historyCount });
+  const lost = lostWith({ ...preview, historyCount });
+  const files = preview.exclusiveFileCount;
+  if (!files) return lost && `${lost}가 함께 지워져요.`;
+  const onlyHere = `이 공고에서만 올린 파일 ${files}개`;
+  return lost ? `${lost}가 함께 지워져요. ${onlyHere}도 지워져요.` : `${onlyHere}가 함께 지워져요.`;
 }
 
 async function send(request: Request): Promise<Result> {
@@ -42,16 +49,17 @@ async function send(request: Request): Promise<Result> {
     return { saved: await savePosting(request.postingId) };
   }
   const { applicationId, confirmed } = request;
-  if (!confirmed) {
-    const lost = await lostByRemoving(applicationId).catch((error) => {
-      ignoreMissing(error);
-      return "";
-    });
-    if (lost) return { lost };
-    requireSameUser(request.userId);
+  try {
+    if (!confirmed) {
+      const description = await describeLoss(applicationId);
+      if (description) return { question: { applicationId, description } };
+      requireSameUser(request.userId);
+    }
+    await deleteApplication(applicationId);
+  } catch (error) {
+    // 그새 다른 곳에서 뺐으면 뺀 것으로 본다. 미리보기가 그렇게 답하면 삭제를 보내지 않는다.
+    if (!isGone(error)) throw error;
   }
-  // 그새 다른 곳에서 뺐으면 뺀 것으로 본다.
-  await deleteApplication(applicationId).catch(ignoreMissing);
   return { saved: null };
 }
 
@@ -80,7 +88,9 @@ async function apply(
   );
 }
 
-function refresh(client: QueryClient, postingId: number) {
+function refresh(client: QueryClient, { kind, postingId }: Request) {
+  // 지원을 지우면 그 분석도 지워진다. 어느 것인지 모르므로 받아 둔 분석 상세를 모두 버린다.
+  if (kind === "remove") client.removeQueries({ queryKey: ["analysis"] });
   for (const queryKey of [
     ["postings"],
     ["posting", String(postingId)],
@@ -109,8 +119,8 @@ export function SaveButton({
   const toast = useToast();
   const requireLogin = useRequireLogin();
   const { user } = useSession();
-  const [lost, setLost] = useState("");
-  const close = () => setLost("");
+  const [question, setQuestion] = useState<Question | null>(null);
+  const close = () => setQuestion(null);
 
   const change = useSubmit({
     send: async (request: Request) => {
@@ -122,27 +132,27 @@ export function SaveButton({
       return result;
     },
     onSuccess: (result, request) => {
-      if ("lost" in result) {
-        setLost(result.lost);
+      if ("question" in result) {
+        setQuestion(result.question);
         return;
       }
       close();
-      refresh(client, id);
+      refresh(client, request);
       toast(
         request.kind === "save"
           ? "공고를 담았어요. 지원 현황의 '준비 중'에 들어갔어요"
           : "담은 공고에서 뺐어요",
       );
     },
-    onError: (error) => {
+    onError: (error, request) => {
       if (isSessionChanged(error)) return;
       close();
       toast(errorMessage(error));
       // 답만 늦었거나 다른 곳에서 바뀌었을 수 있다.
-      refresh(client, id);
+      refresh(client, request);
     },
   });
-  useCloseOnBack(lost !== "", () => {
+  useCloseOnBack(question !== null, () => {
     if (!change.busy) close();
   });
 
@@ -177,19 +187,21 @@ export function SaveButton({
         aria-pressed={pressed}
         aria-disabled={change.busy}
         aria-label={
-          icon ? `${company.name} ${pressed ? "담은 공고에서 빼기" : "공고 담기"}` : undefined
+          icon
+            ? `${company.name} ${posting.title} ${pressed ? "담은 공고에서 빼기" : "공고 담기"}`
+            : undefined
         }
         onClick={press}
       >
         {icon ? <BookmarkIcon /> : pressed ? "★ 담음" : "☆ 담기"}
         <LoginLock />
       </button>
-      {lost && myApplication && (
+      {question && myApplication && (
         <ConfirmDialog
           open
           onClose={close}
           title="담은 공고에서 뺄까요?"
-          description={`${lost}가 함께 지워져요.`}
+          description={question.description}
           confirmLabel="빼기"
           pending={change.busy}
           onConfirm={() =>
@@ -197,7 +209,7 @@ export function SaveButton({
               userId: user!.id,
               postingId: id,
               kind: "remove",
-              applicationId: myApplication.id,
+              applicationId: question.applicationId,
               confirmed: true,
             })
           }

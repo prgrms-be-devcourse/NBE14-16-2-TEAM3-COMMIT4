@@ -41,7 +41,7 @@ describe("공고 카드", () => {
   });
 
   it("로그인 전 담기는 누를 수 있고 자물쇠가 붙는다", () => {
-    expect(html()).toMatch(/<button[^>]*aria-label="채움소프트 공고 담기"/);
+    expect(html()).toMatch(/<button[^>]*aria-label="채움소프트 백엔드 개발자 공고 담기"/);
     expect(html()).not.toContain(' disabled=""');
     expect(html()).toContain('class="lock"');
   });
