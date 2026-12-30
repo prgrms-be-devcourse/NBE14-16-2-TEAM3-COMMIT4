@@ -1,4 +1,4 @@
-# 그린하우스, 레버, 마이다스를 쓰는 회사 목록. 회사 더하는 법과 칸 설명은 backend/COLLECTOR.md
+# 그린하우스, 레버, 마이다스를 쓰는 회사와 자체 채용 화면(html) 목록. 회사 더하는 법과 칸 설명은 backend/COLLECTOR.md
 # 모두 꺼진 채이고 application.yml 의 app.crawl.collectors 에서 켠다
 app:
   crawl:
@@ -31,3 +31,5 @@ app:
       hanabank: { company: 하나은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
       jbbank: { company: 전북은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
       sindoh: { company: 신도리코, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+    html:
+      pearlabyss: { company: 펄어비스, list-url: "https://www.pearlabyss.com/ko-KR/Company/Careers/List", row: "a.career_list_item", title: ".cell_title .title", link-pattern: "_jobOpeningNo=([0-9]+)", link-template: "https://www.pearlabyss.com/ko-KR/Company/Careers/detail?_jobOpeningNo={1}", experience: ".cell_career", date: ".full_day", place: ".cell_office", korean-places: "홈 원", total: "button[data-jobgroupcode=0] .count", body: "div.content.js-fixedEndPoint", checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 파일 없음 }
