@@ -213,6 +213,19 @@ class SeoulEducationJobsCollectorTest {
     }
 
     @Test
+    @DisplayName("한 건이 배열이 아닌 객체로 와도 저장한다")
+    void singleObjectItem() {
+        Map<String, Object> body = Map.of("totalCount", 1, "items", Map.of("item", item(1)));
+        Map<String, Object> response = Map.of("header", Map.of("resultCode", "00"), "body", body);
+        site.put(url(1), 200, "application/json", null, json.writeValueAsString(Map.of("response", response)));
+
+        crawl();
+
+        assertThat(collected()).hasSize(1);
+        assertThat(runs("success")).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("접수 마감 시각은 서울 날짜로 바꾼다")
     void deadlineInSeoul() {
         Map<String, Object> item = item(1);
