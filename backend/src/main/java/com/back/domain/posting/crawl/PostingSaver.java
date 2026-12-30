@@ -63,7 +63,6 @@ public class PostingSaver {
     private final CompanyRepository companyRepository;
     private final RegionRepository regionRepository;
     private final PostingRequirementRepository requirementRepository;
-    private final CrawlProperties properties;
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final EntityManager entityManager;
@@ -73,11 +72,7 @@ public class PostingSaver {
         String companyName = strip(collected.companyName());
         String title = strip(collected.title());
         Optional<String> url = normalize(collected.sourceUrl());
-        if (companyName == null
-                || companyName.length() > MAX_COMPANY
-                || title == null
-                || url.isEmpty()
-                || properties.isBlocked(companyName)) {
+        if (companyName == null || companyName.length() > MAX_COMPANY || title == null || url.isEmpty()) {
             return new Saved(Result.SKIPPED, false, null);
         }
         PostingContent content = content(collected, cut(title, MAX_TITLE));

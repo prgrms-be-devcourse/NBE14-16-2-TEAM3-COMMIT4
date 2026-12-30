@@ -42,10 +42,6 @@ public record PostingSummaryResponse(
             MyApplication myApplication,
             Recommendation recommendation,
             LocalDateTime now) {
-        // 내린 공고는 목록과 상세가 같은 값만 준다.
-        if (posting.isTakenDown()) {
-            return takenDown(posting, myApplication);
-        }
         return new PostingSummaryResponse(
                 posting.getId(),
                 CompanyResponse.from(posting.getCompany()),
@@ -63,27 +59,6 @@ public record PostingSummaryResponse(
                 posting.getSourceRemovedAt() != null,
                 myApplication,
                 recommendation);
-    }
-
-    /** 회사 요청으로 내린 공고. 회사 이름(가렸으면 가린 이름), 제목, 마감일, id, 내 지원 말고는 비운다. */
-    private static PostingSummaryResponse takenDown(JobPosting posting, MyApplication myApplication) {
-        return new PostingSummaryResponse(
-                posting.getId(),
-                new CompanyResponse(null, posting.getCompany().getName(), null, null),
-                posting.getTitle(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                List.of(),
-                posting.getDeadline(),
-                null,
-                null,
-                false,
-                false,
-                myApplication,
-                null);
     }
 
     /** 추천 점수. 숫자는 주지 않고 '맞는 정도' 세 단계만 준다. */

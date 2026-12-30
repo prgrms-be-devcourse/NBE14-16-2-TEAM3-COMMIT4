@@ -62,9 +62,6 @@ class AtsCollectorsTest {
     private Clock clock;
 
     @Autowired
-    private TakedownService takedownService;
-
-    @Autowired
     private PostingCloser closer;
 
     @Autowired
@@ -110,30 +107,26 @@ class AtsCollectorsTest {
                         .formatted(number, LEVER_LINK));
     }
 
-    private void crawl(Map<String, CrawlProperties.Collector> enabled, List<String> blocked) {
+    private void crawl(Map<String, CrawlProperties.Collector> enabled) {
         run(
                 collectors.stream()
                         .filter(collector -> collector.key().contains("added"))
                         .toList(),
-                enabled,
-                blocked);
+                enabled);
     }
 
-    private void run(
-            List<PostingCollector> selected, Map<String, CrawlProperties.Collector> enabled, List<String> blocked) {
-        CrawlProperties properties = new CrawlProperties("", "team@jobs.example", enabled, blocked, List.of());
+    private void run(List<PostingCollector> selected, Map<String, CrawlProperties.Collector> enabled) {
+        CrawlProperties properties = new CrawlProperties("", "team@jobs.example", enabled);
         new CrawlRunner(
                         selected,
                         properties,
                         site,
                         new RequestThrottle(() -> 0L, duration -> {}),
-                        // 내린 회사는 저장기가 거른다.
                         new PostingSaver(
                                 jobPostingRepository,
                                 companyRepository,
                                 regionRepository,
                                 requirementRepository,
-                                properties,
                                 clock,
                                 event -> {},
                                 entityManager),
@@ -161,7 +154,7 @@ class AtsCollectorsTest {
     @Test
     @DisplayName("설정에 이름표와 회사 이름을 더하면 그 회사 공고가 모인다")
     void addedCompanyIsCollected() {
-        crawl(on(true, true), List.of());
+        crawl(on(true, true));
 
         assertThat(statusOf(GREENHOUSE_LINK)).isEqualTo(PostingStatus.OPEN);
         assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.OPEN);
@@ -243,8 +236,8 @@ class AtsCollectorsTest {
         Map<String, CrawlProperties.Collector> enabled =
                 Map.of("greenhouse-coupang", new CrawlProperties.Collector(true));
 
-        run(coupang, enabled, List.of());
-        run(coupang, enabled, List.of());
+        run(coupang, enabled);
+        run(coupang, enabled);
 
         assertThat(jobPostingRepository.findAll())
                 .filteredOn(posting -> posting.getSourceUrl().startsWith(link))
@@ -259,11 +252,11 @@ class AtsCollectorsTest {
     @Test
     @DisplayName("한 회사가 실패해도 다른 회사는 돌고, 실패한 회사의 공고는 마감하지 않는다")
     void failureStaysInOneCompany() {
-        crawl(on(true, true), List.of());
+        crawl(on(true, true));
 
         site.status(GREENHOUSE, 500);
         lever(2);
-        crawl(on(true, true), List.of());
+        crawl(on(true, true));
 
         assertThat(statusOf(LEVER_LINK + 2)).isEqualTo(PostingStatus.OPEN);
         assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.CLOSED);
@@ -273,27 +266,12 @@ class AtsCollectorsTest {
     @Test
     @DisplayName("꺼진 회사는 요청하지 않고 마감하지도 않는다")
     void disabledCompanyIsLeftAlone() {
-        crawl(on(true, true), List.of());
+        crawl(on(true, true));
 
         lever(2);
-        crawl(on(true, false), List.of());
+        crawl(on(true, false));
 
         assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.OPEN);
         assertThat(statusOf(LEVER_LINK + 2)).isNull();
-    }
-
-    @Test
-    @DisplayName("내려 달라고 하면 모은 공고를 내리고 다시 모으지 않는다")
-    void takesDownAndDoesNotCollectAgain() {
-        crawl(on(true, true), List.of());
-
-        takedownService.takeDown("(주)더한회사", false);
-        entityManager.flush();
-        assertThat(statusOf(GREENHOUSE_LINK)).isNull();
-
-        crawl(on(true, true), List.of("(주)더한회사"));
-
-        assertThat(statusOf(GREENHOUSE_LINK)).isNull();
-        assertThat(statusOf(LEVER_LINK + 1)).isEqualTo(PostingStatus.OPEN);
     }
 }

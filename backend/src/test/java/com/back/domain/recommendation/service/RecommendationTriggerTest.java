@@ -137,8 +137,7 @@ class RecommendationTriggerTest {
         markNotified();
         jdbc.update("update job_postings set requirement_status = 'PENDING' where id = ?", postingId);
         PostingBodyReader bodyReader = mock(PostingBodyReader.class);
-        org.mockito.Mockito.when(bodyReader.read(anyLong(), any(), any()))
-                .thenReturn(Optional.of("자바와 AWS 를 다루는 분을 찾습니다."));
+        org.mockito.Mockito.when(bodyReader.read(anyLong(), any())).thenReturn(Optional.of("자바와 AWS 를 다루는 분을 찾습니다."));
         ScriptedAiClient aiClient = new ScriptedAiClient().reply("""
                 {"requirements": [
                   {"kind": "REQUIRED", "content": "백엔드 언어 경험", "skills": [{"name": "Java"}]},

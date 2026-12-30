@@ -143,7 +143,6 @@ public class RequirementOrganizer {
             SourceType sourceType,
             Long ownerUserId,
             String sourceUrl,
-            String companyName,
             String title,
             String description,
             String contentHash) {
@@ -232,9 +231,7 @@ public class RequirementOrganizer {
             if (target.sourceType() != SourceType.CRAWLED) {
                 return Outcome.SKIPPED;
             }
-            body = bodyReader
-                    .read(target.id(), target.sourceUrl(), target.companyName())
-                    .orElse(null);
+            body = bodyReader.read(target.id(), target.sourceUrl()).orElse(null);
             if (body == null) {
                 if (bodyReader.gaveUp(target.id())) {
                     transaction.executeWithoutResult(status -> markFailed(target));
@@ -293,14 +290,12 @@ public class RequirementOrganizer {
         return jobPostingRepository
                 .findById(postingId)
                 .filter(posting -> posting.getStatus() == PostingStatus.OPEN
-                        && !posting.isTakenDown()
                         && posting.getRequirementStatus() != RequirementStatus.DONE)
                 .map(posting -> new Target(
                         posting.getId(),
                         posting.getSourceType(),
                         posting.getOwnerUserId(),
                         posting.getSourceUrl(),
-                        posting.getCompany().getName(),
                         posting.getTitle(),
                         posting.getDescription(),
                         posting.getContentHash()))
@@ -364,10 +359,8 @@ public class RequirementOrganizer {
     private void save(Target target, RequirementAnswer answer) {
         long postingId = target.id();
         JobPosting posting = entityManager.find(JobPosting.class, postingId, LockModeType.PESSIMISTIC_WRITE);
-        // AI 를 기다리는 사이에 지워졌거나 회사 요청으로 내려갔거나 내용이 바뀐 공고에는 저장하지 않는다. 바뀐 공고는 PENDING 으로 남는다.
-        if (posting == null
-                || posting.isTakenDown()
-                || !Objects.equals(posting.getContentHash(), target.contentHash())) {
+        // AI 를 기다리는 사이에 지워졌거나 내용이 바뀐 공고에는 저장하지 않는다. 바뀐 공고는 PENDING 으로 남는다.
+        if (posting == null || !Objects.equals(posting.getContentHash(), target.contentHash())) {
             return;
         }
         clear(postingId);

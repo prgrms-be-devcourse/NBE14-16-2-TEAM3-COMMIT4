@@ -85,7 +85,7 @@ describe("공고 상세", () => {
   });
 
   it("http(s) 가 아닌 주소는 링크로 만들지 않는다", () => {
-    for (const sourceUrl of ["javascript:alert(1)", "removed:7", null]) {
+    for (const sourceUrl of ["javascript:alert(1)", null]) {
       const page = html({ sourceUrl });
       expect(page).not.toContain('target="_blank"');
       expect(page).not.toContain("javascript:");

@@ -133,11 +133,7 @@ class GojobsCollectorTest {
 
     private CrawlRunner runner(boolean enabled) {
         CrawlProperties properties = new CrawlProperties(
-                "",
-                "team@jobs.example",
-                enabled ? Map.of("gojobs", new CrawlProperties.Collector(true)) : Map.of(),
-                List.of(),
-                List.of());
+                "", "team@jobs.example", enabled ? Map.of("gojobs", new CrawlProperties.Collector(true)) : Map.of());
         return new CrawlRunner(
                 List.of(new GojobsCollector(jobPostingRepository, regionRepository, TODAY)),
                 properties,

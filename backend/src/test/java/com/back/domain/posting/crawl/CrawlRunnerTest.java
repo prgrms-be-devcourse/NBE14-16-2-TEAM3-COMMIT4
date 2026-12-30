@@ -45,9 +45,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 가짜 사이트를 끝까지 돌려 DB, 숫자, 로그를 본다. */
-@SpringBootTest(
-        useMainMethod = SpringBootTest.UseMainMethod.ALWAYS,
-        properties = "app.crawl.blocked-companies=내려 달라고 한 회사")
+@SpringBootTest(useMainMethod = SpringBootTest.UseMainMethod.ALWAYS)
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -121,9 +119,7 @@ class CrawlRunnerTest {
                         "fake-site",
                         new CrawlProperties.Collector(enabled),
                         "broken",
-                        new CrawlProperties.Collector(true)),
-                List.of(),
-                List.of());
+                        new CrawlProperties.Collector(true)));
         return new CrawlRunner(
                 List.of(collectors),
                 properties,
@@ -445,17 +441,6 @@ class CrawlRunnerTest {
     }
 
     @Test
-    @DisplayName("내려 달라고 한 회사의 공고는 저장하지 않는다")
-    void blockedCompany() {
-        posting("/1", "㈜내려달라고 한회사", "회계 담당자", "신입", "");
-
-        crawl();
-
-        assertThat(collected()).extracting(JobPosting::getTitle).containsExactly("영업 관리");
-        assertThat(count("skipped")).isEqualTo(1);
-    }
-
-    @Test
     @DisplayName("도는 중에 다시 부르면 건너뛰고, 끝난 뒤에는 다시 돈다")
     void skipsWhileRunning(CapturedOutput output) {
         CrawlRunner[] runner = new CrawlRunner[1];
@@ -771,7 +756,7 @@ class CrawlRunnerTest {
     void runOnceSurvivesCloseFailure(CapturedOutput output) {
         PostingCloser failing = mock(PostingCloser.class);
         doThrow(new IllegalStateException(BODY)).when(failing).closeExpired();
-        CrawlProperties properties = new CrawlProperties("all", "", Map.of(), List.of(), List.of());
+        CrawlProperties properties = new CrawlProperties("all", "", Map.of());
 
         new CrawlRunner(List.of(), properties, site, null, saver, failing, notifier, new CrawlMetrics(registry))
                 .run((ApplicationArguments) null);

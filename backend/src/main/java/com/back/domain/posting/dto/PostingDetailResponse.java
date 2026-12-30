@@ -36,11 +36,6 @@ public record PostingDetailResponse(
                 posting.getUpdatedAt().atZone(ZoneId.systemDefault()).toOffsetDateTime());
     }
 
-    /** 내린 공고. 응답 모양은 같고 {@link PostingSummaryResponse#of}가 내린 공고에 남기는 값만 남긴다. */
-    public static PostingDetailResponse takenDown(PostingSummaryResponse summary) {
-        return new PostingDetailResponse(summary, null, null, null, Requirements.of(List.of(), Map.of()), null);
-    }
-
     /** 종류별 요건. 없는 종류는 빈 목록이다. */
     public record Requirements(List<Requirement> required, List<Requirement> preferred, List<Talent> talent) {
 
