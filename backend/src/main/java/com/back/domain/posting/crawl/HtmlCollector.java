@@ -37,7 +37,6 @@ class HtmlCollector extends AtsCollector {
     private static final Pattern NO_END = Pattern.compile("상시|수시|채용\\s*시|충원\\s*시");
     // 날짜 뒤에 이것이 오면 그 날짜부터 시작한다는 뜻이다
     private static final Pattern STARTS = Pattern.compile("^\\s*(-|부터)");
-    private static final Pattern DIGIT = Pattern.compile("\\d");
     // 2026-03-04, 2026.3.4, 2026/03/04, 2026년 3월 4일
     private static final Pattern DATE =
             Pattern.compile("(20\\d{2})\\s*[.\\-/년]\\s*(\\d{1,2})\\s*[.\\-/월]\\s*(\\d{1,2})");
@@ -237,9 +236,8 @@ class HtmlCollector extends AtsCollector {
         } catch (DateTimeException e) {
             return Deadline.UNKNOWN;
         }
-        boolean open = end.isBlank()
-                || NO_END.matcher(end).find()
-                || !DIGIT.matcher(end).find();
+        // 마감일이 없다고 적었거나 "2026.12.01 ~" 처럼 끝을 비운 것만 상시 채용이다.
+        boolean open = NO_END.matcher(end).find() || (parts.length > 1 && end.isBlank());
         return open ? new Deadline(null, false) : Deadline.UNKNOWN;
     }
 
