@@ -6,7 +6,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -26,9 +25,6 @@ class MidasCollector extends AtsCollector {
     private static final int PAGE_SIZE = 100;
     // 끝없이 읽지 않게 두는 상한
     private static final int MAX_PAGES = 10;
-    // 뽑는 자리가 없이 지원서를 받아 두기만 하는 글
-    private static final Pattern TALENT_POOL =
-            Pattern.compile("인재\\s*풀|인력\\s*풀|인재\\s*DB|talent\\s*pool", Pattern.CASE_INSENSITIVE);
     private static final Map<String, String> EXPERIENCE = Map.of(
             "NEW", "신입",
             "CAREER", "경력",
@@ -79,7 +75,7 @@ class MidasCollector extends AtsCollector {
                 // 모르는 상태면 접수중인지 알 수 없다. 끝난 것으로 보고 마감하지 않는다.
                 complete &= STATUSES.contains(status);
                 String title = text(item.path("title"));
-                if (status.equals(IN_SUBMISSION) && !TALENT_POOL.matcher(title).find()) {
+                if (status.equals(IN_SUBMISSION) && !isTalentPool(title)) {
                     jobs.add(job(item, title, urlPrefix() + number.asInt()));
                 }
             }

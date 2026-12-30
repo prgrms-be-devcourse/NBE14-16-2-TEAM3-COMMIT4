@@ -46,6 +46,10 @@ abstract class AtsCollector implements PostingCollector {
     // 이 낱말이 있으면 짧아도 담당자 이름이 적혀 있을 수 있다.
     private static final Pattern CONTACT_WORD = Pattern.compile("담당|문의|연락|contact|recruiter", Pattern.CASE_INSENSITIVE);
 
+    // 뽑는 자리가 없이 지원서를 받아 두기만 하는 글
+    private static final Pattern TALENT_POOL =
+            Pattern.compile("인재\\s*풀|인력\\s*풀|인재\\s*DB|talent\\s*pool", Pattern.CASE_INSENSITIVE);
+
     // 회사 하나의 원문을 하루에 읽는 횟수. 실패한 읽기는 AI 호출 상한에 안 들어가 따로 막는다.
     private static final int DAILY_BODY_READS = 200;
     // 글로 바꿀 때 앞뒤에서 줄을 바꾸는 태그
@@ -188,6 +192,10 @@ abstract class AtsCollector implements PostingCollector {
 
     static CrawlException unreadable(URI uri) {
         return new CrawlException(Reason.REQUEST, uri, 200);
+    }
+
+    static boolean isTalentPool(String title) {
+        return TALENT_POOL.matcher(title).find();
     }
 
     static String text(JsonNode node) {
