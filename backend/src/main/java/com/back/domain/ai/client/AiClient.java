@@ -8,7 +8,7 @@ package com.back.domain.ai.client;
 public interface AiClient {
 
     /**
-     * 한 번 묻고 답을 받는다. 스스로 다시 시도하지 않는다(실제로 부른 수와 기록 수가 같아야 한다).
+     * 한 번 묻고 답을 받는다. 서비스가 잠깐 붐벼 실패하면 구현이 안에서 다시 부를 수 있다. 호출 기록과 횟수는 이 메서드를 부른 것 한 번을 한 번으로 센다.
      *
      * @throws AiCallException 답을 받지 못했거나, AI 가 거절했거나, 답이 잘렸을 때
      */

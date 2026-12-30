@@ -11,10 +11,12 @@ import com.back.domain.ai.entity.AiCallLog;
 import com.back.domain.ai.repository.AiCallLogRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -130,19 +133,55 @@ public class AiCallService {
     /** 어떤 예외가 나도 실패 기록이 남고 답의 조각이 새지 않게, 여기서 모두 잡아 까닭만 담은 예외로 바꾼다. */
     private <T> T parse(AiReply reply, AiCallRequest<T> request) {
         if (reply == null) {
+            logRejected(request, "NO_ANSWER", "-");
             throw new AiCallException(AiFailure.INVALID_RESPONSE);
         }
         try {
             T answer = objectMapper.readValue(reply.json(), request.answerType());
-            if (answer != null
-                    && validator.validate(answer).isEmpty()
-                    && request.accepts().test(answer)) {
-                return answer;
+            if (answer == null) {
+                logRejected(request, "NO_ANSWER", "-");
+            } else {
+                Set<ConstraintViolation<T>> violations = validator.validate(answer);
+                // 값과 메시지에는 답의 글이 들어갈 수 있어 검사 이름과 칸 경로만 남긴다.
+                violations.forEach(violation -> logRejected(
+                        request,
+                        violation
+                                .getConstraintDescriptor()
+                                .getAnnotation()
+                                .annotationType()
+                                .getSimpleName(),
+                        violation.getPropertyPath().toString()));
+                if (violations.isEmpty() && request.accepts().test(answer)) {
+                    return answer;
+                }
             }
+        } catch (JacksonException e) {
+            logRejected(request, e.getClass().getSimpleName(), path(e));
         } catch (RuntimeException e) {
-            log.warn("AI 의 답을 읽지 못함: {}", e.getClass().getName());
+            log.warn(
+                    "AI 의 답을 검사하지 못함: 공고={}, 예외={}",
+                    request.postingId(),
+                    e.getClass().getName());
         }
         throw failedAfterReply(AiFailure.INVALID_RESPONSE, reply);
+    }
+
+    /** 답을 버린 까닭. 보낸 글, 받은 답, 예외 메시지는 넣지 않는다. 공고에 딸리지 않은 호출은 공고 번호가 null 이다. */
+    private static void logRejected(AiCallRequest<?> request, String check, String path) {
+        log.warn("AI 의 답을 버림: 종류={}, 공고={}, 검사={}, 칸={}", request.callType(), request.postingId(), check, path);
+    }
+
+    /** 예: requirements[1].kind. 맨 위에서 틀렸으면 "-". */
+    private static String path(JacksonException e) {
+        StringBuilder path = new StringBuilder();
+        for (JacksonException.Reference step : e.getPath()) {
+            if (step.getPropertyName() != null) {
+                path.append(path.isEmpty() ? "" : ".").append(step.getPropertyName());
+            } else if (step.getIndex() >= 0) {
+                path.append('[').append(step.getIndex()).append(']');
+            }
+        }
+        return path.isEmpty() ? "-" : path.toString();
     }
 
     private <T, R> R save(
