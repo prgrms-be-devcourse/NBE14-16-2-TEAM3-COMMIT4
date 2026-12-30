@@ -84,6 +84,13 @@ describe("공고 상세", () => {
     expect(html({ sourceUrl, description: "본문" })).toContain(SOURCE);
   });
 
+  it("서울교육일자리포털 공고는 원문 링크 옆에 출처를 적는다", () => {
+    const sourceUrl = "https://work.sen.go.kr/work/search/recInfo/BD_selectRecDetail.do?q_rcrtSn=1";
+    const page = html({ sourceUrl });
+    expect(page).toContain("출처: 공공데이터포털(서울특별시교육청)");
+    expect(page).not.toContain(SOURCE);
+  });
+
   it("http(s) 가 아닌 주소는 링크로 만들지 않는다", () => {
     for (const sourceUrl of ["javascript:alert(1)", "removed:7", null]) {
       const page = html({ sourceUrl });

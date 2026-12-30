@@ -2,17 +2,20 @@
 // 상태와 상관없이 보여 준다(12-24 오너 결정).
 import type { PostingDetail } from "../_lib/types";
 
-const PUBLIC_JOBS_PREFIX = "https://job.alio.go.kr/";
+// 공공데이터포털 API 로 모은 공고의 원문 주소 앞부분과 제공 기관
+const PUBLIC_DATA_SOURCES = [
+  ["https://job.alio.go.kr/", "재정경제부"],
+  ["https://work.sen.go.kr/", "서울특별시교육청"],
+];
 
 export function sourceLink({ sourceUrl }: PostingDetail) {
   // 가져온 공고의 주소는 사용자가 넣은 값이라 http(s) 만 링크로 만든다.
   if (!sourceUrl || !/^https?:\/\//i.test(sourceUrl)) {
     return null;
   }
+  const source = PUBLIC_DATA_SOURCES.find(([prefix]) => sourceUrl.startsWith(prefix));
   return {
     href: sourceUrl,
-    attribution: sourceUrl.startsWith(PUBLIC_JOBS_PREFIX)
-      ? "출처: 공공데이터포털(재정경제부)"
-      : null,
+    attribution: source ? `출처: 공공데이터포털(${source[1]})` : null,
   };
 }
