@@ -1,6 +1,7 @@
 package com.back.domain.posting.crawl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.PostingStatus;
@@ -15,6 +16,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -245,5 +247,152 @@ class HtmlCollectorTest {
         assertThat(collector().readBody(session, LINK + 1)).contains("지어낸 자격");
         assertThat(collector().readBody(session, LINK + 2)).isEmpty();
         assertThat(collector().readBody(session, "https://jobs.example/other")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("두 줄이 같은 링크면 마감하지 않고, 제목이 다르면 어느 쪽으로도 덮어쓰지 않는다")
+    void keepsPostingsWhenLinksRepeat() {
+        rows(row(1), row(2));
+        crawl();
+
+        rows(row(1), row(1, "지어낸 다른 직무", "상시채용", "본원"));
+        crawl();
+
+        assertThat(collected().values()).containsOnly(PostingStatus.OPEN).hasSize(2);
+        assertThat(at(1).getTitle()).isEqualTo("지어낸 직무 1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"지어낸 인재풀 등록", "지어낸 직무 2"})
+    @DisplayName("거르는 줄이 다른 줄의 링크를 가져도 마감하지 않는다")
+    void findsRepeatedLinkBeforeFiltering(String title) {
+        rows(row(1), row(2));
+        crawl();
+
+        rows(row(1), row(1, title, "상시채용", title.endsWith("2") ? "Tokyo" : "본원"));
+        crawl();
+
+        assertThat(collected().values()).containsOnly(PostingStatus.OPEN).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+                    2098.12.01 ～ 채용시까지     |
+                    2098.12.01 〜 상시          |
+                    2098.12.01 – 채용 시        |
+                    2098.12.01 ~ 12.31          | 2098-12-31
+                    2098.12.01 ～ 12월 31일     | 2098-12-31
+                    2098.12.01 ~ 01/15          | 2099-01-15
+                    2098.12.01 ~ 2099.01.15     | 2099-01-15
+                    ~ 2098-12-31 18:00          | 2098-12-31
+                    2098.12.01 - 채용시까지       |
+                    2098.12.01부터 상시         |
+                    ~ 2098.12.31 (채용 시 조기 마감) | 2098-12-31
+                    2098.12.01 - 2098.12.31     | 2098-12-31
+                    """)
+    @DisplayName("접수 기간의 끝을 확정할 수 있을 때만 마감일로 저장한다")
+    void readsEndOfPeriod(String period, LocalDate deadline) {
+        rows(row(1, "지어낸 직무", period, "본원"));
+
+        crawl();
+
+        assertThat(at(1).getDeadline()).isEqualTo(deadline);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "12.31",
+                "~ 12.31",
+                "D-3",
+                "2098.12.01부터",
+                "2098.12.01 - 12.31",
+                "2098.12.01 ~ 12월 말",
+                "2098.02.01 ~ 2.30"
+            })
+    @DisplayName("끝나는 날을 확정할 수 없으면 저장해 둔 마감일을 지우지 않는다")
+    void keepsDeadlineWhenEndIsUnclear(String period) {
+        rows(row(1, "지어낸 직무", "~ 2099-03-04", "본원"));
+        crawl();
+
+        rows(row(1, "지어낸 새 직무", period, "본원"));
+        crawl();
+
+        assertThat(at(1).getTitle()).isEqualTo("지어낸 새 직무");
+        assertThat(at(1).getDeadline()).isEqualTo(LocalDate.of(2099, 3, 4));
+    }
+
+    @Test
+    @DisplayName("접수 기간 칸이 사라지면 마감일을 지우지 않고, 상시채용이라고 적으면 지운다")
+    void tellsMissingDateCellFromAlwaysOpen() {
+        rows(row(1, "지어낸 직무", "~ 2099-03-04", "본원"));
+        crawl();
+
+        rows(row(1).replace("class=\"date\"", "class=\"changed\""));
+        crawl();
+        assertThat(at(1).getDeadline()).isEqualTo(LocalDate.of(2099, 3, 4));
+
+        rows(row(1));
+        crawl();
+        assertThat(at(1).getDeadline()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "http://jobs.example/view?no={1}",
+        "https://other.example/view?no={1}",
+        "https://jobs.example.other.example/view?no={1}",
+        "https://jobs.example@other.example/view?no={1}",
+        "https://jobs.example{1}/view",
+        "https://{1}/view"
+    })
+    @DisplayName("원문 링크 틀은 https 이고 호스트가 목록과 같아야 한다")
+    void rejectsLinkOutsideListHost(String template) {
+        HtmlCollector.Site other = new HtmlCollector.Site(
+                "지어낸회사", LIST, "a", "p", "no=([0-9]+)", template, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> new HtmlCollector("other", other, null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/detail?no=2A", "/detail?no=2-1", "/detail?xno=2"})
+    @DisplayName("번호의 일부만 맞는 링크는 공고로 담지 않고 마감도 하지 않는다")
+    void rejectsPartialNumber(String href) {
+        rows(row(1), row(3));
+        crawl();
+
+        rows(row(1), row(2).replaceAll("href=\"[^\"]*\"", "href=\"" + href + "\""));
+        crawl();
+
+        assertThat(collected().values()).containsOnly(PostingStatus.OPEN).hasSize(2);
+        assertThat(collected()).containsOnlyKeys("1", "3");
+    }
+
+    @Test
+    @DisplayName("인재풀이라는 말 뒤에 직무가 이어지는 채용 공고는 저장하고 마감하지 않는다")
+    void keepsRecruitingPostingAboutTalentPool() {
+        rows(row(1, "지어낸 직무", "상시채용", "본원"), row(2));
+        crawl();
+
+        rows(row(1, "지어낸 인재풀 운영 담당", "상시채용", "본원"), row(2));
+        crawl();
+
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+        assertThat(at(1).getTitle()).isEqualTo("지어낸 인재풀 운영 담당");
+    }
+
+    @Test
+    @DisplayName("제목과 경력의 메일 주소와 전화번호는 저장하지 않는다")
+    void removesContactsBeforeSaving() {
+        rows(
+                row(1, "지어낸 직무 (문의: jobs@example.com)", "상시채용", "본원").replace(">신입<", ">신입 010-1234-5678<"),
+                row(2, "지어낸 직무 02-123-4567", "상시채용", "본원").replace(">신입<", ">help@example.com<"));
+
+        crawl();
+
+        assertThat(at(1).getTitle()).isEqualTo("지어낸 직무");
+        assertThat(at(1).getExperience()).isEqualTo("신입");
+        assertThat(at(2).getTitle()).isEqualTo("지어낸 직무");
+        assertThat(at(2).getExperience()).isNull();
     }
 }

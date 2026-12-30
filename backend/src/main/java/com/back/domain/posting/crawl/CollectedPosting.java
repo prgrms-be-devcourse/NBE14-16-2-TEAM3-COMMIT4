@@ -15,6 +15,7 @@ import java.time.LocalDate;
  * @param sourceUrl 원문 링크
  * @param jobCategory 직무. 수집처의 분류로 분명할 때만 넣고, 모르면 null
  * @param minEducation 지원할 수 있는 가장 낮은 학력. 수집처가 값으로 알려 줄 때만 넣고, 무관하거나 모르면 null
+ * @param deadlineUnknown 마감일이 적혀 있을 수 있는데 확정하지 못했는지. 참이면 저장해 둔 마감일을 지우지 않는다
  */
 public record CollectedPosting(
         String companyName,
@@ -24,7 +25,26 @@ public record CollectedPosting(
         LocalDate deadline,
         String sourceUrl,
         JobCategory jobCategory,
-        Education minEducation) {
+        Education minEducation,
+        boolean deadlineUnknown) {
+
+    /** 마감일을 확정할 수 있는 수집처. */
+    public CollectedPosting(
+            String companyName,
+            String title,
+            String regionName,
+            String experience,
+            LocalDate deadline,
+            String sourceUrl,
+            JobCategory jobCategory,
+            Education minEducation) {
+        this(companyName, title, regionName, experience, deadline, sourceUrl, jobCategory, minEducation, false);
+    }
+
+    CollectedPosting withUnknownDeadline() {
+        return new CollectedPosting(
+                companyName, title, regionName, experience, null, sourceUrl, jobCategory, minEducation, true);
+    }
 
     /** 학력을 알 수 없는 수집처. */
     public CollectedPosting(

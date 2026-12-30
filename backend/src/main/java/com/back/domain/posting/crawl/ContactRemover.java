@@ -108,6 +108,11 @@ public final class ContactRemover {
             Pattern.compile(EMAIL),
             Pattern.compile(PHONE));
 
+    // 제목처럼 짧은 칸에서 지우는 메일과 전화번호. 바로 앞의 '문의:' 같은 표지도 함께 지운다.
+    private static final Pattern ADDRESS =
+            Pattern.compile("(?:(?:문의처?|연락처|담당자|(?i:tel|e-?mail))\\s*[:：]?\\s*)?(?:" + EMAIL + "|" + PHONE + ")");
+    private static final Pattern EMPTY_BRACKETS = Pattern.compile("[(\\[]\\s*[,/|·\\-]?\\s*[)\\]]");
+
     private static final Pattern LETTER = Pattern.compile("[\\p{L}\\p{N}]");
 
     private ContactRemover() {}
@@ -136,6 +141,19 @@ public final class ContactRemover {
 
     private static String collapse(String text) {
         return LINE_BREAKS.matcher(SPACES.matcher(text).replaceAll(" ")).replaceAll("\n");
+    }
+
+    /**
+     * 메일 주소와 전화번호만 지운다. 이름을 가려내는 규칙은 직무 이름까지 지울 수 있어 제목 같은 짧은 칸에는 쓰지 않는다. 지울 것이 없으면 받은 글
+     * 그대로다.
+     */
+    static String removeAddresses(String text) {
+        String normalized = normalize(text);
+        if (!ADDRESS.matcher(normalized).find()) {
+            return text;
+        }
+        String result = erase(ADDRESS, normalized, "");
+        return erase(EMPTY_BRACKETS, result, "").strip();
     }
 
     /** 지울 것이 있는지. 전각 글자, 공백, 붙임표 모양만 다른 것은 세지 않는다. */

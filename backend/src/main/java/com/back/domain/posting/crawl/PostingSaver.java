@@ -80,8 +80,12 @@ public class PostingSaver {
                 || properties.isBlocked(companyName)) {
             return new Saved(Result.SKIPPED, false, null);
         }
-        PostingContent content = content(collected, cut(title, MAX_TITLE));
         Optional<JobPosting> existing = jobPostingRepository.findByOwnerUserIdIsNullAndSourceUrl(url.get());
+        // 마감일을 확정하지 못한 수집은 저장해 둔 마감일을 그대로 둔다.
+        LocalDate deadline = collected.deadlineUnknown()
+                ? existing.map(JobPosting::getDeadline).orElse(null)
+                : collected.deadline();
+        PostingContent content = content(collected, cut(title, MAX_TITLE), deadline);
         if (existing.isPresent()) {
             JobPosting posting = existing.get();
             // 요건 정리와 같은 순서로 공고를 먼저 잠근다. 잠근 뒤의 값으로 비교하고, AI 가 요건을 저장하는 중이면 끝나기를 기다린다.
@@ -153,7 +157,7 @@ public class PostingSaver {
         events.publishEvent(new RecommendationStale.Posting(posting.getId()));
     }
 
-    private PostingContent content(CollectedPosting collected, String title) {
+    private PostingContent content(CollectedPosting collected, String title, LocalDate deadline) {
         String fullExperience = strip(collected.experience());
         CareerYears career = CareerYears.parse(fullExperience);
         String experience = cut(fullExperience, MAX_EXPERIENCE);
@@ -164,10 +168,10 @@ public class PostingSaver {
         Long regionId = region == null ? null : region.getId();
         JobCategory category = collected.jobCategory();
         // 해시가 바뀌면 요건을 다시 정리하므로 직무는 넣지 않는다.
-        String hash = hash(title, experience, collected.deadline(), regionId);
+        String hash = hash(title, experience, deadline, regionId);
         // 본문은 저장하지 않는다.
         return new PostingContent(
-                title, category, experience, career.min(), career.max(), collected.deadline(), region, null, hash);
+                title, category, experience, career.min(), career.max(), deadline, region, null, hash);
     }
 
     /**
