@@ -1,0 +1,17 @@
+/* 긴 요건 글이 휴대폰 화면을 옆으로 밀지 않게 한다. */
+.card {
+  margin-bottom: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.card h3 {
+  margin-bottom: 4px;
+}
+
+.row > :global(.grow) {
+  min-width: 0;
+}
+
+.uncounted {
+  margin-top: var(--space-6);
+}

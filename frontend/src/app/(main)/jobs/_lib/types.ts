@@ -1,6 +1,8 @@
 // 공고 목록·상세 API(`GET /postings`, `GET /postings/{id}`)의 응답 타입.
 import type { CursorPageResponse } from "@/lib/api/types";
 
+import type { DocType } from "../../analyses/_lib/types";
+
 export type JobCategory =
   | "BACKEND"
   | "FRONTEND"
@@ -115,4 +117,30 @@ export type PostingImport = {
   applicationId: number;
   created: boolean;
   reused: boolean;
+};
+
+/** 맞춤 요약(`GET /postings/{id}/fit-summary`). 점수 숫자는 오지 않는다. */
+export type FitSummary = {
+  isRecommended: boolean;
+  reason: string;
+  /** 비교할 필수 요건이 모자라 점수가 없으면 null */
+  fitLevel: "HIGH" | "MEDIUM" | "LOW" | null;
+  required: {
+    matchedCount: number;
+    totalCount: number;
+    /** `foundIn` 은 못 찾았거나 커리어 프로필에서만 맞았으면 null */
+    items: {
+      requirementId: number;
+      content: string;
+      matched: boolean;
+      foundIn: DocType | null;
+    }[];
+    /** 비교할 기준이 없는 필수 요건 */
+    uncountedItems: { requirementId: number; content: string }[];
+  };
+  preferred: {
+    matchedItems: { requirementId: number; content: string; foundIn: DocType | null }[];
+  };
+  talent: { matchedTags: { id: number; name: string; foundIn: DocType | null }[] };
+  calculatedAt: string | null;
 };

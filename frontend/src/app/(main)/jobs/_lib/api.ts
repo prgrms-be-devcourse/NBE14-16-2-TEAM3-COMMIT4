@@ -2,6 +2,7 @@ import { ApiError, apiFetch } from "@/lib/api/client";
 import { SLOW_TIMEOUT_MS } from "@/lib/api/request";
 
 import type {
+  FitSummary,
   PostingDetail,
   PostingImport,
   PostingImportPreview,
@@ -21,6 +22,13 @@ export function fetchPostings(query: URLSearchParams, cursor: string, signal: Ab
 
 export function fetchPosting(id: string, signal: AbortSignal) {
   return apiFetch<PostingDetail>(`/postings/${id}`, { signal });
+}
+
+/** 점수를 계산하는 중이면 202 와 함께 `status` 만 온다. */
+export function fetchFitSummary(postingId: number, signal: AbortSignal) {
+  return apiFetch<FitSummary | { status: "CALCULATING" }>(`/postings/${postingId}/fit-summary`, {
+    signal,
+  });
 }
 
 /** 4xx 는 다시 불러도 같으므로 한 번만 부르고, 그 밖의 실패는 한 번 더 부른다. */
