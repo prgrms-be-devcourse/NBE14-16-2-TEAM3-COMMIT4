@@ -220,9 +220,11 @@ describe("추천 표시", () => {
 
   it("상세에도 붙인다", () => {
     renderPage(
-      <LoginPromptProvider>
-        <JobDetail posting={recommended} now={new Date()} />
-      </LoginPromptProvider>,
+      <ToastProvider>
+        <LoginPromptProvider>
+          <JobDetail posting={recommended} now={new Date()} />
+        </LoginPromptProvider>
+      </ToastProvider>,
       member,
     );
 

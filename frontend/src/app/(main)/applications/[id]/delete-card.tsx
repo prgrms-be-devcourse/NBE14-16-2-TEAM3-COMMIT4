@@ -16,21 +16,7 @@ import {
   type DeletePreview,
   fetchDeletePreview,
 } from "../_lib/api";
-
-/** 함께 지워지는 것을 있는 것만 적는다. 진행 기록은 담을 때부터 한 줄이 있다. */
-function lostWith(preview: DeletePreview) {
-  const lost = [
-    ["진행 기록", preview.historyCount],
-    ["일정", preview.scheduleCount],
-    ["붙인 문서", preview.attachedDocumentCount],
-    ["이 공고에서 고친 버전", preview.applicationVersionCount],
-    ["분석 결과", preview.analysisCount],
-  ] as const;
-  return lost
-    .filter(([, count]) => count > 0)
-    .map(([name, count]) => `${name} ${count}개`)
-    .join(", ");
-}
+import { lostWith } from "../_lib/format";
 
 /** 지원 삭제. 함께 지워지는 개수를 받아 온 뒤에 묻는다. */
 export function DeleteCard({

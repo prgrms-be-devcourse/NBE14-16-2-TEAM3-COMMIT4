@@ -16,6 +16,7 @@ import { flushSync } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 import { startNavigation } from "@/lib/navigation-start";
 
 import { posting } from "../_lib/fixture";
@@ -104,9 +105,11 @@ const comeBack = () => act(() => flushSync(() => setHidden(false)));
 
 function show(page: ReactNode) {
   renderPage(
-    <LoginPromptProvider>
-      <Router>{page}</Router>
-    </LoginPromptProvider>,
+    <ToastProvider>
+      <LoginPromptProvider>
+        <Router>{page}</Router>
+      </LoginPromptProvider>
+    </ToastProvider>,
   );
 }
 
@@ -156,17 +159,6 @@ describe("공고 목록: 로그인 없이 보기", () => {
     expect(await screen.findByText("공고 1")).toBeTruthy();
     expect(screen.getByText("공고 2")).toBeTruthy();
     expect(screen.getByText("2개")).toBeTruthy();
-    expect(calls).toContain("/postings");
-  });
-
-  it("담은 공고는 잠겨 있고, 주소에 있어도 보내지 않는다", async () => {
-    address.query = "view=saved";
-    const calls = server();
-    show(<JobList />);
-    await screen.findByText("공고 1");
-
-    const saved = screen.getByRole<HTMLButtonElement>("button", { name: /담은 공고/ });
-    expect(saved.disabled).toBe(true);
     expect(calls).toContain("/postings");
   });
 
@@ -602,9 +594,11 @@ describe("공고 목록: 검색을 보낸 직후, 주소가 바뀌기 전", () =
     await hide();
     await act(async () => address.apply("/jobs/7"));
     renderPage(
-      <LoginPromptProvider>
-        <JobDetail posting={posting()} now={new Date()} />
-      </LoginPromptProvider>,
+      <ToastProvider>
+        <LoginPromptProvider>
+          <JobDetail posting={posting()} now={new Date()} />
+        </LoginPromptProvider>
+      </ToastProvider>,
     );
 
     expect(screen.getByRole("link", { name: "목록" }).getAttribute("href")).toBe(
@@ -722,10 +716,10 @@ describe("공고 목록: 새 조건의 응답을 기다릴 때", () => {
 
     await act(async () => address.apply("/jobs?q=있음"));
 
-    expect(screen.getByRole("status").textContent).toBe("찾는 중이에요");
+    expect(screen.getByText("찾는 중이에요").getAttribute("role")).toBe("status");
     expect(screen.getByText("공고 1")).toBeTruthy();
     release();
-    await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    await vi.waitFor(() => expect(screen.queryByText("찾는 중이에요")).toBeNull());
   });
 });
 
@@ -826,9 +820,11 @@ describe("공고 상세의 '목록'", () => {
     cleanup();
 
     renderPage(
-      <LoginPromptProvider>
-        <JobDetail posting={posting()} now={new Date()} />
-      </LoginPromptProvider>,
+      <ToastProvider>
+        <LoginPromptProvider>
+          <JobDetail posting={posting()} now={new Date()} />
+        </LoginPromptProvider>
+      </ToastProvider>,
     );
 
     expect(listLink()).toBe(href);

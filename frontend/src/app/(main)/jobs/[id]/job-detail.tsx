@@ -2,9 +2,9 @@ import Link from "next/link";
 
 import { AnalyzeButton } from "../../analyses/_components/analyze-button";
 import { DdayBadge } from "../_components/dday-badge";
-import { Lock } from "../_components/icons";
 import { MyStatus } from "../_components/my-status";
 import { recommendationLabel } from "../_components/recommendation-mark";
+import { SaveButton } from "../_components/save-button";
 import { deadlineDate, metaLine, SOURCE_NAMES } from "../_lib/format";
 import { useListHref } from "../_lib/last-list";
 import type { PostingDetail } from "../_lib/types";
@@ -34,13 +34,7 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
           <Link href={listHref} className="btn">
             목록
           </Link>
-          {/* 담기는 로그인 연결(CM4-31) 뒤에 잇는다. */}
-          {!myApplication && (
-            <button type="button" className="btn" disabled>
-              담기
-              <Lock />
-            </button>
-          )}
+          <SaveButton posting={posting} />
           {/* 맞춤 요약 카드는 API 가 생긴 뒤에 붙인다. */}
           <AnalyzeButton postingId={posting.id} />
         </div>
