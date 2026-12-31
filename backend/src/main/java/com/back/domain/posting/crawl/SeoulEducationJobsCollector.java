@@ -31,6 +31,7 @@ class SeoulEducationJobsCollector implements PostingCollector {
 
     private static final String HOST = "apis.data.go.kr";
     private static final String LIST = "https://" + HOST + "/7011321/SeoulEducationJobPortal/getJobInfo";
+    // 원문 링크 앞부분. 바꾸면 프론트 source-link.ts 도 같이 바꾼다.
     private static final String DETAIL = "https://work.sen.go.kr/work/search/recInfo/BD_selectRecDetail.do?q_rcrtSn=";
     // 한 쪽에 받을 수 있는 가장 큰 수. 100건이 140KB 쯤이라 응답 크기 상한(2MB)에 여유가 있다(2026-12 확인).
     private static final int PAGE_SIZE = 100;
