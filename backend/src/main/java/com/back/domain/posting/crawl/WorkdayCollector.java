@@ -2,10 +2,12 @@ package com.back.domain.posting.crawl;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * 워크데이 채용 화면(회사.wdN.myworkdayjobs.com/사이트)이 부르는 목록 API. 필터의 이름과 값이 회사마다 달라, 걸지 않고 한 번 불러
- * 한국 값(나라 필터, 없으면 한국 도시들)을 찾은 뒤 그 필터를 걸어 읽는다.
+ * 한국 값(나라 필터, 없으면 한국 도시들)을 찾은 뒤 그 필터를 걸어 읽는다. 도시로 읽는데 일부 근무지 필터에도 한국이 있으면 둘 다 읽어 합친다.
  *
  * <p>목록에는 마감일과 경력 칸이 없어 비우고, 근무지가 여럿이면("3 Locations") 지역을 비운다. 상세는 원문을 읽을 때만 부른다.
  */
@@ -41,7 +43,7 @@ class WorkdayCollector extends AtsCollector {
     private static final Pattern SPACES = Pattern.compile("[\\p{Z}\\s]+");
     // 모든 근무지를 나라로 담는 필터. 여기에 한국이 없으면 한국 공고가 없는 것이다.
     private static final List<String> COUNTRY_FACETS = List.of("locationCountry", "Country");
-    // 일부 근무지만 담는 필터(걸지 않고 도시 조회가 덜 되었는지 보는 데만 쓴다)와 도시 필터. 여기에 한국이 안 보여도 한국 공고가 없다고 할 수 없다.
+    // 일부 근무지만 담는 필터(도시 필터와 함께 읽는다)와 도시 필터. 여기에 한국이 안 보여도 한국 공고가 없다고 할 수 없다.
     private static final String PART_FACET = "locationHierarchy1";
     private static final String CITY_FACET = "locations";
 
@@ -90,23 +92,22 @@ class WorkdayCollector extends AtsCollector {
         broken |= Stream.concat(COUNTRY_FACETS.stream(), Stream.of(PART_FACET))
                 .flatMap(facet -> values.getOrDefault(facet, List.of()).stream())
                 .anyMatch(value -> unknownKorea(name(value)));
-        // 도시 표에 없는 근무지가 있으면 도시로는 덜 읽힐 수 있다.
-        int atLeast = values.getOrDefault(PART_FACET, List.of()).stream()
-                .filter(value -> KOREA_NAME.matcher(name(value)).matches())
-                .mapToInt(value -> value.path("count").asInt())
-                .max()
-                .orElse(0);
+        // 도시 표에 없는 근무지나 표기가 있어, 일부 근무지 필터와 도시 필터는 서로 다른 공고를 담을 수 있다.
+        Filter part =
+                filter(PART_FACET, values, name -> KOREA_NAME.matcher(name).matches());
         if (korea != null) {
-            if (!korea.usable()) {
+            List<Filter> filters =
+                    korea.facet().equals(CITY_FACET) && part != null ? List.of(part, korea) : List.of(korea);
+            if (!filters.stream().allMatch(Filter::usable)) {
                 throw unreadable(uri);
             }
-            return koreanPostings(session, uri, korea, total.asInt(), atLeast, !broken);
+            return koreanPostings(session, uri, filters, total.asInt(), !broken);
         }
         if (total.asInt() == 0) {
             return List.of();
         }
         // 도시 표기가 바뀐 것과 공고가 없어진 것을 가를 수 없다. 실패로 남겨 사람이 보게 한다.
-        if (!countryFacet || broken || atLeast > 0) {
+        if (!countryFacet || broken || part != null) {
             throw unreadable(uri);
         }
         return withoutKorea(session, uri, all);
@@ -122,13 +123,25 @@ class WorkdayCollector extends AtsCollector {
     }
 
     private List<PostingTask> koreanPostings(
-            CrawlSession session, URI uri, Filter korea, int allTotal, int atLeast, boolean closable) {
+            CrawlSession session, URI uri, List<Filter> filters, int allTotal, boolean closable) {
         Map<String, Job> jobs = new LinkedHashMap<>();
+        boolean complete = closable;
+        for (Filter filter : filters) {
+            complete &= readAll(session, uri, filter, allTotal, jobs);
+        }
+        List<Job> hiring =
+                jobs.values().stream().filter(job -> !isTalentPool(job.title())).toList();
+        return tasks(session, hiring, complete);
+    }
+
+    /** 필터 하나의 공고를 링크로 모은다. 빠짐없이 받았으면 true. */
+    private boolean readAll(CrawlSession session, URI uri, Filter filter, int allTotal, Map<String, Job> jobs) {
+        Set<String> urls = new HashSet<>();
         int total = 0;
         int received = 0;
         boolean repeated = false;
         for (int page = 0; page < MAX_PAGES; page++) {
-            JsonNode body = search(session, uri, Map.of(korea.facet(), korea.ids()), page * PAGE_SIZE);
+            JsonNode body = search(session, uri, Map.of(filter.facet(), filter.ids()), page * PAGE_SIZE);
             if (page == 0) {
                 // 둘째 쪽부터는 총수를 0 으로 줘서 첫 쪽의 것만 쓴다.
                 JsonNode count = body.path("total");
@@ -137,7 +150,7 @@ class WorkdayCollector extends AtsCollector {
                 }
                 total = count.asInt();
                 // 필터가 안 먹거나 다르게 먹으면 해외 공고가 저장되거나 남은 공고가 마감된다.
-                if (!korea.matches(total, allTotal)) {
+                if (!filter.matches(total, allTotal)) {
                     throw unreadable(uri);
                 }
             }
@@ -147,16 +160,14 @@ class WorkdayCollector extends AtsCollector {
                 String url = link(uri, item);
                 String title = text(item.path("title"));
                 JsonNode location = item.path("locationsText");
-                repeated |= jobs.put(url, new Job(title, url, true, false, List.of(placeText(location)), false, ""))
-                        != null;
+                repeated |= !urls.add(url);
+                jobs.put(url, new Job(title, url, true, false, List.of(placeText(location)), false, ""));
             }
             if (received >= total || items.isEmpty()) {
                 break;
             }
         }
-        List<Job> hiring =
-                jobs.values().stream().filter(job -> !isTalentPool(job.title())).toList();
-        return tasks(session, hiring, closable && !repeated && received == total && total >= atLeast);
+        return !repeated && received == total;
     }
 
     private JsonNode search(CrawlSession session, URI uri, Map<String, List<String>> appliedFacets, int offset) {

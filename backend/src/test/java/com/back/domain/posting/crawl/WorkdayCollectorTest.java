@@ -571,32 +571,69 @@ class WorkdayCollectorTest {
         assertUntouched();
     }
 
-    @Test
-    @DisplayName("일부 근무지 필터는 걸지 않아, 거기에 한국이 새로 보여도 도시로 모은 공고를 마감하지 않는다")
-    void searchesByCitiesEvenWhenPartFilterHasKorea() {
-        collectSeoulAndBusan();
+    private static final String PART_ONLY = "{\"locationHierarchy1\":[\"part-id\"]}";
 
+    /** 일부 근무지 필터(part-id)와 서울(seoul-id)에 한국이 있고 건수가 2씩인 회사. */
+    private void partAndCityCompany() {
         cityCompany(List.of(
-                facet("locationHierarchy1", value("South Korea", "part-id", 1)),
-                facet("locations", value("Seoul", "seoul-id", 1), value("Busan", "busan-id", 1))));
-        answer(ONE, "{\"locationHierarchy1\":[\"part-id\"]}", 0, 1, List.of(), List.of(posting(1)));
-        crawl(ONE);
+                facet("locationHierarchy1", value("South Korea", "part-id", 2)),
+                facet("locations", value("Seoul", "seoul-id", 2))));
+    }
 
-        assertUntouched();
+    @SafeVarargs
+    private void answerFilter(String filter, Map<String, Object>... postings) {
+        answer(ONE, filter, 0, postings.length, List.of(), List.of(postings));
     }
 
     @Test
-    @DisplayName("도시로 조회한 건수가 일부 근무지 필터의 한국 건수보다 적으면 저장은 하되 마감하지 않는다")
-    void keepsPostingsWhenCitiesCoverLessThanPartFilter() {
+    @DisplayName("일부 근무지 필터와 도시 필터를 각각 읽어 링크로 합치고, 둘 다에 없는 공고만 마감한다")
+    void mergesPartFilterAndCitiesAndClosesMissing() {
         collectSeoulAndBusan();
 
-        cityCompany(List.of(
-                facet("locationHierarchy1", value("South Korea", "part-id", 3)),
-                facet("locations", value("Seoul", "seoul-id", 2), value("Madeup City", "unknown-id", 1))));
-        answer(ONE, cities("seoul-id"), 0, 2, List.of(), List.of(posting(1), posting(3)));
+        partAndCityCompany();
+        answerFilter(PART_ONLY, posting(1), posting(3));
+        answerFilter(cities("seoul-id"), posting(1), posting(4));
         crawl(ONE);
 
-        assertThat(collected(ONE)).containsOnlyKeys("1", "2", "3").containsEntry("2", PostingStatus.OPEN);
+        assertThat(collected(ONE))
+                .containsOnlyKeys("1", "2", "3", "4")
+                .containsEntry("1", PostingStatus.OPEN)
+                .containsEntry("2", PostingStatus.CLOSED)
+                .containsEntry("3", PostingStatus.OPEN)
+                .containsEntry("4", PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("건수가 같아도 한쪽 필터에만 있는 공고는 마감하지 않는다")
+    void keepsPostingSeenOnlyByPartFilter() {
+        collectSeoulAndBusan();
+
+        partAndCityCompany();
+        answerFilter(PART_ONLY, posting(1), posting(2));
+        answerFilter(cities("seoul-id"), posting(1), posting(3));
+        crawl(ONE);
+
+        assertThat(collected(ONE))
+                .containsOnlyKeys("1", "2", "3")
+                .containsEntry("2", PostingStatus.OPEN)
+                .containsEntry("3", PostingStatus.OPEN);
+    }
+
+    @ParameterizedTest
+    @DisplayName("두 필터 중 하나라도 다 읽지 못하면 저장은 하되 마감하지 않는다")
+    @ValueSource(strings = {"part", "city"})
+    void doesNotCloseWhenOneOfTwoFiltersIsIncomplete(String incomplete) {
+        collectSeoulAndBusan();
+
+        partAndCityCompany();
+        String shortFilter = incomplete.equals("part") ? PART_ONLY : cities("seoul-id");
+        String fullFilter = incomplete.equals("part") ? cities("seoul-id") : PART_ONLY;
+        answerFilter(fullFilter, posting(1), posting(3));
+        answer(ONE, shortFilter, 0, 2, List.of(), List.of(posting(4)));
+        answer(ONE, shortFilter, 20, 0, List.of(), List.of());
+        crawl(ONE);
+
+        assertThat(collected(ONE)).containsOnlyKeys("1", "2", "3", "4").containsEntry("2", PostingStatus.OPEN);
     }
 
     @Test
@@ -638,11 +675,12 @@ class WorkdayCollectorTest {
             countries.add(value("South Korea", "kr-id", 1));
         }
         cityCompany(facets(countries, List.of(value("Seoul", "seoul-id", 1))));
-        answer(ONE, KOREA_ONLY, 0, 1, List.of(), List.of(posting(1)));
-        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(1)));
+        answer(ONE, KOREA_ONLY, 0, 1, List.of(), List.of(posting(3)));
+        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(3)));
         crawl(ONE);
 
-        assertUntouched();
+        assertThat(collected(ONE)).containsOnlyKeys("1", "2", "3").containsEntry("1", PostingStatus.OPEN);
+        assertThat(collected(ONE)).containsEntry("2", PostingStatus.OPEN);
     }
 
     @ParameterizedTest
@@ -695,9 +733,12 @@ class WorkdayCollectorTest {
         cityCompany(List.of(
                 facet("locationHierarchy1", value("Korea (the Republic of)", "part-id", 2)),
                 facet("locations", value("Seoul", "seoul-id", 1))));
-        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(1)));
+        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(3)));
         crawl(ONE);
 
-        assertUntouched();
+        assertThat(collected(ONE))
+                .containsOnlyKeys("1", "2", "3")
+                .containsEntry("1", PostingStatus.OPEN)
+                .containsEntry("2", PostingStatus.OPEN);
     }
 }
