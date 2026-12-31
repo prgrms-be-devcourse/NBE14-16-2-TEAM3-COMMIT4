@@ -46,9 +46,9 @@ abstract class AtsCollector implements PostingCollector {
     // 이 낱말이 있으면 짧아도 담당자 이름이 적혀 있을 수 있다.
     private static final Pattern CONTACT_WORD = Pattern.compile("담당|문의|연락|contact|recruiter", Pattern.CASE_INSENSITIVE);
 
-    // 뽑는 자리가 없이 지원서를 받아 두기만 하는 글
-    private static final Pattern TALENT_POOL =
-            Pattern.compile("인재\\s*풀|인력\\s*풀|인재\\s*DB|talent\\s*pool", Pattern.CASE_INSENSITIVE);
+    // 뽑는 자리가 없이 지원서를 받아 두기만 하는 글. 바로 뒤에 직무를 뜻하는 말이 이어지면 채용 공고다
+    private static final Pattern TALENT_POOL = Pattern.compile(
+            "(?:인재\\s*(?:풀|pool)|인력\\s*풀|인재\\s*DB|talent\\s*pool)(?!\\s*(?:운영|관리|담당|매니저))", Pattern.CASE_INSENSITIVE);
 
     // 회사 하나의 원문을 하루에 읽는 횟수. 실패한 읽기는 AI 호출 상한에 안 들어가 따로 막는다.
     private static final int DAILY_BODY_READS = 200;

@@ -72,6 +72,15 @@ class FakeSite implements PageFetcher {
         return answer != null ? answer : new FetchedPage(404, "text/plain", null, new byte[0]);
     }
 
+    /** 머리글을 붙인 GET. 답은 주소와 prefix 머리글을 띄어 적어 둔다. */
+    @Override
+    public FetchedPage fetch(URI uri, String userAgent, Map<String, String> headers) throws IOException {
+        requested.add(uri.toString());
+        userAgents.add(userAgent);
+        FetchedPage answer = pages.get(uri + " " + headers.get("prefix"));
+        return answer != null ? answer : new FetchedPage(404, "text/plain", null, new byte[0]);
+    }
+
     @Override
     public FetchedPage fetch(URI uri, String userAgent) throws IOException {
         requested.add(uri.toString());

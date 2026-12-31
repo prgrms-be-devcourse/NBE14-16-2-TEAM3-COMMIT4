@@ -47,6 +47,15 @@ public class JdkPageFetcher implements PageFetcher {
     }
 
     @Override
+    public FetchedPage fetch(URI uri, String userAgent, Map<String, String> headers)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder request =
+                HttpRequest.newBuilder(uri).header("User-Agent", userAgent).GET();
+        headers.forEach(request::header);
+        return send(request);
+    }
+
+    @Override
     public FetchedPage post(URI uri, String userAgent, Map<String, String> headers, String json)
             throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(uri)
