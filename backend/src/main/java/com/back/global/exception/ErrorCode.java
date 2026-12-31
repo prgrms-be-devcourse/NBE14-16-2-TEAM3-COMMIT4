@@ -39,6 +39,7 @@ public enum ErrorCode {
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", "로그인이 만료됐어요. 다시 로그인해 주세요."),
 
     // AI (API 명세 0-4, 4-5)
+    AI_FEATURE_PAUSED(HttpStatus.CONFLICT, "AI_FEATURE_PAUSED", "지금은 맞춤 분석과 AI 문서 읽기를 잠시 멈췄어요."),
     AI_CONSENT_REQUIRED(HttpStatus.CONFLICT, "AI_CONSENT_REQUIRED", "외부 AI 처리에 먼저 동의해 주세요."),
     DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요."),
     REQUIREMENTS_NOT_READY(HttpStatus.CONFLICT, "REQUIREMENTS_NOT_READY", "이 공고는 아직 요건이 정리되지 않아 분석할 수 없어요."),

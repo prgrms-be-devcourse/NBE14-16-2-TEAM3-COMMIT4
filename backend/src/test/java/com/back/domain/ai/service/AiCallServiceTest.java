@@ -613,7 +613,7 @@ class AiCallServiceTest {
 
     private AiUsageService usageService(Integer dailyCallCap) {
         AiProperties properties = new AiProperties(
-                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, Duration.ofSeconds(5));
+                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, Duration.ofSeconds(5), true);
         return new AiUsageService(
                 aiCallLogRepository,
                 userRepository,
@@ -728,8 +728,8 @@ class AiCallServiceTest {
 
     private AiCallService service(LocalDateTime now, Integer dailyCallCap, Duration timeout, Validator validator) {
         Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
-        AiProperties properties =
-                new AiProperties(Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, timeout);
+        AiProperties properties = new AiProperties(
+                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, timeout, true);
         AiUsageService usageService = new AiUsageService(aiCallLogRepository, userRepository, properties, clock);
         return new AiCallService(
                 aiClient,
@@ -747,7 +747,7 @@ class AiCallServiceTest {
             LocalDateTime now, AiCallLogRepository logs, TransactionOperations transaction, Integer dailyCallCap) {
         Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
         AiProperties properties = new AiProperties(
-                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, Duration.ofSeconds(5));
+                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), dailyCallCap, Duration.ofSeconds(5), true);
         return new AiCallService(
                 aiClient,
                 new AiUsageService(logs, userRepository, properties, clock),

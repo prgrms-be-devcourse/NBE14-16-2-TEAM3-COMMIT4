@@ -41,6 +41,7 @@ class AiPropertiesTest {
     }
 
     private static void assertRejected(Map<AiCallType, Integer> limits, Integer cap, Duration timeout) {
-        assertThatThrownBy(() -> new AiProperties(limits, cap, timeout)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AiProperties(limits, cap, timeout, true))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

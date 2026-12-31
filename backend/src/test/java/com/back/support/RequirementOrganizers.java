@@ -85,7 +85,7 @@ public class RequirementOrganizers {
             AiClient aiClient, boolean realPostingsEnabled, int collectedDailyCap, PostingBodyReader bodyReader) {
         Clock clock = Clock.system(ZoneId.of("Asia/Seoul"));
         AiProperties properties = new AiProperties(
-                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), null, Duration.ofSeconds(5));
+                Map.of(AiCallType.BASE_REVIEW, 3, AiCallType.ANALYSIS, 5), null, Duration.ofSeconds(5), true);
         AiCallService aiCallService = new AiCallService(
                 aiClient,
                 new AiUsageService(aiCallLogRepository, userRepository, properties, clock),

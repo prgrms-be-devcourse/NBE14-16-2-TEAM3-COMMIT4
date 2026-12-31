@@ -46,7 +46,7 @@ public class AiUsageService {
      * 지금 AI 를 불러도 되는지 확인한다. 시작 API 가 202 를 주기 전에 먼저 부를 수 있다.
      *
      * @param userId 수집한 공고의 요건 정리는 null. 사용자가 없으므로 확인할 것이 없다
-     * @throws BusinessException AI_CONSENT_REQUIRED, DAILY_LIMIT_EXCEEDED, DAILY_AI_CALL_LIMIT_EXCEEDED
+     * @throws BusinessException AI_FEATURE_PAUSED, AI_CONSENT_REQUIRED, DAILY_LIMIT_EXCEEDED, DAILY_AI_CALL_LIMIT_EXCEEDED
      */
     public void checkAvailable(AiCallType callType, Long userId) {
         checkAvailable(callType, userId, false);
@@ -80,6 +80,10 @@ public class AiUsageService {
     }
 
     private void requireAvailable(AiCallType callType, Optional<User> found, boolean skipDailyLimit) {
+        // 막아 둔 기능에 동의부터 받지 않도록 동의보다 먼저 본다.
+        if (!properties.memberDocumentsEnabled()) {
+            throw new BusinessException(ErrorCode.AI_FEATURE_PAUSED);
+        }
         // 사용자의 문서가 밖으로 나간다.
         User user = found.filter(candidate -> candidate.getAiConsentAt() != null)
                 .orElseThrow(() -> new BusinessException(ErrorCode.AI_CONSENT_REQUIRED));
