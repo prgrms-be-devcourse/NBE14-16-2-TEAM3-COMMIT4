@@ -31,3 +31,53 @@ app:
       hanabank: { company: 하나은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
       jbbank: { company: 전북은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
       sindoh: { company: 신도리코, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      eycareers-kr: { company: EY한영, checked: 2026-12-29, terms: 적용 범위 밖, terms-url: "https://www.ey.com/ko_kr/legal-and-privacy/legal-statement", robots: 허용 }
+      simmons: { company: 시몬스, checked: 2026-12-30, terms: 적용 범위 밖, terms-url: "https://www.simmons.co.kr/", robots: 허용 }
+      hanonsystems: { company: 한온시스템, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      dlenc: { company: DL이앤씨, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      dlconstruction: { company: DL건설, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      sdbiosensor: { company: 에스디바이오센서, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      dorco: { company: 도루코, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      vntg: { company: 브이엔티지, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      cosmecca-k: { company: 코스메카코리아, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      bionote: { company: 바이오노트, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      pentasecurity: { company: 펜타시큐리티, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      dcmc: { company: 대구가톨릭대학교병원, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      shinhandigital: { company: 신한은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      kosinmed: { company: 고신대학교 복음병원, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      hct: { company: 에이치시티, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      sktns: { company: SK TNS, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      knbank: { company: 경남은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      im: { company: iM뱅크, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      hanamicron: { company: 하나마이크론, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      kumhoenc: { company: 금호건설, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      hitecnsol: { company: 하이텍앤솔, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      ligdna: { company: 엘아이지디앤에이, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      kc-group: { company: 케이씨텍, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      igisam: { company: 이지스자산운용, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      yg-entertainment: { company: YG엔터테인먼트, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      neopharm: { company: 네오팜, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      heerim: { company: 희림건축, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      koreaaero: { company: 한국항공우주산업, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      jsrmicro: { company: 제이에스알 마이크로 코리아, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      busanbank: { company: 부산은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      bnksys: { company: 비엔케이시스템, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      haeahn: { company: 해안건축, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      kblifepartners: { company: KB라이프파트너스, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      lselectric: { company: LS ELECTRIC, checked: 2026-12-30, terms: 금지 없음, terms-url: "https://www.ls-electric.com/ko/etc/terms", robots: 허용 }
+      hknc: { company: 한국앤컴퍼니, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      stcarollo: { company: 성가롤로병원, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      da: { company: 디에이건축, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      nifco: { company: 니프코코리아, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      reyon: { company: 이연제약, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      giantstepcorp: { company: GIANTSTEP, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      messeesang: { company: 메쎄이상, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      lsitc: { company: LS ITC, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      hdc-labs: { company: HDC랩스, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      vieworks: { company: 뷰웍스, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      ssyenc: { company: 쌍용건설, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      lsmtron: { company: LS엠트론, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      ltml: { company: LT소재, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      sscem: { company: 성신양회, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
+      hwpharm: { company: 한화제약, checked: 2026-12-30, terms: 금지 없음, terms-url: "https://www.hwpharm.com/sub_customer/policy_agree.php", robots: 허용 }
+      jejubank: { company: 제주은행, checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 허용 }
