@@ -231,7 +231,7 @@ app:
     # 수집 공고 요건 정리의 서버 전체 하루 상한. 넘친 공고는 다음 날 정리한다.
     collected-daily-cap: ${AI_COLLECTED_DAILY_CAP:300}
     gemini:
-      # 키는 환경 변수로만 넣는다. 비어 있으면 AI 를 부르지 않는다. 넣으면 문서 검토와 분석도 Gemini 로 나간다.
+      # 키는 환경 변수로만 넣는다. 비어 있으면 AI 를 부르지 않는다. 넣고 member-documents-enabled 가 켜져 있으면 문서 검토와 분석도 Gemini 로 나간다.
       api-key: ${GEMINI_API_KEY:}
       model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
 
