@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 import { SessionProvider } from "@/lib/auth/session";
 
 import { posting } from "../_lib/fixture";
@@ -11,11 +13,15 @@ import { JobDetail } from "./job-detail";
 const NOW = new Date("2027-01-01T00:00:00+09:00");
 const html = (over: Partial<PostingDetail> = {}) =>
   renderToStaticMarkup(
-    <SessionProvider>
-      <LoginPromptProvider>
-        <JobDetail posting={posting(over)} now={NOW} />
-      </LoginPromptProvider>
-    </SessionProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionProvider>
+        <ToastProvider>
+          <LoginPromptProvider>
+            <JobDetail posting={posting(over)} now={NOW} />
+          </LoginPromptProvider>
+        </ToastProvider>
+      </SessionProvider>
+    </QueryClientProvider>,
   );
 
 // 로그인 안내 창이 쓴다. 앱 밖에서는 라우터가 없다.
@@ -42,11 +48,11 @@ describe("공고 상세", () => {
     expect(page).toContain('href="/jobs"');
   });
 
-  it("담기 버튼은 잠긴 자리고, 분석 버튼은 누를 수 있다", () => {
+  it("로그인 전 담기 버튼은 누를 수 있고 자물쇠가 붙는다", () => {
     const page = html();
-    expect(page).toMatch(/<button[^>]*disabled=""[^>]*>담기/);
+    expect(page).toMatch(/<button[^>]*aria-pressed="false"[^>]*>☆ 담기<span class="lock"/);
+    expect(page).not.toContain(' disabled=""');
     expect(page).toContain(">맞춤 서류 분석하기<");
-    expect(page).not.toMatch(/<button[^>]*disabled=""[^>]*>맞춤 서류 분석하기/);
   });
 
   it("맞춤 요약을 설명줄 아래, 공고 내용 위에 두고 분석 버튼은 그 안에 둔다", () => {

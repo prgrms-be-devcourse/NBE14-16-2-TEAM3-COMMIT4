@@ -221,9 +221,11 @@ describe("추천 표시", () => {
   // 상세는 위의 맞춤 요약이 알린다. 저장해 둔 옛 값이 요약과 다른 말을 할 수 있다.
   it("상세에는 따로 붙이지 않는다", () => {
     renderPage(
-      <LoginPromptProvider>
-        <JobDetail posting={recommended} now={new Date()} />
-      </LoginPromptProvider>,
+      <ToastProvider>
+        <LoginPromptProvider>
+          <JobDetail posting={recommended} now={new Date()} />
+        </LoginPromptProvider>
+      </ToastProvider>,
       member,
     );
 

@@ -33,8 +33,13 @@ describe("주소의 조건을 목록 API 쿼리로 바꾼다", () => {
     expect(query("view=RECOMMENDED")).toBe("view=RECOMMENDED");
   });
 
-  it("추천이 아닌 view 는 보내지 않는다", () => {
-    expect(query("view=saved")).toBe("");
+  it("담은 보기는 마감한 공고까지 부른다", () => {
+    expect(query("view=saved")).toBe("view=SAVED&hideClosed=false");
+    expect(query("view=SAVED&closed=1")).toBe("view=SAVED&hideClosed=false");
+  });
+
+  it("모르는 view 는 보내지 않는다", () => {
+    expect(query("view=all")).toBe("");
   });
 
   it("서버가 400 을 주는 값은 버린다", () => {
