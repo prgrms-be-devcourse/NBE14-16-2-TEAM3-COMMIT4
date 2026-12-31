@@ -84,6 +84,10 @@ services:
       # 화면과 API 가 같은 주소를 쓴다
       CORS_ALLOWED_ORIGINS: ${FRONTEND_URL:?}
       FILE_STORAGE_PATH: /data/files
+      # AI. 키가 비면 AI 를 부르지 않는다. 회원 문서를 보내는 기능은 따로 연다
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_REAL_POSTINGS_ENABLED: ${AI_REAL_POSTINGS_ENABLED:-false}
+      AI_MEMBER_DOCUMENTS_ENABLED: ${AI_MEMBER_DOCUMENTS_ENABLED:-false}
       # 비워 두면 그 기능만 안 된다
       KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-}
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
