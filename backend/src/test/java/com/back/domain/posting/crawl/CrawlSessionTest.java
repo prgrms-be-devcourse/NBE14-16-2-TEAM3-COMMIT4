@@ -52,6 +52,24 @@ class CrawlSessionTest {
     }
 
     @Test
+    @DisplayName("머리글을 붙인 GET 도 호스트와 robots.txt 를 지키고, 넘기는 응답은 따라가지 않는다")
+    void getWithHeadersKeepsRulesAndFollowsNoRedirect() {
+        Map<String, String> headers = Map.of("prefix", "a.example");
+        assertThatThrownBy(() -> session().get(URI.create("https://jobs.example/private/1"), headers))
+                .isInstanceOfSatisfying(
+                        CrawlException.class, e -> assertThat(e.reason()).isEqualTo(Reason.ROBOTS));
+        assertThatThrownBy(() -> session().get(URI.create("https://other.example/1"), headers))
+                .isInstanceOfSatisfying(
+                        CrawlException.class, e -> assertThat(e.reason()).isEqualTo(Reason.REQUEST));
+
+        site.put(LIST + " a.example", 302, "text/plain", "https://jobs.example/other", "");
+        assertThatThrownBy(() -> session().get(LIST, headers))
+                .isInstanceOfSatisfying(
+                        CrawlException.class, e -> assertThat(e.reason()).isEqualTo(Reason.REQUEST));
+        assertThat(site.requested).contains(LIST.toString()).doesNotContain("https://jobs.example/other");
+    }
+
+    @Test
     @DisplayName("robots.txt 를 먼저 한 번 읽고, 연락처를 밝히고, 요청마다 간격을 둔다")
     void readsRobotsFirstAndWaits() {
         site.html(LIST.toString(), "<p>ok</p>");
