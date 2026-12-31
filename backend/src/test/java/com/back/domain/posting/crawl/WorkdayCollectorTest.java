@@ -318,14 +318,14 @@ class WorkdayCollectorTest {
     void findsKoreaUnderOtherFilterName() {
         List<Object> facets = List.of(Map.of(
                 "facetParameter",
-                "locationHierarchy1",
+                "Country",
                 "values",
                 List.of(
                         value("Korea, Democratic People's Republic of", "north-id", 1),
                         value("Seoul, South Korea", "city-id", 1),
                         value("Korea, Republic of", "south-id", 1))));
         answer(ONE, ALL, 0, 100, facets, List.of());
-        answer(ONE, "{\"locationHierarchy1\":[\"south-id\"]}", 0, 1, List.of(), List.of(posting(1)));
+        answer(ONE, "{\"Country\":[\"south-id\"]}", 0, 1, List.of(), List.of(posting(1)));
 
         crawl(ONE);
 
@@ -566,6 +566,136 @@ class WorkdayCollectorTest {
         cityCompany(List.of(facet("locations", unusable)));
         answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(10)));
         answer(ONE, cities(""), 0, 1, List.of(), List.of(posting(10)));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @Test
+    @DisplayName("일부 근무지 필터는 걸지 않아, 거기에 한국이 새로 보여도 도시로 모은 공고를 마감하지 않는다")
+    void searchesByCitiesEvenWhenPartFilterHasKorea() {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(
+                facet("locationHierarchy1", value("South Korea", "part-id", 1)),
+                facet("locations", value("Seoul", "seoul-id", 1), value("Busan", "busan-id", 1))));
+        answer(ONE, "{\"locationHierarchy1\":[\"part-id\"]}", 0, 1, List.of(), List.of(posting(1)));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @Test
+    @DisplayName("도시로 조회한 건수가 일부 근무지 필터의 한국 건수보다 적으면 저장은 하되 마감하지 않는다")
+    void keepsPostingsWhenCitiesCoverLessThanPartFilter() {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(
+                facet("locationHierarchy1", value("South Korea", "part-id", 3)),
+                facet("locations", value("Seoul", "seoul-id", 2), value("Madeup City", "unknown-id", 1))));
+        answer(ONE, cities("seoul-id"), 0, 2, List.of(), List.of(posting(1), posting(3)));
+        crawl(ONE);
+
+        assertThat(collected(ONE)).containsOnlyKeys("1", "2", "3").containsEntry("2", PostingStatus.OPEN);
+    }
+
+    @Test
+    @DisplayName("일부 근무지 필터에만 한국이 있고 아는 도시가 없으면 마감하지 않는다")
+    void keepsPostingsWhenOnlyPartFilterHasKorea() {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(
+                facet("locationHierarchy1", value("South Korea", "part-id", 1)),
+                facet("locations", value("Madeup City", "unknown-id", 1))));
+        answer(ONE, "{\"locationHierarchy1\":[\"part-id\"]}", 0, 1, List.of(), List.of(posting(3)));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @ParameterizedTest
+    @DisplayName("나라 필터에 korea 가 든 모르는 표기만 있으면 한국이 없다고 보지 않는다")
+    @ValueSource(strings = {"Korea (the Republic of)", "KOREA - South", "대한민국(남한)"})
+    void keepsPostingsWhenCountryNameOfKoreaIsUnknown(String name) {
+        company(ONE, posting(1), posting(2));
+        crawl(ONE);
+
+        cityCompany(List.of(facet("locationCountry", value("Germany", "de-id", 100), value(name, "odd-id", 2))));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @ParameterizedTest
+    @DisplayName("고른 한국 값 옆에 모르는 한국 표기가 있으면 저장은 하되 마감하지 않는다")
+    @ValueSource(strings = {"locationCountry", "locations"})
+    void keepsPostingsWhenUnknownKoreaNameIsBesideChosenValue(String chosen) {
+        company(ONE, posting(1), posting(2));
+        crawl(ONE);
+
+        List<Object> countries = new ArrayList<>(List.of(value("Korea (the Republic of)", "odd-id", 1)));
+        if (chosen.equals("locationCountry")) {
+            countries.add(value("South Korea", "kr-id", 1));
+        }
+        cityCompany(facets(countries, List.of(value("Seoul", "seoul-id", 1))));
+        answer(ONE, KOREA_ONLY, 0, 1, List.of(), List.of(posting(1)));
+        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(1)));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @ParameterizedTest
+    @DisplayName("나라 이름의 끝과 가운데 특수 공백은 보통 공백으로 본다")
+    @ValueSource(strings = {"South Korea\u00a0", "Korea,\u00a0Republic of", "\u3000대한민국"})
+    void readsCountryNameWithSpecialSpaces(String name) {
+        company(ONE, posting(1));
+        crawl(ONE);
+
+        cityCompany(List.of(facet("locationCountry", value(name, "kr-id", 1))));
+        answer(ONE, KOREA_ONLY, 0, 1, List.of(), List.of(posting(2)));
+        crawl(ONE);
+
+        assertThat(collected(ONE)).containsEntry("1", PostingStatus.CLOSED).containsEntry("2", PostingStatus.OPEN);
+    }
+
+    @ParameterizedTest
+    @DisplayName("북한 표기는 모르는 한국 표기로 치지 않아 있던 공고를 마감한다")
+    @ValueSource(strings = {"Korea, Democratic People's Republic of", "Korea (North)", "North\u00a0Korea"})
+    void closesWhenOnlyNorthKoreaRemains(String name) {
+        company(ONE, posting(1));
+        crawl(ONE);
+
+        cityCompany(List.of(facet("locationCountry", value(name, "north-id", 1))));
+        crawl(ONE);
+
+        assertThat(collected(ONE)).containsExactly(Map.entry("1", PostingStatus.CLOSED));
+    }
+
+    @Test
+    @DisplayName("나라 필터에 한국이 없어도 일부 근무지 필터에 있고 아는 도시가 없으면 마감하지 않는다")
+    void keepsPostingsWhenCountryFilterMissesKoreaOfPartFilter() {
+        company(ONE, posting(1), posting(2));
+        crawl(ONE);
+
+        cityCompany(List.of(
+                facet("locationCountry", value("Germany", "de-id", 100)),
+                facet("locationHierarchy1", value("South Korea", "part-id", 1)),
+                facet("locations", value("Madeup City", "unknown-id", 1))));
+        crawl(ONE);
+
+        assertUntouched();
+    }
+
+    @Test
+    @DisplayName("일부 근무지 필터의 한국 표기를 모르면 도시로 저장은 하되 마감하지 않는다")
+    void keepsPostingsWhenKoreaNameOfPartFilterIsUnknown() {
+        collectSeoulAndBusan();
+
+        cityCompany(List.of(
+                facet("locationHierarchy1", value("Korea (the Republic of)", "part-id", 2)),
+                facet("locations", value("Seoul", "seoul-id", 1))));
+        answer(ONE, cities("seoul-id"), 0, 1, List.of(), List.of(posting(1)));
         crawl(ONE);
 
         assertUntouched();
