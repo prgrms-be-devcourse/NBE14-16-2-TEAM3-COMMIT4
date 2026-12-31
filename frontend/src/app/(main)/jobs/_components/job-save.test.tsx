@@ -101,6 +101,17 @@ function server(
       });
     }
     if (path === "/postings/7") return ok(structuredClone(items[0]));
+    if (path === "/postings/7/fit-summary") {
+      return ok({
+        isRecommended: true,
+        reason: "필수 요건 0개 중 0개가 맞아요.",
+        fitLevel: "HIGH",
+        required: { matchedCount: 0, totalCount: 0, items: [], uncountedItems: [] },
+        preferred: { matchedItems: [] },
+        talent: { matchedTags: [] },
+        calculatedAt: "2027-01-01T00:00:00+09:00",
+      });
+    }
     return ok([]);
   });
   return calls;
@@ -194,6 +205,20 @@ describe("담기", () => {
     fireEvent.click(save);
 
     await waitFor(() => expect(sent(calls, "GET /applications/board")).toHaveLength(2));
+  });
+
+  it("상세에서 담고 빼도 맞춤 요약은 그대로 보인다", async () => {
+    const calls = server([posting()]);
+    show("detail");
+    expect(await screen.findByText("추천해요")).toBeTruthy();
+
+    fireEvent.click(await button(/☆ 담기/));
+    await button(/담음/);
+    await waitFor(() => expect(sent(calls, "GET /postings/7/fit-summary")).toHaveLength(2));
+    expect(screen.getByText("추천해요")).toBeTruthy();
+    fireEvent.click(await button(/담음/));
+    await button(/☆ 담기/);
+    expect(screen.getByText("추천해요")).toBeTruthy();
   });
 
   it("상세에서 담으면 '담음'이 된다", async () => {
