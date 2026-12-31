@@ -76,6 +76,15 @@ class JdkPageFetcherTest {
     }
 
     @Test
+    @DisplayName("머리글을 붙인 GET 은 머리글을 그대로 보낸다")
+    void getsWithHeaders() throws Exception {
+        PageFetcher.FetchedPage page = new JdkPageFetcher(Duration.ofSeconds(1), 100)
+                .fetch(uri("/echo"), "test", Map.of("prefix", "a.example"));
+
+        assertThat(new String(page.body(), StandardCharsets.UTF_8)).isEqualTo("GET a.example ");
+    }
+
+    @Test
     @DisplayName("POST 는 머리글과 글을 그대로 보낸다")
     void posts() throws Exception {
         PageFetcher.FetchedPage page = new JdkPageFetcher(Duration.ofSeconds(1), 100)

@@ -361,11 +361,11 @@ class MidasCollectorTest {
     }
 
     @Test
-    @DisplayName("원문 읽는 법은 없고, 목록의 회사는 모두 꺼져 있다")
-    void hasNoBodyReader() {
+    @DisplayName("마이다스 회사의 공고는 원문을 읽는 대상이다")
+    void readsBody() {
         assertThat(collectors)
                 .filteredOn(collector -> collector.key().startsWith("midas-"))
                 .isNotEmpty()
-                .noneMatch(PostingCollector::readsBody);
+                .allMatch(PostingCollector::readsBody);
     }
 }
