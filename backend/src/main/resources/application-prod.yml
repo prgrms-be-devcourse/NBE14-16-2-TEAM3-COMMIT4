@@ -22,6 +22,9 @@ app:
     path: ${FILE_STORAGE_PATH}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  ai:
+    # 배포에서는 AI 에 회원 문서를 보내지 않는다. 적지 않으면 막는다 (CM4-130)
+    member-documents-enabled: ${AI_MEMBER_DOCUMENTS_ENABLED:false}
 
 springdoc:
   api-docs:

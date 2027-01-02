@@ -1,5 +1,6 @@
 package com.back.domain.analysis.service;
 
+import com.back.domain.ai.config.AiProperties;
 import com.back.domain.ai.entity.AiCallType;
 import com.back.domain.ai.service.AiUsageService;
 import com.back.domain.analysis.dto.AnalysisOptionsResponse;
@@ -21,6 +22,7 @@ import com.back.domain.document.repository.VersionChoice;
 import com.back.domain.posting.entity.JobPosting;
 import com.back.domain.posting.entity.RequirementStatus;
 import com.back.domain.posting.repository.JobPostingRepository;
+import com.back.domain.user.entity.User;
 import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
@@ -43,6 +45,7 @@ public class AnalysisOptionsService {
     private final JobPostingRepository jobPostingRepository;
     private final UserRepository userRepository;
     private final AiUsageService aiUsageService;
+    private final AiProperties aiProperties;
     private final BaseDocumentRepository baseDocumentRepository;
     private final DocumentVersionRepository documentVersionRepository;
     private final ApplicationRepository applicationRepository;
@@ -90,11 +93,15 @@ public class AnalysisOptionsService {
                         choices.getOrDefault(DocType.PORTFOLIO, List.of()),
                         choices.getOrDefault(DocType.COVER_LETTER, List.of())),
                 aiUsageService.today(userId).get(AiCallType.ANALYSIS),
-                userRepository
-                                .findById(userId)
-                                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_REQUIRED)) // 로그인한 뒤 탈퇴한 사용자
-                                .getAiConsentAt()
-                        == null);
+                consentRequired(userId));
+    }
+
+    /** 문서를 AI 로 보내지 않는 동안에는 동의를 묻지 않는다. 바로 요청해야 멈췄다는 답을 받는다 (CM4-130). */
+    private boolean consentRequired(Long userId) {
+        User user = userRepository
+                .findById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_REQUIRED)); // 로그인한 뒤 탈퇴한 사용자
+        return aiProperties.memberDocumentsEnabled() && user.getAiConsentAt() == null;
     }
 
     /** 공고 상세에서 열면 applicationId 가 없다. 그래도 담은 공고면 그 지원에 붙인 문서가 처음 값이다. */

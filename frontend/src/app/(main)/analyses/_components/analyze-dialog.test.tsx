@@ -5,11 +5,12 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 import { SessionProvider, useSession } from "@/lib/auth/session";
 import { endSession, onSessionChange, startSession } from "@/lib/auth/token";
 
@@ -91,10 +92,12 @@ afterEach(() => {
 function show(user: typeof USER | null = USER) {
   if (!user) endSession();
   renderPage(
-    <LoginPromptProvider>
-      <SessionBridge />
-      <AnalyzeButton postingId={7} />
-    </LoginPromptProvider>,
+    <ToastProvider>
+      <LoginPromptProvider>
+        <SessionBridge />
+        <AnalyzeButton postingId={7} />
+      </LoginPromptProvider>
+    </ToastProvider>,
     user,
   );
 }
@@ -542,9 +545,11 @@ describe("다시 읽기", () => {
     render(
       <QueryClientProvider client={client}>
         <SessionProvider initialUser={USER}>
-          <LoginPromptProvider>
-            <AnalyzeButton postingId={7} />
-          </LoginPromptProvider>
+          <ToastProvider>
+            <LoginPromptProvider>
+              <AnalyzeButton postingId={7} />
+            </LoginPromptProvider>
+          </ToastProvider>
         </SessionProvider>
       </QueryClientProvider>,
     );
@@ -614,6 +619,25 @@ describe("회원이 바뀌거나 창을 닫은 뒤", () => {
     await answerConsent();
 
     expect(posts()).toEqual(["POST /users/me/ai-consent"]);
+  });
+
+  it.each([
+    [409, "AI_FEATURE_PAUSED", "지금은 맞춤 분석과 AI 문서 읽기를 잠시 멈췄어요."],
+    [429, "DAILY_LIMIT_EXCEEDED", "오늘 쓸 수 있는 횟수를 다 썼어요."],
+  ])("보낸 뒤 창을 닫아도 거절한 답(%s %s)은 알린다", async (status, code, message) => {
+    const request = later();
+    answers["GET /analyses/options"] = () => ok(options());
+    answers["POST /analyses"] = request.response;
+    await openDialog();
+    press("분석하기");
+    await waitFor(() => expect(calls).toContain("POST /analyses"));
+    press("닫기");
+    expect(screen.queryByRole("button", { name: "닫기" })).toBeNull();
+
+    await act(async () => request.answer(fail(status, code, message)));
+
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("분석을 보낸 뒤에는 취소가 아니라 닫기고, 고른 것을 바꿀 수 없다", async () => {
@@ -958,9 +982,11 @@ describe("상태를 계속 못 읽을 때", () => {
 describe("다시 분석", () => {
   async function openAgain() {
     renderPage(
-      <LoginPromptProvider>
-        <AnalyzeButton postingId={7} again />
-      </LoginPromptProvider>,
+      <ToastProvider>
+        <LoginPromptProvider>
+          <AnalyzeButton postingId={7} again />
+        </LoginPromptProvider>
+      </ToastProvider>,
       USER,
     );
     fireEvent.click(screen.getByRole("button", { name: "다시 분석" }));

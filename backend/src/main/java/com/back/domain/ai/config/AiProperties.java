@@ -11,9 +11,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param dailyLimits 종류마다 한 사람이 하루에 쓸 수 있는 횟수. 공고 요건 정리(REQUIREMENT)는 한도가 없어 적지 않는다
  * @param dailyCallCap 한 사람의 문서 검토와 맞춤 분석을 합친 하루 상한. 실패도 세고 요건 정리는 세지 않는다. 비어 있으면 막지 않는다
  * @param timeout AI 의 답을 기다리는 시간
+ * @param memberDocumentsEnabled 회원 문서를 AI 에 보내는 기능(맞춤 분석, 문서 검토)을 열지. 공고 요건 정리와는 관계없다
  */
 @ConfigurationProperties(prefix = "app.ai")
-public record AiProperties(Map<AiCallType, Integer> dailyLimits, Integer dailyCallCap, Duration timeout) {
+public record AiProperties(
+        Map<AiCallType, Integer> dailyLimits, Integer dailyCallCap, Duration timeout, boolean memberDocumentsEnabled) {
 
     public AiProperties {
         dailyLimits = dailyLimits == null ? Map.of() : Map.copyOf(dailyLimits);

@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { errorMessage } from "@/app/(auth)/_lib/error-message";
 import { Dialog } from "@/components/dialog";
+import { useToast } from "@/components/toast";
 import { ApiError } from "@/lib/api/client";
-import { requireSameUser } from "@/lib/auth/token";
+import { isSessionChanged, requireSameUser } from "@/lib/auth/token";
 
 import { LoadFailed, Loading } from "../../jobs/_components/load-state";
 import { fetchPosting, retryServerError } from "../../jobs/_lib/api";
@@ -74,6 +76,7 @@ export function AnalyzeDialog({
 }) {
   const router = useRouter();
   const client = useQueryClient();
+  const toast = useToast();
   const [waiting, setWaiting] = useState<Start | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   /** 동의를 받으면 보낼 요청 */
@@ -187,6 +190,10 @@ export function AnalyzeDialog({
   const start = useMutation({
     onSettled: () => {
       sending.current = false;
+    },
+    // `mutate`에 넘긴 것은 창을 닫으면 불리지 않는다. 닫은 뒤의 실패는 여기에서 알린다.
+    onError: (error) => {
+      if (!alive.current && !isSessionChanged(error)) toast(errorMessage(error));
     },
     mutationFn: async ({ request, consent }: { request: AnalysisStart; consent: boolean }) => {
       requireSameUser(userId);

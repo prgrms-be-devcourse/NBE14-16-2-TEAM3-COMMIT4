@@ -250,7 +250,8 @@ class GeminiAiClientTest {
                         () -> new com.back.domain.ai.config.AiProperties(
                                 java.util.Map.of(AiCallType.BASE_REVIEW, 1, AiCallType.ANALYSIS, 1),
                                 null,
-                                Duration.ofSeconds(1)));
+                                Duration.ofSeconds(1),
+                                true));
 
         runner.run(context -> assertThat(context.getBean(AiClient.class))
                 .isInstanceOf(DisabledAiClient.class)

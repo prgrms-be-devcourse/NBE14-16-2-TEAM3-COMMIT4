@@ -141,6 +141,7 @@ const checked = (name: string) => screen.getByRole<HTMLInputElement>("checkbox",
 
 /** 직접 고르기 전에 알리는 글 */
 const MANUAL_ONLY = "직접 고르면 이 버전은 AI로 읽지 않아요";
+const PAUSED = "지금은 맞춤 분석과 AI 문서 읽기를 잠시 멈췄어요.";
 /** `v1`을 베이스로 정하려고 누른다. */
 const START = "POST /document-versions/10/reviews";
 const REVIEW = "GET /document-versions/10/review";
@@ -574,6 +575,28 @@ describe("베이스로 정하기", () => {
     expect(sent(calls, START)).toHaveLength(3);
   });
 
+  it("AI 읽기를 멈춰 둔 서버면 안내 글을 보이고, 다시 읽기 없이 직접 골라 베이스를 정한다", async () => {
+    const calls = server({
+      [START]: (body) =>
+        (body as { method: string }).method === "AI"
+          ? fail(409, "AI_FEATURE_PAUSED", PAUSED)
+          : ok(review({ id: 88, method: "MANUAL" })),
+    });
+    show();
+    await press("v1 베이스로 정하기");
+    await screen.findByText(PAUSED, { exact: false });
+    expect(screen.queryByRole("button", { name: "다시 읽기" })).toBeNull();
+    expect(dialog()!.textContent).toContain(MANUAL_ONLY);
+
+    await press("직접 고르기");
+    fireEvent.click(await screen.findByRole("checkbox", { name: "협업" }));
+    fireEvent.submit(dialog()!.querySelector("form")!);
+    await toasted(/베이스 이력서를 정했어요/);
+    expect(calls.filter(({ key }) => key === START).at(-1)?.body).toMatchObject({
+      method: "MANUAL",
+    });
+  });
+
   it.each(["DAILY_LIMIT_EXCEEDED", "DAILY_AI_CALL_LIMIT_EXCEEDED"])(
     "횟수를 다 썼으면(%s) 다시 읽기 없이 직접 고르게 한다",
     async (code) => {
@@ -802,6 +825,7 @@ describe("베이스로 정하기", () => {
     [409, "AI_CONSENT_REQUIRED", "AI 처리에 동의하지 않아서 이력서를 읽지 않았어요"],
     [429, "DAILY_LIMIT_EXCEEDED", "오늘 AI로 읽을 수 있는 횟수를 다 썼어요"],
     [500, "INTERNAL_ERROR", "이력서를 읽지 못했어요. 문제가 생겼어요."],
+    [409, "AI_FEATURE_PAUSED", "문제가 생겼어요."],
   ])("창을 닫은 뒤 시작하지 못했다는 답(%s %s)이 오면 알린다", async (status, code, message) => {
     let answer: (response: Response) => void = () => {};
     const calls = server({ [START]: () => new Promise((resolve) => (answer = resolve)) });

@@ -223,13 +223,15 @@ app:
     daily-call-cap: ${AI_DAILY_CALL_CAP:20}
     # AI 의 답을 기다리는 시간
     timeout: 120s
+    # 회원 문서를 AI 에 보내는 기능(맞춤 분석, 문서 검토). 끄면 거절한다. 공고 요건 정리는 따로다
+    member-documents-enabled: ${AI_MEMBER_DOCUMENTS_ENABLED:true}
     # 수집한 실제 공고(공공기관, 회사)도 AI 에 보낼지. 꺼 두면 시험용 주소(example.com, .example, .test)의 공고만 정리한다.
     # 켜면 사용자가 가져온 실제 공고의 본문도 연락처를 지우고 보낸다. 켜는 법은 backend/COLLECTOR.md
     real-postings-enabled: ${AI_REAL_POSTINGS_ENABLED:false}
     # 수집 공고 요건 정리의 서버 전체 하루 상한. 넘친 공고는 다음 날 정리한다.
     collected-daily-cap: ${AI_COLLECTED_DAILY_CAP:300}
     gemini:
-      # 키는 환경 변수로만 넣는다. 비어 있으면 AI 를 부르지 않는다. 넣으면 문서 검토와 분석도 Gemini 로 나간다.
+      # 키는 환경 변수로만 넣는다. 비어 있으면 AI 를 부르지 않는다. 넣고 member-documents-enabled 가 켜져 있으면 문서 검토와 분석도 Gemini 로 나간다.
       api-key: ${GEMINI_API_KEY:}
       model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
 

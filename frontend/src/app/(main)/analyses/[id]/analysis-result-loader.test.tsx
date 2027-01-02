@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 
 import { posting } from "../../jobs/_lib/fixture";
 import { fail, fakeServer, ok, renderPage } from "../../jobs/_lib/test-page";
@@ -31,9 +32,11 @@ function server(analysis = result(), answers: Record<string, () => Response> = {
 
 const show = () =>
   renderPage(
-    <LoginPromptProvider>
-      <AnalysisResultLoader id="31" />
-    </LoginPromptProvider>,
+    <ToastProvider>
+      <LoginPromptProvider>
+        <AnalysisResultLoader id="31" />
+      </LoginPromptProvider>
+    </ToastProvider>,
     USER,
   );
 

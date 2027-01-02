@@ -1067,6 +1067,7 @@ describe("새 버전 올리기와 베이스에 반영", () => {
     ["AI_CONSENT_REQUIRED", "외부 AI 처리에 동의해야 AI 검토를 할 수 있어요."],
     ["TEXT_NOT_EXTRACTED", "파일에서 글자를 읽지 못했어요."],
     ["REVIEW_IN_PROGRESS", "다른 AI 검토가 진행 중이에요."],
+    ["AI_FEATURE_PAUSED", "지금은 맞춤 분석과 AI 문서 읽기를 잠시 멈췄어요."],
     ["INTERNAL_ERROR", "새 버전은 추가됐고 검토만 시작하지 못했어요."],
     ["SOMETHING_NEW", "새 버전은 추가됐고 검토만 시작하지 못했어요."],
     [null, "새 버전은 추가됐고 검토만 시작하지 못했어요."],
