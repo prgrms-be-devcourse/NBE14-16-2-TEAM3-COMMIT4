@@ -111,6 +111,9 @@ public enum ErrorCode {
     REVIEW_ALREADY_EXISTS(HttpStatus.CONFLICT, "REVIEW_ALREADY_EXISTS", "이미 검토 결과가 있어요. 결과를 고쳐 주세요."),
     REVIEW_IN_PROGRESS(HttpStatus.CONFLICT, "REVIEW_IN_PROGRESS", "이 문서를 이미 검토하고 있어요."),
 
+    // 이력서로 채우기 (API 명세 0-F, 3-16)
+    NOT_A_RESUME(HttpStatus.BAD_REQUEST, "NOT_A_RESUME", "이력서로만 커리어 정보를 채울 수 있어요."),
+
     // 버전 비교 (API 명세 3-10)
     TEXT_NOT_EXTRACTED(HttpStatus.CONFLICT, "TEXT_NOT_EXTRACTED", "글자를 읽지 못한 파일이라 비교할 수 없어요."),
     COMPARE_TOO_LARGE(HttpStatus.CONFLICT, "COMPARE_TOO_LARGE", "문서가 너무 길어서 비교할 수 없어요."),

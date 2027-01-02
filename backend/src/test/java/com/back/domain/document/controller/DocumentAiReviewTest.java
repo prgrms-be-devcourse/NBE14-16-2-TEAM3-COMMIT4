@@ -429,6 +429,131 @@ class DocumentAiReviewTest {
                 .andExpect(jsonPath("$.data.method").value("AI"));
     }
 
+    // ---------- 이력서로 채우기 (명세 0-F) ----------
+
+    @Test
+    @DisplayName("이력서로 채우기는 202 로 검토를 시작한다. 시작했을 때도 끝났을 때도 프로필과 베이스는 그대로이고, 다시 부르면 AI 없이 200 이다")
+    void importResume() throws Exception {
+        verifyPhone();
+        setOtherBase();
+        jdbc.update("insert into career_profiles (user_id, career_years) values (?, 7)", userId);
+        String before = profileAndBases();
+        Gate gate = new Gate();
+        ai.then(gate.holding(prompt ->
+                answer("[\"BACKEND\"]", "2", "\"BACHELOR\"", "[{\"name\": \"Java\"}]", "[\"서울\"]", "[]", "[]")));
+
+        String started = body(importResume(versionId).andExpect(status().isAccepted()));
+        assertThat(JsonPath.<Map<String, Object>>read(started, "$.data"))
+                .isEqualTo(Map.of("documentVersionId", versionId.intValue(), "status", "PROCESSING"));
+        gate.awaitEntered(1);
+        expectError(importResume(versionId), 409, "REVIEW_IN_PROGRESS")
+                .andExpect(jsonPath("$.error.details.documentVersionId").value(versionId))
+                .andExpect(jsonPath("$.error.details.startedAt").isString());
+        assertThat(profileAndBases()).isEqualTo(before);
+        gate.open();
+        awaitEnd(versionId);
+
+        load(versionId)
+                .andExpect(jsonPath("$.data.status").value("DONE"))
+                .andExpect(jsonPath("$.data.careerYears").value(2))
+                .andExpect(jsonPath("$.data.isBase").value(false));
+        assertThat(profileAndBases()).isEqualTo(before);
+        assertThat(counted()).containsExactly(true);
+
+        String again = body(importResume(versionId).andExpect(status().isOk()));
+        assertThat(JsonPath.<Map<String, Object>>read(again, "$.data"))
+                .isEqualTo(Map.of("documentVersionId", versionId.intValue(), "status", "DONE"));
+        assertThat(ai.prompts()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("베이스와 프로필이 없는 회원도 검토가 끝난 것만으로는 둘 다 생기지 않는다. 3번을 다 썼어도 되고 횟수를 세지 않는다")
+    void importFirstResume() throws Exception {
+        verifyPhone();
+        useDailyLimit();
+        ai.reply(EMPTY);
+
+        importResume(versionId).andExpect(status().isAccepted());
+        awaitEnd(versionId);
+
+        load(versionId).andExpect(jsonPath("$.data.status").value("DONE"));
+        assertThat(fixture.count("career_profiles")).isZero();
+        assertThat(fixture.count("base_documents")).isZero();
+        assertThat(counted()).containsExactly(true, true, true, false);
+    }
+
+    @Test
+    @DisplayName("직접 쓴 결과만 있는 버전은 AI 로 검토해 새 버전에 붙이고, 그다음에는 그 새 버전을 200 으로 준다")
+    void importManualVersion() throws Exception {
+        verifyPhone();
+        jdbc.update("update documents set last_version_no = 1 where id = ?", documentId);
+        fixture.addReview(versionId, "MANUAL");
+        ai.reply(EMPTY);
+
+        importResume(versionId)
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.documentVersionId").value(versionId));
+        awaitEnd(versionId);
+
+        Long added = jdbc.queryForObject(
+                "select id from document_versions where document_id = ? and id <> ?",
+                Long.class,
+                documentId,
+                versionId);
+        load(versionId).andExpect(jsonPath("$.data.aiResultVersion.id").value(added));
+        importResume(versionId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.documentVersionId").value(added))
+                .andExpect(jsonPath("$.data.status").value("DONE"));
+        assertThat(ai.prompts()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("휴대폰 인증 전 409, 이력서가 아니면 400, 남의 버전 404, 동의 전과 글자 없음은 409 이고 AI 를 부르지 않는다")
+    void cannotImport() throws Exception {
+        expectError(importResume(versionId), 409, "PHONE_NOT_VERIFIED");
+        verifyPhone();
+
+        for (String docType : List.of("PORTFOLIO", "COVER_LETTER", "ETC")) {
+            Long version = fixture.addVersion(fixture.addDocument(userId, docType, docType), 1, null, "본문");
+            expectError(importResume(version), 400, "NOT_A_RESUME");
+        }
+        Long others = fixture.addVersion(fixture.addDocument(fixture.createUser(), "RESUME", "남"), 1, null, "본문");
+        expectError(importResume(others), 404, "NOT_FOUND");
+        expectError(importResume(Long.MAX_VALUE), 404, "NOT_FOUND");
+        expectError(importResume(null), 400, "VALIDATION_FAILED");
+        mockMvc.perform(post("/api/v1/users/me/career-profile/resume-import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"documentVersionId\": %d}".formatted(versionId)))
+                .andExpect(status().isUnauthorized());
+
+        Long failed = fixture.addVersion(documentId, 2, null, null);
+        jdbc.update("update users set ai_consent_at = null where id = ?", userId);
+        for (int i = 0; i < 2; i++) { // 잠금이 남았으면 둘째는 REVIEW_IN_PROGRESS 다
+            expectError(importResume(failed), 409, "TEXT_NOT_EXTRACTED");
+            expectError(importResume(versionId), 409, "AI_CONSENT_REQUIRED");
+        }
+        assertThat(ai.prompts()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이력서로 채우기도 베이스가 있으면 하루 3번, 없어도 하루 전체 상한에 걸린다")
+    void importLimits() throws Exception {
+        verifyPhone();
+        for (int i = 0; i < 20; i++) {
+            addLog(null, "FAILED", false, "TIMEOUT");
+        }
+        expectError(importResume(versionId), 429, "DAILY_AI_CALL_LIMIT_EXCEEDED");
+
+        jdbc.update("delete from ai_call_logs where user_id = ?", userId);
+        setOtherBase();
+        useDailyLimit();
+        expectError(importResume(versionId), 429, "DAILY_LIMIT_EXCEEDED")
+                .andExpect(jsonPath("$.error.details.usageType").value("BASE_REVIEW"))
+                .andExpect(jsonPath("$.error.details.resetAt").exists());
+        assertThat(ai.prompts()).isEmpty();
+    }
+
     // ---------- 실패 ----------
 
     @Test
@@ -1025,6 +1150,19 @@ class DocumentAiReviewTest {
 
     private ResultActions start(Long version) throws Exception {
         return perform(post("/api/v1/document-versions/{id}/reviews", version).content("{\"method\": \"AI\"}"));
+    }
+
+    private void verifyPhone() {
+        jdbc.update("update users set phone_verified_at = now(6) where id = ?", userId);
+    }
+
+    private String profileAndBases() throws Exception {
+        return body(perform(get("/api/v1/users/me/career-profile"))) + body(perform(get("/api/v1/base-documents")));
+    }
+
+    private ResultActions importResume(Long version) throws Exception {
+        return perform(post("/api/v1/users/me/career-profile/resume-import")
+                .content("{\"documentVersionId\": %d}".formatted(version)));
     }
 
     private ResultActions load(Long version) throws Exception {

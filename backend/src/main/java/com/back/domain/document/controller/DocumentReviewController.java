@@ -3,6 +3,9 @@ package com.back.domain.document.controller;
 import com.back.domain.document.dto.AiReviewRequest;
 import com.back.domain.document.dto.DocumentReviewResponse;
 import com.back.domain.document.dto.ManualReviewRequest;
+import com.back.domain.document.dto.ResumeImportRequest;
+import com.back.domain.document.dto.ReviewConfirmRequest;
+import com.back.domain.document.dto.ReviewConfirmResponse;
 import com.back.domain.document.dto.ReviewStartRequest;
 import com.back.domain.document.dto.ReviewStartResponse;
 import com.back.domain.document.dto.ReviewUpdateRequest;
@@ -68,5 +71,27 @@ public class DocumentReviewController {
             @PathVariable Long reviewId,
             @Valid @RequestBody ReviewUpdateRequest request) {
         return ApiResponse.ok(documentReviewService.update(loginUser.id(), reviewId, request));
+    }
+
+    /** 고친 내용, 베이스, 커리어 프로필을 한 번에 저장한다 (명세 3-16). */
+    @PostMapping("/document-reviews/{reviewId}/confirm")
+    public ApiResponse<ReviewConfirmResponse> confirm(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable Long reviewId,
+            @Valid @RequestBody ReviewConfirmRequest request) {
+        return ApiResponse.ok(documentReviewService.confirm(loginUser.id(), reviewId, request));
+    }
+
+    /** 이력서로 커리어 프로필 채우기 시작 (명세 0-F). 이미 AI 결과가 있으면 200 과 결과가 붙은 버전, 아니면 검토를 시작하고 202 를 준다. */
+    @PostMapping("/users/me/career-profile/resume-import")
+    public ResponseEntity<ApiResponse<ReviewStartResponse>> importResume(
+            @AuthenticationPrincipal LoginUser loginUser, @Valid @RequestBody ResumeImportRequest request) {
+        Long versionId = request.documentVersionId();
+        return documentAiReviewService
+                .startResumeImport(loginUser.id(), versionId)
+                .map(reviewed -> ResponseEntity.ok(
+                        ApiResponse.ok(new ReviewStartResponse(reviewed.documentVersionId(), ReviewStatus.DONE))))
+                .orElseGet(() -> ResponseEntity.accepted()
+                        .body(ApiResponse.ok(new ReviewStartResponse(versionId, ReviewStatus.PROCESSING))));
     }
 }

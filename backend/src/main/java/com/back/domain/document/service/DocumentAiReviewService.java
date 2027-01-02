@@ -37,6 +37,8 @@ import com.back.domain.reference.entity.TalentTag;
 import com.back.domain.reference.repository.RegionRepository;
 import com.back.domain.reference.repository.SkillRepository;
 import com.back.domain.reference.repository.TalentTagRepository;
+import com.back.domain.user.entity.User;
+import com.back.domain.user.repository.UserRepository;
 import com.back.global.exception.BusinessException;
 import com.back.global.exception.ErrorCode;
 import java.time.Clock;
@@ -93,6 +95,7 @@ public class DocumentAiReviewService {
     private final SkillRepository skillRepository;
     private final RegionRepository regionRepository;
     private final TalentTagRepository talentTagRepository;
+    private final UserRepository userRepository;
     private final TransactionOperations transaction;
     private final Clock clock;
 
@@ -105,14 +108,21 @@ public class DocumentAiReviewService {
      * @return 이미 AI 로 검토한 결과. AI 를 다시 부르지 않는다. 비어 있으면 검토를 시작한 것이다
      */
     public Optional<DocumentReviewResponse> start(Long userId, Long versionId) {
-        Document document = documentVersionRepository
-                .findByIdAndDocumentUserId(versionId, userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND))
-                .getDocument();
+        Document document = findDocument(userId, versionId);
         if (document.getDocType() == DocType.ETC) {
             throw new BusinessException(ErrorCode.DOC_TYPE_NOT_REVIEWABLE);
         }
+        return start(userId, versionId, document);
+    }
 
+    private Document findDocument(Long userId, Long versionId) {
+        return documentVersionRepository
+                .findByIdAndDocumentUserId(versionId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND))
+                .getDocument();
+    }
+
+    private Optional<DocumentReviewResponse> start(Long userId, Long versionId, Document document) {
         ReviewLock lock = ReviewLock.of(versionId, LocalDateTime.now(clock));
         acquire(lock).ifPresent(current -> {
             throw new BusinessException(
@@ -145,6 +155,22 @@ public class DocumentAiReviewService {
             }
         }
         return reviewedVersionId.map(reviewed -> documentReviewService.get(userId, reviewed));
+    }
+
+    /**
+     * 이력서로 커리어 프로필 채우기를 시작한다 (명세 0-F). 휴대폰 인증과 이력서인지만 더 보고 나머지는 {@link #start} 와 같다. 결과만 저장하며, 프로필과
+     * 베이스는 사용자가 확인하고 저장할 때({@link DocumentReviewService#confirm}) 바뀐다.
+     */
+    public Optional<DocumentReviewResponse> startResumeImport(Long userId, Long versionId) {
+        User user = userRepository.findById(userId).orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_REQUIRED));
+        if (!user.isPhoneVerified()) {
+            throw new BusinessException(ErrorCode.PHONE_NOT_VERIFIED);
+        }
+        Document document = findDocument(userId, versionId);
+        if (document.getDocType() != DocType.RESUME) {
+            throw new BusinessException(ErrorCode.NOT_A_RESUME);
+        }
+        return start(userId, versionId, document);
     }
 
     /** 답이 늦어 예외가 나도 Redis 는 나중에 잠금을 잡을 수 있다. 아무도 안 돌리는 검토가 진행 중으로 보이지 않게 한 번 풀어 본다. */

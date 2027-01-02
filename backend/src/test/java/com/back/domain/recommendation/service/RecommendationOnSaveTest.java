@@ -4,17 +4,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
 import com.back.domain.career.dto.CareerProfileSaveRequest;
 import com.back.domain.career.dto.CareerProfileSaveRequest.SkillScore;
 import com.back.domain.career.service.CareerProfileService;
 import com.back.domain.document.dto.ManualReviewRequest;
+import com.back.domain.document.dto.ReviewConfirmRequest;
 import com.back.domain.document.dto.ReviewUpdateRequest;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.ReviewMethod;
 import com.back.domain.document.service.BaseDocumentService;
 import com.back.domain.document.service.DocumentDeleteService;
 import com.back.domain.document.service.DocumentReviewService;
+import com.back.domain.recommendation.event.RecommendationStale;
 import com.back.domain.recommendation.repository.RecommendationWriter;
 import com.back.support.IntegrationTest;
 import com.back.support.RecommendationFixture;
@@ -30,10 +33,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 프로필과 대표 문서를 저장하면 그 회원의 점수가 바로 바뀐다. 커밋 뒤에 계산하므로 테스트를 트랜잭션으로 감싸지 않는다. */
 @IntegrationTest
+@RecordApplicationEvents
 class RecommendationOnSaveTest {
 
     @Autowired
@@ -59,6 +65,9 @@ class RecommendationOnSaveTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private ApplicationEvents events;
 
     private RecommendationFixture fixture;
     private long userId;
@@ -152,6 +161,27 @@ class RecommendationOnSaveTest {
         documentReviewService.update(userId, review, skillsOnly("Java"));
 
         awaitScore(userId, "100.00|1|-");
+    }
+
+    @Test
+    @DisplayName("검토 결과, 대표 이력서, 프로필을 한 번에 저장하면 점수를 한 번만 다시 계산한다")
+    void confirmed() {
+        long review = reviewNotBase(userId, "RESUME");
+
+        documentReviewService.confirm(
+                userId,
+                review,
+                new ReviewConfirmRequest(
+                        skillsOnly("Java"),
+                        true,
+                        new CareerProfileSaveRequest(
+                                List.of(), BigDecimal.valueOf(3), null, List.of(), List.of(), List.of())));
+
+        // 기다리는 같은 알림은 하나로 합쳐져서, 계산한 횟수만 보면 두 번 알린 것을 놓친다
+        assertThat(events.stream(RecommendationStale.User.class)).hasSize(1);
+        awaitScore(userId, "100.00|1|-");
+        awaitUserQueue();
+        verify(writer).lockUser(userId);
     }
 
     @Test
