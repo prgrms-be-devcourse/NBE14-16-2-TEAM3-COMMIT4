@@ -349,6 +349,8 @@ function Choice({
     <Dialog open onClose={onClose} title={title} describedBy={descriptionId}>
       <p id={descriptionId} className={`text-sub ${dialogStyles.description}`}>
         {description}
+        <br />
+        직접 고르면 이 버전은 AI로 읽지 않아요.
       </p>
       <div className={`row wrap ${dialogStyles.actions}`}>
         <button type="button" className="btn" onClick={onClose}>

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useId, useMemo, useState } from "react";
 
+import { useLeaveConfirm } from "@/app/_career/use-leave-confirm";
 import { PaneState } from "@/app/_mypage/pane-state";
 import { Dialog } from "@/components/dialog";
 import { useCloseOnBack } from "@/components/use-close-on-back";
@@ -90,6 +91,7 @@ function OnboardingDialog({
     // 시작하기는 진행 상태가 바뀌어 저절로 다음 단계로 넘어간다.
     onVerified: () => !starting && onClose(),
   });
+  const { leave, leaveConfirm, onDirtyChange } = useLeaveConfirm();
   useCloseOnBack(!!request, onClose);
 
   const descriptionId = useId();
@@ -100,53 +102,57 @@ function OnboardingDialog({
   const closeLabel = starting ? "나중에 하기" : "취소";
 
   return (
-    <Dialog
-      open={!!request}
-      onClose={onClose}
-      tag={starting && !deciding ? `시작하기 ${careerStep ? 2 : 1} / 2` : undefined}
-      title={
-        deciding
-          ? "시작하기"
-          : !careerStep
-            ? "휴대폰 인증"
-            : filling
-              ? "커리어 정보를 골라 주세요"
-              : "커리어 정보를 알려 주세요"
-      }
-      describedBy={deciding ? undefined : descriptionId}
-    >
-      {careerStep ? (
-        <CareerStep
-          userId={userId}
-          filling={filling}
-          onFill={() => setFillingIn(request)}
-          onBack={() => setFillingIn(null)}
-          descriptionId={descriptionId}
-          onClose={onClose}
-        />
-      ) : deciding ? (
-        <div className="col">
-          <PaneState error={error} onRetry={refetch} />
-          <div className={`row ${styles.actions}`}>
-            <button type="button" className="btn" onClick={onClose}>
-              {closeLabel}
-            </button>
+    <>
+      <Dialog
+        open={!!request}
+        onClose={() => leave(onClose)}
+        tag={starting && !deciding ? `시작하기 ${careerStep ? 2 : 1} / 2` : undefined}
+        title={
+          deciding
+            ? "시작하기"
+            : !careerStep
+              ? "휴대폰 인증"
+              : filling
+                ? "커리어 정보를 골라 주세요"
+                : "커리어 정보를 알려 주세요"
+        }
+        describedBy={deciding ? undefined : descriptionId}
+      >
+        {careerStep ? (
+          <CareerStep
+            userId={userId}
+            filling={filling}
+            onFill={() => setFillingIn(request)}
+            onBack={() => leave(() => setFillingIn(null))}
+            onDirtyChange={onDirtyChange}
+            descriptionId={descriptionId}
+            onClose={onClose}
+          />
+        ) : deciding ? (
+          <div className="col">
+            <PaneState error={error} onRetry={refetch} />
+            <div className={`row ${styles.actions}`}>
+              <button type="button" className="btn" onClick={onClose}>
+                {closeLabel}
+              </button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <PhoneStep
-          verification={verification}
-          askCode={!!request && askedIn === request}
-          description={
-            starting
-              ? "커리어 정보를 넣기 전에 휴대폰 번호를 확인해요. 인증해야 다음 단계로 넘어가요."
-              : "새 번호로 인증하면 번호가 바뀌어요."
-          }
-          descriptionId={descriptionId}
-          closeLabel={closeLabel}
-          onClose={onClose}
-        />
-      )}
-    </Dialog>
+        ) : (
+          <PhoneStep
+            verification={verification}
+            askCode={!!request && askedIn === request}
+            description={
+              starting
+                ? "커리어 정보를 넣기 전에 휴대폰 번호를 확인해요. 인증해야 다음 단계로 넘어가요."
+                : "새 번호로 인증하면 번호가 바뀌어요."
+            }
+            descriptionId={descriptionId}
+            closeLabel={closeLabel}
+            onClose={onClose}
+          />
+        )}
+      </Dialog>
+      {leaveConfirm}
+    </>
   );
 }

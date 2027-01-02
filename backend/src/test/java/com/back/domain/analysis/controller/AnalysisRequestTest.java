@@ -41,8 +41,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -62,6 +65,7 @@ import tools.jackson.databind.ObjectMapper;
 /** 맞춤 서류 분석 요청과 진행 상태 (API 명세 4-5, 4-8). AI 는 가짜다. 분석은 다른 스레드에서 돌아서 @Transactional 을 붙이지 않는다. */
 @IntegrationTest
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class AnalysisRequestTest {
 
     private static final String RESUME_TEXT = "Java 로 결제 서버를 3년 운영했습니다.";
@@ -408,6 +412,46 @@ class AnalysisRequestTest {
             assertThat(awaitFinished().path("status").asString()).isEqualTo("FAILED");
         }
         assertThat(analysisCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("바깥 객체 없이 항목 배열만 온 답도 저장한다")
+    void savesBareItemArray() throws Exception {
+        aiAnswers(prompt -> bareArray(
+                item(0, "CONFIRMED", "결제 서버를 3년 운영", "RESUME", null),
+                item(1, "NOT_FOUND", null, null, null),
+                item(2, "NOT_FOUND", null, null, null)));
+        start(body(resumeVersionId, false)).andExpect(status().isAccepted());
+
+        JsonNode current = awaitFinished();
+        assertThat(current.path("status").asString()).isEqualTo("DONE");
+        perform(get("/api/v1/analyses/" + current.path("analysisId").asLong()))
+                .andExpect(jsonPath("$.data.requiredMatchRate").value(50.0))
+                .andExpect(jsonPath("$.data.items.length()").value(3))
+                .andExpect(jsonPath("$.data.items[0].evidence.quote").value("결제 서버를 3년 운영"));
+        assertThat(logs()).containsExactly("SUCCESS:1");
+    }
+
+    @Test
+    @DisplayName("배열로 와도 요건이 빠지거나 모르는 번호가 있으면 버리고, 걸린 검사 이름만 로그에 남긴다")
+    void rejectedBareArrayLogsCheckNameOnly(CapturedOutput output) throws Exception {
+        String quoted = item(0, "CONFIRMED", "로그에 남으면 안 되는 문장", "RESUME", null);
+        String second = item(1, "NOT_FOUND", null, null, null);
+        String unknown =
+                item(2, "NOT_FOUND", null, null, null).replace(String.valueOf(requirementIds.get(2)), "999999999");
+
+        for (String answer : List.of(bareArray(quoted, second), bareArray(quoted, second, unknown))) {
+            aiAnswers(prompt -> answer);
+            start(body(resumeVersionId, true)).andExpect(status().isAccepted());
+            assertThat(awaitFinished().path("status").asString()).isEqualTo("FAILED");
+        }
+
+        assertThat(analysisCount()).isZero();
+        assertThat(output.getAll().lines().filter(line -> line.contains("AI 의 답을 버림")))
+                .satisfiesExactly(
+                        line -> assertThat(line).endsWith("종류=ANALYSIS, 공고=" + postingId + ", 검사=ITEM_COUNT"),
+                        line -> assertThat(line).endsWith("종류=ANALYSIS, 공고=" + postingId + ", 검사=REQUIREMENT_IDS"));
+        assertThat(output).doesNotContain("로그에 남으면 안 되는 문장", RESUME_TEXT);
     }
 
     @Test
@@ -886,6 +930,10 @@ class AnalysisRequestTest {
 
     private static String answer(String... items) {
         return "{\"items\":[" + String.join(",", items) + "]}";
+    }
+
+    private static String bareArray(String... items) {
+        return "[" + String.join(",", items) + "]";
     }
 
     private String body(Long versionId, boolean forceNew) {

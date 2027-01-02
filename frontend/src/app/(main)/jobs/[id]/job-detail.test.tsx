@@ -99,6 +99,31 @@ describe("공고 상세", () => {
     expect(html({ sourceUrl, description: "본문" })).toContain(SOURCE);
   });
 
+  it("서울교육일자리포털 공고는 원문 링크 옆에 출처를 적는다", () => {
+    const sourceUrl = "https://work.sen.go.kr/work/search/recInfo/BD_selectRecDetail.do?q_rcrtSn=1";
+    const page = html({ sourceUrl });
+    expect(page).toContain("출처: 공공데이터포털(서울특별시교육청)");
+    expect(page).not.toContain(SOURCE);
+  });
+
+  it("회원이 가져온 공고나 수집기가 만들지 않는 주소에는 출처 없이 링크만 보여 준다", () => {
+    const alio = "https://job.alio.go.kr/recruitview.do?idx=1";
+    const seoul = "https://work.sen.go.kr/work/search/recInfo/BD_selectRecDetail.do?q_rcrtSn=1";
+    const cases: Partial<PostingDetail>[] = [
+      { sourceUrl: alio, sourceType: "USER" },
+      { sourceUrl: seoul, sourceType: "USER" },
+      { sourceUrl: "https://job.alio.go.kr/other.do?idx=1" },
+      { sourceUrl: "https://job.alio.go.kr/recruitview.do?idx=abc" },
+      { sourceUrl: "https://work.sen.go.kr/work/other.do?q_rcrtSn=1" },
+      { sourceUrl: `${seoul}&menu=2` },
+    ];
+    for (const over of cases) {
+      const page = html(over);
+      expect(page).toContain(">원문 보기</a>");
+      expect(page).not.toContain("출처: 공공데이터포털");
+    }
+  });
+
   it("http(s) 가 아닌 주소는 링크로 만들지 않는다", () => {
     for (const sourceUrl of ["javascript:alert(1)", "removed:7", null]) {
       const page = html({ sourceUrl });
