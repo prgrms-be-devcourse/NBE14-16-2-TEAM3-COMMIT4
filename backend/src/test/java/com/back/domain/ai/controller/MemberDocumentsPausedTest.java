@@ -29,6 +29,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -85,9 +87,10 @@ class MemberDocumentsPausedTest {
         fixture.clean();
     }
 
-    @Test
-    @DisplayName("맞춤 분석을 요청하면 409 로 까닭을 주고, AI 를 부르지 않고 횟수도 쓰지 않는다")
-    void analysisIsPaused() throws Exception {
+    @ParameterizedTest(name = "forceNew={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("맞춤 분석과 다시 분석을 요청하면 409 로 까닭을 주고, AI 를 부르지 않고 횟수도 쓰지 않는다")
+    void analysisIsPaused(boolean forceNew) throws Exception {
         Long postingId = fixture.addPosting(null, "시험회사", "서버 개발자");
         jdbc.update("update job_postings set content_hash = ? where id = ?", "a".repeat(64), postingId);
         fixture.insert(
@@ -97,10 +100,10 @@ class MemberDocumentsPausedTest {
 
         expectPaused(perform(
                 post("/api/v1/analyses").contentType(MediaType.APPLICATION_JSON).content("""
-                        {"postingId": %d, "forceNew": false,
+                        {"postingId": %d, "forceNew": %s,
                          "documents": {"RESUME": {"source": "DOCUMENT_VERSION", "versionId": %d}}}
                         """.formatted(
-                                postingId, versionId))));
+                                postingId, forceNew, versionId))));
     }
 
     @Test
@@ -195,6 +198,19 @@ class MemberDocumentsPausedTest {
         RequirementFixture postings = new RequirementFixture(entityManager, transaction, jdbc);
         Long postingId = postings.crawled("https://example.com/jobs/paused");
         jdbc.update("update job_postings set description = ? where id = ?", "총무를 뽑습니다. 컴퓨터활용능력이 필요합니다.", postingId);
+        expectOrganized(postings, postingId);
+    }
+
+    @Test
+    @DisplayName("막은 동안에도 회원이 가져온 공고의 요건은 정리한다")
+    void importedPostingIsStillOrganized() {
+        RequirementFixture postings = new RequirementFixture(entityManager, transaction, jdbc);
+        Long postingId =
+                postings.imported(postings.user(), "https://example.com/jobs/paused", "총무를 뽑습니다. 컴퓨터활용능력이 필요합니다.");
+        expectOrganized(postings, postingId);
+    }
+
+    private void expectOrganized(RequirementFixture postings, Long postingId) {
         when(aiClient.isConnected()).thenReturn(true);
         when(aiClient.ask(any())).thenReturn(new AiReply("{\"requirements\": []}", "test-model", 100, 20));
         try {
