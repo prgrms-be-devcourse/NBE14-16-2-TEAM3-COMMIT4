@@ -40,7 +40,8 @@ type Step =
   /** `versionId`의 검토를 지켜보다가 끝나면 결과를 확인받는다. `saved`면 이미 끝난 것이다. */
   | { name: "reading"; versionId: number; saved: boolean }
   | { name: "consent" }
-  | { name: "stopped"; message: string; canRetry: boolean }
+  /** `notice`는 창을 닫은 뒤에 알릴 글이다. 다시 읽을 수 있으면 두지 않는다. */
+  | { name: "stopped"; message: string; canRetry: boolean; notice?: string }
   | { name: "manual"; message: string };
 
 const POLL_MS = 2000;
@@ -202,7 +203,12 @@ function stepAfter(error: unknown, { version }: ReadingTarget): Step {
         name: "stopped",
         message: `${NO_CALLS_LEFT}. 자정이 지나면 다시 읽을 수 있고, 지금은 직접 고를 수 있어요.`,
         canRetry: false,
+        notice: NO_CALLS_LEFT,
       };
+    case "AI_FEATURE_PAUSED": {
+      const message = errorMessage(error);
+      return { name: "stopped", message, canRetry: false, notice: message };
+    }
     default:
       return { name: "stopped", message: errorMessage(error), canRetry: true };
   }
@@ -217,7 +223,7 @@ function noticeOf(step: Step, { docType }: ReadingTarget) {
     case "manual":
       return step.message;
     case "stopped":
-      return step.canRetry ? `${name}를 읽지 못했어요. ${step.message}` : NO_CALLS_LEFT;
+      return step.notice ?? `${name}를 읽지 못했어요. ${step.message}`;
     default:
       return null;
   }

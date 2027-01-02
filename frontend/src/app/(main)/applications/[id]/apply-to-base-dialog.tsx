@@ -21,6 +21,7 @@ const SKIPPED: Partial<Record<string, string>> = {
     "외부 AI 처리에 동의해야 AI 검토를 할 수 있어요. 문서에서 동의하고 검토하거나 직접 쓰기로 검토해 주세요.",
   TEXT_NOT_EXTRACTED: "파일에서 글자를 읽지 못했어요. 문서에서 직접 쓰기로 검토해 주세요.",
   REVIEW_IN_PROGRESS: "다른 AI 검토가 진행 중이에요. 끝난 뒤에 문서에서 검토해 주세요.",
+  AI_FEATURE_PAUSED: "지금은 맞춤 분석과 AI 문서 읽기를 잠시 멈췄어요.",
 };
 /** 서버 오류거나 화면이 모르는 이유일 때 */
 const SKIPPED_UNKNOWN =

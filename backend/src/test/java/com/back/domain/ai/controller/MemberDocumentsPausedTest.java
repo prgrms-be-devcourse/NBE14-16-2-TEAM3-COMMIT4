@@ -6,8 +6,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -117,6 +119,38 @@ class MemberDocumentsPausedTest {
         expectPaused(perform(post("/api/v1/document-versions/{id}/reviews", versionId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"method\": \"AI\"}")));
+    }
+
+    @Test
+    @DisplayName("막은 동안에도 직접 골라서 베이스를 정할 수 있다")
+    void manualReviewStillWorks() throws Exception {
+        perform(post("/api/v1/document-versions/{id}/reviews", versionId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"method": "MANUAL", "jobCategories": [], "careerYears": null, "education": null,
+                                 "regionIds": [], "experiences": [], "skills": [], "talentTagIds": []}
+                                """))
+                .andExpect(status().isCreated());
+        perform(put("/api/v1/base-documents/RESUME")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"documentVersionId\": %d}".formatted(versionId)))
+                .andExpect(status().is2xxSuccessful());
+
+        assertThat(jdbc.queryForObject("select count(*) from base_documents where user_id = ?", Integer.class, userId))
+                .isOne();
+        expectNothingSent();
+    }
+
+    @Test
+    @DisplayName("막은 동안에는 분석 창이 동의를 먼저 묻지 않게 알린다")
+    void analysisOptionsDoNotAskConsent() throws Exception {
+        jdbc.update("update users set ai_consent_at = null where id = ?", userId);
+        Long postingId = fixture.addPosting(null, "시험회사", "서버 개발자");
+        jdbc.update("update job_postings set requirement_status = 'DONE' where id = ?", postingId);
+
+        perform(get("/api/v1/analyses/options").param("postingId", postingId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.aiConsentRequired").value(false));
     }
 
     @Test
