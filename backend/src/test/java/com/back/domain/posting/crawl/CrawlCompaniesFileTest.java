@@ -23,7 +23,8 @@ import org.springframework.core.io.ClassPathResource;
 /** 회사 목록 파일(crawl-companies.yml)의 칸을 본다. 회사를 더해도 이 테스트는 고치지 않는다. */
 class CrawlCompaniesFileTest {
 
-    private static final Pattern NAME = Pattern.compile("app\\.crawl\\.((?:greenhouse|lever|midas)\\.[^.]+)\\.([^.]+)");
+    private static final Pattern NAME =
+            Pattern.compile("app\\.crawl\\.((?:greenhouse|lever|midas|workday)\\.[^.]+)\\.([^.]+)");
     private static final Set<String> FIELDS =
             Set.of("company", "link-prefix", "checked", "terms", "terms-url", "robots");
     private static final Set<String> TERMS = Set.of("금지 없음", "못 찾음", "적용 범위 밖");
@@ -94,7 +95,7 @@ class CrawlCompaniesFileTest {
     }
 
     @Test
-    @DisplayName("greenhouse, lever, midas 아래 회사가 아닌 설정은 문제로 잡는다")
+    @DisplayName("greenhouse, lever, midas, workday 아래 회사가 아닌 설정은 문제로 잡는다")
     void findsUnknownSystem() {
         assertThat(problems(Map.of("app.crawl.grenhouse.example.company", "예시회사")))
                 .containsExactly("app.crawl.grenhouse.example.company");
@@ -121,6 +122,21 @@ class CrawlCompaniesFileTest {
         entries.put("app.crawl.greenhouse.example.link-prefix", "http://example.com/");
 
         assertThat(problems(entries)).containsExactly("greenhouse.example.link-prefix");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            value = {"NONE", "https://example.wd3.myworkdayjobs.com/Careers/", "https://example.com/Careers/job/"},
+            nullValues = "NONE")
+    @DisplayName("워크데이는 link-prefix 를 꼭 사이트의 공고 주소 앞부분으로 적는다")
+    void findsBadWorkdayLinkPrefix(String prefix) {
+        Map<String, Object> entries = new LinkedHashMap<>();
+        good().forEach((name, value) -> entries.put(name.replace(".greenhouse.", ".workday."), value));
+        if (prefix != null) {
+            entries.put("app.crawl.workday.example.link-prefix", prefix);
+        }
+
+        assertThat(problems(entries)).containsExactly("workday.example.link-prefix");
     }
 
     private static Map<String, Object> good() {
@@ -168,7 +184,12 @@ class CrawlCompaniesFileTest {
             if (!ROBOTS.contains(fields.getOrDefault("robots", ""))) {
                 problems.add(board + ".robots");
             }
-            if (fields.containsKey("link-prefix") && !fields.get("link-prefix").startsWith("https://")) {
+            if (board.startsWith("workday.")
+                    ? !WorkdayCollector.LINK_PREFIX
+                            .matcher(fields.getOrDefault("link-prefix", ""))
+                            .matches()
+                    : fields.containsKey("link-prefix")
+                            && !fields.get("link-prefix").startsWith("https://")) {
                 problems.add(board + ".link-prefix");
             }
         });

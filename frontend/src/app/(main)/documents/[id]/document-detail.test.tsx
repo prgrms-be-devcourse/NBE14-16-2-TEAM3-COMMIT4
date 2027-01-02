@@ -139,6 +139,8 @@ const toasted = async (text: string | RegExp) =>
 const sent = (calls: { key: string }[], key: string) => calls.filter((call) => call.key === key);
 const checked = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name }).checked;
 
+/** 직접 고르기 전에 알리는 글 */
+const MANUAL_ONLY = "직접 고르면 이 버전은 AI로 읽지 않아요";
 /** `v1`을 베이스로 정하려고 누른다. */
 const START = "POST /document-versions/10/reviews";
 const REVIEW = "GET /document-versions/10/review";
@@ -560,6 +562,7 @@ describe("베이스로 정하기", () => {
     show();
     await press("v1 베이스로 정하기");
     await heading("문서가 외부 AI 서비스에서 처리돼요");
+    expect(dialog()!.textContent).toContain(MANUAL_ONLY);
     fireEvent.click(button("취소"));
     expect(dialog()).toBeNull();
     expect(agreed).toBe(false);
@@ -584,6 +587,7 @@ describe("베이스로 정하기", () => {
       await press("v1 베이스로 정하기");
       await screen.findByText(/오늘 AI로 읽을 수 있는 횟수를 다 썼어요/);
       expect(screen.queryByRole("button", { name: "다시 읽기" })).toBeNull();
+      expect(dialog()!.textContent).toContain(MANUAL_ONLY);
 
       await press("직접 고르기");
       fireEvent.click(await screen.findByRole("checkbox", { name: "협업" }));
@@ -612,6 +616,7 @@ describe("베이스로 정하기", () => {
     await press("v1 베이스로 정하기");
     await heading("문서를 읽지 못했어요");
     expect(button("직접 고르기")).toBeTruthy();
+    expect(dialog()!.textContent).toContain(MANUAL_ONLY);
     failed = false;
     fireEvent.click(button("다시 읽기"));
     await heading("읽은 내용을 확인해 주세요");
@@ -643,6 +648,7 @@ describe("베이스로 정하기", () => {
     show();
     await press("v1 베이스로 정하기");
     expect(screen.getByText("이 파일은 내용을 읽지 못했어요. 직접 골라 주세요.")).toBeTruthy();
+    expect(dialog()!.textContent).not.toContain(MANUAL_ONLY);
     expect(sent(calls, START)).toHaveLength(0);
   });
 

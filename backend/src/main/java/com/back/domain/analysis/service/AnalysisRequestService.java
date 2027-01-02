@@ -55,6 +55,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -491,11 +492,22 @@ public class AnalysisRequestService {
 
         /** 요건마다 정확히 하나씩 답해야 받는다. */
         boolean isAnsweredBy(AnalysisAnswer answer) {
-            return answer.items().size() == requirements.size()
-                    && answer.items().stream()
-                            .map(AnalysisAnswer.Item::requirementId)
-                            .collect(Collectors.toSet())
-                            .equals(requirements.stream().map(Requirement::id).collect(Collectors.toSet()));
+            if (answer.items().size() != requirements.size()) {
+                return rejected("ITEM_COUNT");
+            }
+            Set<Long> answered = answer.items().stream()
+                    .map(AnalysisAnswer.Item::requirementId)
+                    .collect(Collectors.toSet());
+            if (!answered.equals(requirements.stream().map(Requirement::id).collect(Collectors.toSet()))) {
+                return rejected("REQUIREMENT_IDS");
+            }
+            return true;
+        }
+
+        /** 답과 문서 글은 남기지 않는다. */
+        private boolean rejected(String check) {
+            log.warn("AI 의 답을 버림: 종류={}, 공고={}, 검사={}", AiCallType.ANALYSIS, postingId, check);
+            return false;
         }
 
         /** AI 가 어떤 순서로 답하든 공고의 요건 순서로 저장한다. 요건마다 답이 하나씩인 것은 받을 때 확인했다. */
