@@ -426,8 +426,12 @@ describe("분석 기다리기", () => {
     expect(percent()).toBe("0");
 
     now(current({ progressPercent: 45 }));
+    const asked = () => calls.filter((call) => call === "GET /analyses/current").length;
+    const before = asked();
     await nextPoll();
-    expect(percent()).toBe("45");
+    expect(asked()).toBe(before + 1);
+    // 요청은 2초에 나가지만, 답은 시간을 다 보낸 뒤에 화면에 반영될 수 있다.
+    await vi.waitFor(() => expect(percent()).toBe("45"));
 
     now(finished("DONE"));
     await nextPoll();

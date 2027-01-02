@@ -3,10 +3,10 @@ import Link from "next/link";
 import { metaLine } from "../_lib/format";
 import type { PostingSummary } from "../_lib/types";
 import { DdayBadge } from "./dday-badge";
-import { BookmarkIcon, Lock } from "./icons";
 import styles from "./job-row.module.css";
 import { MyStatus } from "./my-status";
 import { recommendationLabel } from "./recommendation-mark";
+import { SaveButton } from "./save-button";
 
 // 로고 자리에 넣을 글자. "(주)", "[시험]" 같은 앞의 표시는 건너뛴다.
 export const initial = (name: string) =>
@@ -43,20 +43,8 @@ export function JobRow({ posting, now }: { posting: PostingSummary; now: Date })
       </div>
       <div className={`row ${styles.side}`}>
         <DdayBadge posting={posting} now={now} />
-        {applied ? (
-          <MyStatus status={myApplication.status} />
-        ) : (
-          // 담기는 로그인 연결(CM4-31) 뒤에 잇는다. 그때까지는 잠긴 자리만 둔다.
-          <button
-            type="button"
-            className="icon-btn sm"
-            disabled
-            aria-label={`${company.name} 공고 담기`}
-          >
-            <BookmarkIcon />
-            <Lock />
-          </button>
-        )}
+        {applied && <MyStatus status={myApplication.status} />}
+        <SaveButton posting={posting} icon />
       </div>
     </article>
   );

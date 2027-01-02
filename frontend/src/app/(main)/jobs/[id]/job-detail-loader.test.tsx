@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LoginPromptProvider } from "@/components/login-prompt";
+import { ToastProvider } from "@/components/toast";
 
 import { posting } from "../_lib/fixture";
 import { rememberList } from "../_lib/last-list";
@@ -13,9 +14,11 @@ import { JobDetailLoader } from "./job-detail-loader";
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
 const loader = (id: string) => (
-  <LoginPromptProvider>
-    <JobDetailLoader id={id} />
-  </LoginPromptProvider>
+  <ToastProvider>
+    <LoginPromptProvider>
+      <JobDetailLoader id={id} />
+    </LoginPromptProvider>
+  </ToastProvider>
 );
 
 afterEach(() => {

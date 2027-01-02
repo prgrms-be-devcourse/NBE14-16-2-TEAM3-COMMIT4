@@ -5,7 +5,13 @@ import { EmptyState } from "@/components/empty-state";
 import { PaneState } from "./pane-state";
 
 /** 커리어 프로필. 아직 저장한 적이 없으면 시작하기로 보낸다. */
-export function CareerPane({ userId }: { userId: number }) {
+export function CareerPane({
+  userId,
+  onDirtyChange,
+}: {
+  userId: number;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const { start } = useOnboarding();
   const { profile, error, refetch } = useCareerProfile(userId);
   return (
@@ -15,7 +21,7 @@ export function CareerPane({ userId }: { userId: number }) {
       {!profile ? (
         <PaneState error={error} onRetry={refetch} />
       ) : profile.updatedAt ? (
-        <CareerForm userId={userId} profile={profile} />
+        <CareerForm userId={userId} profile={profile} onDirtyChange={onDirtyChange} />
       ) : (
         <EmptyState
           title="아직 커리어 정보가 없어요"

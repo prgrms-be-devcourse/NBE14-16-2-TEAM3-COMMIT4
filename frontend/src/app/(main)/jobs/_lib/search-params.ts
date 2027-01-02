@@ -10,13 +10,14 @@ const LIST_CONDITIONS: [string, string, (value: string) => boolean][] = [
   ["job", "jobCategories", (value) => Object.hasOwn(JOB_CATEGORY_NAMES, value)],
 ];
 
-/** 보기(view)는 추천 공고만 보낸다. 서버의 처음 값이 전체다. */
+/** 보기(view)는 추천 공고와 담은 공고만 보낸다. 서버의 처음 값이 전체다. */
 export function toListQuery(address: URLSearchParams): URLSearchParams {
   const query = new URLSearchParams();
 
   // 알림의 링크는 대문자로 온다.
-  if (address.get("view")?.toLowerCase() === "recommended") {
-    query.set("view", "RECOMMENDED");
+  const view = address.get("view")?.toLowerCase();
+  if (view === "recommended" || view === "saved") {
+    query.set("view", view.toUpperCase());
   }
 
   // 서버는 두 글자부터 100글자까지 받는다.
@@ -31,7 +32,8 @@ export function toListQuery(address: URLSearchParams): URLSearchParams {
     }
   }
 
-  if (address.get("closed") === "1") {
+  // 담은 공고는 마감한 것까지 모두 보여 준다.
+  if (view === "saved" || address.get("closed") === "1") {
     query.set("hideClosed", "false");
   }
 

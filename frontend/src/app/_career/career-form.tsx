@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useLayoutEffect, useState } from "react";
 
 import { PaneState } from "@/app/_mypage/pane-state";
 import { focusOnMount } from "@/app/_onboarding/focus-on-mount";
@@ -66,6 +66,13 @@ const toRequest = ({ skills, ...draft }: Draft): CareerProfileRequest => ({
   skills: skills.map(({ id, score }) => ({ id, score: score === "" ? null : Number(score) })),
 });
 
+/** 고른 순서와 상관없이 같은 값인지 */
+const isSame = (a: Draft, b: Draft) => comparable(a) === comparable(b);
+const comparable = (draft: Draft) =>
+  JSON.stringify(toRequest(draft), (_, value) =>
+    Array.isArray(value) ? value.map((item) => JSON.stringify(item)).sort() : value,
+  );
+
 /** 추천을 계산하는 데 꼭 있어야 하는 항목을 모두 골랐는지. 서버의 `careerProfileFilled`와 같은 기준이다. */
 const isFilled = ({ jobCategories, careerYears, skills }: Draft) =>
   jobCategories.length > 0 && careerYears !== null && skills.length > 0;
@@ -90,11 +97,14 @@ export function useCareerProfile(userId: number) {
 export function CareerForm({
   userId,
   profile,
+  onDirtyChange,
   onboarding,
 }: {
   userId: number;
   /** 서버에 저장된 값 */
   profile: CareerProfile;
+  /** 저장하지 않은 것이 생기거나 없어질 때 부른다. `useLeaveConfirm`의 것을 넘긴다. */
+  onDirtyChange: (dirty: boolean) => void;
   /** 시작하기에서만 넘긴다. 추천에 필요한 항목을 모두 골라야 저장하고, 저장하면 `onDone`을 부른다. */
   onboarding?: { onBack: () => void; onDone: () => void };
 }) {
@@ -112,7 +122,11 @@ export function CareerForm({
   });
 
   const mutationKey = savingKey(userId);
-  const { mutate, isPending: busy } = useMutation({
+  const {
+    mutate,
+    isPending: busy,
+    variables: sending,
+  } = useMutation({
     mutationKey,
     mutationFn: (next: Draft) => saveCareerProfile(userId, toRequest(next)),
     // 기본값은 인터넷이 끊기면 멈췄다가 연결될 때 저절로 보낸다. 바로 실패를 알린다.
@@ -145,6 +159,14 @@ export function CareerForm({
       void queryClient.invalidateQueries({ queryKey: careerProfileQuery(userId).queryKey });
     },
   });
+
+  // 저장 중에는 보낸 값과 견준다. 보낸 것은 창을 닫아도 저장된다.
+  const dirty = !isSame(draft, busy && sending ? sending : saved);
+  // `useEffect`로 알리면 고르자마자 Esc를 눌렀을 때 창이 아직 몰라서 묻지 않고 닫힌다.
+  useLayoutEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
