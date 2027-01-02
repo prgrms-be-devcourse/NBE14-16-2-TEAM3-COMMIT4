@@ -108,9 +108,7 @@ class NhnCollector implements PostingCollector {
                     continue;
                 }
                 complete &= numbers.add(number);
-                if (finished.equals("Y")
-                        || posted.equals("N")
-                        || HtmlCollector.TALENT_POOL.matcher(title).find()) {
+                if (finished.equals("Y") || posted.equals("N") || AtsCollector.isTalentPool(title)) {
                     continue;
                 }
                 // 거른 회사의 공고도 목록에 있는 것이라 마감하지 않는다.

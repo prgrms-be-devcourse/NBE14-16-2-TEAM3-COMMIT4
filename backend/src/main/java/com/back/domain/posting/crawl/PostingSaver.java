@@ -81,9 +81,11 @@ public class PostingSaver {
             return new Saved(Result.SKIPPED, false, null);
         }
         Optional<JobPosting> existing = jobPostingRepository.findByOwnerUserIdIsNullAndSourceUrl(url.get());
-        // 마감일을 확정하지 못한 수집은 저장해 둔 마감일을 그대로 둔다.
+        // 마감일을 확정하지 못한 수집은 저장해 둔 마감일을 그대로 둔다. 이미 지난 값은 두면 목록에 있는 공고가 마감으로 보여 비운다.
         LocalDate deadline = collected.deadlineUnknown()
-                ? existing.map(JobPosting::getDeadline).orElse(null)
+                ? existing.map(JobPosting::getDeadline)
+                        .filter(saved -> !saved.isBefore(LocalDate.now(clock)))
+                        .orElse(null)
                 : collected.deadline();
         PostingContent content = content(collected, cut(title, MAX_TITLE), deadline);
         if (existing.isPresent()) {

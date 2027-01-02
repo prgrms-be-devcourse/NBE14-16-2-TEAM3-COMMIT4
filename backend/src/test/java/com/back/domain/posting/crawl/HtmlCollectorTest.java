@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -331,6 +332,22 @@ class HtmlCollectorTest {
     }
 
     @Test
+    @DisplayName("저장해 둔 마감일이 지났으면 끝을 확정할 수 없을 때 비워 다시 연다")
+    void clearsPassedDeadlineWhenEndIsUnclear() {
+        rows(row(1, "지어낸 직무", "~ 2020-01-02", "본원"), row(2));
+        crawl();
+        rows(row(2));
+        crawl();
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.CLOSED);
+
+        rows(row(1, "지어낸 직무", "추후 공지", "본원"), row(2));
+        crawl();
+
+        assertThat(at(1).getDeadline()).isNull();
+        assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
+    }
+
+    @Test
     @DisplayName("접수 기간 칸이 사라지면 마감일을 지우지 않고, 상시채용이라고 적으면 지운다")
     void tellsMissingDateCellFromAlwaysOpen() {
         rows(row(1, "지어낸 직무", "~ 2099-03-04", "본원"));
@@ -360,6 +377,21 @@ class HtmlCollectorTest {
                 "지어낸회사", LIST, "a", "p", "no=([0-9]+)", template, null, null, null, null, null, null);
 
         assertThatThrownBy(() -> new HtmlCollector("other", other, null)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "https://jobs.example.com/detail?no=1")
+    @DisplayName("원문 링크 틀에 치환 자리가 없으면 어느 회사의 어느 설정인지 알린다")
+    void namesSiteWhenTemplateHasNoPlaceholder(String template) {
+        HtmlCollector.Site other = new HtmlCollector.Site(
+                "지어낸회사", LIST, "a", "p", "no=([0-9]+)", template, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> new HtmlCollector("other", other, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("html-other")
+                .hasMessageContaining("지어낸회사")
+                .hasMessageContaining("link-template");
     }
 
     @ParameterizedTest
@@ -452,6 +484,18 @@ class HtmlCollectorTest {
                     2098.12.31 일요일 18:00까지           | 2098-12-31
                     2098.12.31(일요일)까지                | 2098-12-31
                     2098.12.31 (수요일) 마감              | 2098-12-31
+                    2098.12.01 ~ 채용시까지 (등록일 2098.12.01) | 상시
+                    2098.12.01 ~ 채용시까지 (발표 01.15)   | 상시
+                    2098.12.01 ~ (등록일 2098.12.01)       | 유지
+                    2098.12.01 ~ 입사일 2098.12.31         | 유지
+                    2098.12.01 ~ 발표 2098.12.31           | 유지
+                    2098.12.01 ~ 2098.12.31 입사           | 유지
+                    2098.12.01 ~ 2098.12.31 (발표일)       | 유지
+                    2098.12.01 ~ 2098.12.31 (발표 2099.01.10) | 2098-12-31
+                    2098.12.01 ~ 12.31 (발표 2099.01.10)   | 2098-12-31
+                    ~ 접수마감 : 2098.12.31                | 2098-12-31
+                    입사일 2098.12.31                      | 유지
+                    발표일 : 2098.12.31                    | 유지
                     """)
     @DisplayName("날짜 모양마다 마감일, 상시, 저장해 둔 값 유지를 가르고 시작일을 마감일로 쓰지 않는다")
     void readsDateShapes(String period, String expected) {

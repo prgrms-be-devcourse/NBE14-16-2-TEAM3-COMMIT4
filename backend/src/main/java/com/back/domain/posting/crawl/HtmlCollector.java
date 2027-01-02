@@ -25,9 +25,6 @@ import tools.jackson.databind.ObjectMapper;
  */
 class HtmlCollector extends AtsCollector {
 
-    // 뽑는 자리가 없이 지원서를 받아 두기만 하는 글. 바로 뒤에 직무를 뜻하는 말이 이어지면 채용 공고다. 마이다스와 같은 기준이다
-    static final Pattern TALENT_POOL = Pattern.compile(
-            "(?:인재\\s*(?:풀|pool)|인력\\s*풀|인재\\s*DB|talent\\s*pool)(?!\\s*(?:운영|관리|담당|매니저))", Pattern.CASE_INSENSITIVE);
     // 기간의 앞뒤를 가르는 표시
     private static final Pattern RANGE = Pattern.compile("[~\\uFF5E\\u301C\\u223C\\u2013\\u2014]");
     // 해가 없는 월과 일: 12.31, 12/31, 12월 31일
@@ -43,7 +40,12 @@ class HtmlCollector extends AtsCollector {
     // 날짜 뒤에 이것이 오면 그 날짜부터 시작한다는 뜻이다
     private static final Pattern STARTS = Pattern.compile("^(?:-|→|>|부터|시작)");
     // 날짜 앞에 이것이 있으면 시작한 날이거나 글을 올린 날이다
-    private static final Pattern STARTED_ON = Pattern.compile("(?:시작|등록일|게시일|작성일)\\s*[:：]?\\s*$");
+    private static final Pattern STARTED_ON = Pattern.compile("(?:시작|등록일|게시일|작성일|입사일?|발표일?)\\s*[:：]?\\s*$");
+    // '~' 뒤의 날짜 앞에 있어도 그 날짜가 끝인 것
+    private static final Pattern END_LABEL =
+            Pattern.compile("[\\s(\\[']*(?:(?:지원|접수|서류)?\\s*마감(?:일시|일)?\\s*[:：]?)?[\\s(\\[']*");
+    // 날짜 뒤에 이것이 오면 접수와 상관없는 날이다
+    private static final Pattern OTHER_DATE = Pattern.compile("^(?:입사|발표|\\(\\s*(?:입사|발표)일?\\s*\\))");
     // 날짜 뒤에 이것만 있으면 그 날짜가 끝이다
     private static final Pattern ENDS = Pattern.compile("^(?:$|까지|(?:지원|접수)?마감|\\(?\\s*채용\\s*시\\s*조기)");
     // 2026-03-04, 2026.3.4, 2026/03/04, 2026년 3월 4일
@@ -61,7 +63,7 @@ class HtmlCollector extends AtsCollector {
      * @param linkPattern 줄의 링크(href)에서 값을 꺼내는 정규식
      * @param linkTemplate 원문 링크. {@code {1}}, {@code {2}} 자리에 꺼낸 값을 넣는다. 첫 {@code {} 앞까지가 원문 링크 앞부분이다
      * @param experience 줄 안의 경력. 없으면 비운다
-     * @param date 줄 안의 접수 기간. {@code ~} 뒤(없으면 전체)의 마지막 날짜가 마감일이다. '~' 없이 날짜 하나면 뒤에 아무것도 없거나 '까지', '마감' 일 때만 마감일이다. 끝을 확정할 수 없으면 저장해 둔 마감일을 둔다
+     * @param date 줄 안의 접수 기간. {@code ~} 뒤의 첫 날짜(없으면 전체의 마지막 날짜)가 마감일이다. '~' 없이 날짜 하나면 뒤에 아무것도 없거나 '까지', '마감' 일 때만 마감일이다. 끝을 확정할 수 없으면 저장해 둔 마감일을 둔다
      * @param place 줄 안의 근무지. 적지 않으면 모두 국내로 본다
      * @param koreanPlaces 근무지 칸에 이 낱말이 있으면 국내다. 지명 표에 있는 이름은 적지 않아도 된다
      * @param total 화면이 알려 주는 전체 건수. 줄 수와 다르면 다 읽지 못한 것으로 본다
@@ -89,7 +91,7 @@ class HtmlCollector extends AtsCollector {
         super(
                 "html-" + name,
                 site.company(),
-                site.linkTemplate().substring(0, site.linkTemplate().indexOf('{')),
+                linkPrefix(name, site),
                 URI.create(site.listUrl()).getHost(),
                 objectMapper);
         this.site = site;
@@ -98,6 +100,17 @@ class HtmlCollector extends AtsCollector {
             throw new IllegalArgumentException("원문 링크 틀은 https 이고 호스트가 목록과 같아야 함: html-" + name);
         }
         this.linkPattern = Pattern.compile(site.linkPattern());
+    }
+
+    /** 원문 링크 틀의 첫 치환 자리 앞까지. */
+    private static String linkPrefix(String name, Site site) {
+        String template = site.linkTemplate();
+        int end = template == null ? -1 : template.indexOf('{');
+        if (end < 0) {
+            throw new IllegalArgumentException(
+                    "link-template 에 {1} 같은 치환 자리가 없음: html-" + name + " (" + site.company() + ")");
+        }
+        return template.substring(0, end);
     }
 
     @Override
@@ -138,8 +151,7 @@ class HtmlCollector extends AtsCollector {
                 continue;
             }
             String period = textOf(row.element(), site.date());
-            if (TALENT_POOL.matcher(row.title()).find()
-                    || TALENT_POOL.matcher(period).find()) {
+            if (isTalentPool(row.title()) || isTalentPool(period)) {
                 continue;
             }
             String title = ContactRemover.removeAddresses(row.title());
@@ -220,33 +232,40 @@ class HtmlCollector extends AtsCollector {
     private static Deadline deadline(String period) {
         String[] parts = RANGE.split(period, -1);
         String end = parts[parts.length - 1];
-        LocalDate date = null;
-        int after = 0;
         try {
-            int dateAt = 0;
-            for (Matcher found = DATE.matcher(end); found.find(); after = found.end()) {
-                date = LocalDate.of(number(found, 1), number(found, 2), number(found, 3));
-                dateAt = found.start();
-            }
-            if (date != null) {
+            Matcher full = DATE.matcher(end);
+            Matcher monthDay = MONTH_DAY.matcher(end);
+            boolean hasFull = full.find();
+            boolean hasMonthDay = monthDay.find();
+            if (parts.length > 1) {
+                // '~' 뒤의 첫 날짜가 끝이다. 그 뒤에 적힌 날짜는 보지 않는다.
+                if (hasMonthDay && (!hasFull || monthDay.start() < full.start())) {
+                    Matcher start = DATE.matcher(parts[0]);
+                    if (parts.length != 2 || !start.find()) {
+                        return Deadline.UNKNOWN;
+                    }
+                    LocalDate from = date(start);
+                    LocalDate date = LocalDate.of(from.getYear(), number(monthDay, 1), number(monthDay, 2));
+                    // 끝이 시작보다 앞이면 해를 넘긴 것이다.
+                    return endOfRange(date.isBefore(from) ? date.plusYears(1) : date, end, monthDay);
+                }
+                if (hasFull) {
+                    return endOfRange(date(full), end, full);
+                }
+            } else if (hasFull) {
+                int at;
+                int after;
+                LocalDate date;
+                do {
+                    date = date(full);
+                    at = full.start();
+                    after = full.end();
+                } while (full.find());
                 String rest = end.substring(after);
                 // "2026.12.01 - 12.31" 처럼 뒤에 날짜가 더 있으면 앞의 것은 시작일이다.
-                if (MONTH_DAY.matcher(rest).find()) {
-                    return Deadline.UNKNOWN;
-                }
-                // '~' 가 있으면 그 뒤의 날짜가 끝이다.
-                return parts.length > 1 ? new Deadline(date, false) : single(date, end.substring(0, dateAt), rest);
-            }
-            Matcher monthDay = MONTH_DAY.matcher(end);
-            if (monthDay.find()) {
-                Matcher start = DATE.matcher(parts[0]);
-                if (parts.length != 2 || !start.find()) {
-                    return Deadline.UNKNOWN;
-                }
-                LocalDate from = LocalDate.of(number(start, 1), number(start, 2), number(start, 3));
-                date = LocalDate.of(from.getYear(), number(monthDay, 1), number(monthDay, 2));
-                // 끝이 시작보다 앞이면 해를 넘긴 것이다.
-                return new Deadline(date.isBefore(from) ? date.plusYears(1) : date, false);
+                return MONTH_DAY.matcher(rest).find() ? Deadline.UNKNOWN : single(date, end.substring(0, at), rest);
+            } else if (hasMonthDay) {
+                return Deadline.UNKNOWN;
             }
         } catch (DateTimeException e) {
             return Deadline.UNKNOWN;
@@ -254,6 +273,21 @@ class HtmlCollector extends AtsCollector {
         // 마감일이 없다고 적었거나 "2026.12.01 ~" 처럼 끝을 비운 것만 상시 채용이다.
         boolean open = NO_END.matcher(end).find() || (parts.length > 1 && end.isBlank());
         return open ? new Deadline(null, false) : Deadline.UNKNOWN;
+    }
+
+    /** '~' 뒤에서 찾은 날짜. 앞뒤의 말이 입사일, 발표일처럼 다른 날을 가리키면 마감일로 쓰지 않는다. */
+    private static Deadline endOfRange(LocalDate date, String end, Matcher found) {
+        String before = end.substring(0, found.start());
+        if (!END_LABEL.matcher(before).matches()) {
+            // "~ 채용시까지 (등록일 2026.12.01)" 은 상시 채용이다.
+            return NO_END.matcher(before).find() ? new Deadline(null, false) : Deadline.UNKNOWN;
+        }
+        String rest = DECORATION.matcher(end.substring(found.end())).replaceFirst("");
+        return OTHER_DATE.matcher(rest).find() ? Deadline.UNKNOWN : new Deadline(date, false);
+    }
+
+    private static LocalDate date(Matcher full) {
+        return LocalDate.of(number(full, 1), number(full, 2), number(full, 3));
     }
 
     /** '~' 없이 날짜 하나만 있는 것. 끝나는 날이라고 볼 수 있을 때만 마감일로 쓴다. */
