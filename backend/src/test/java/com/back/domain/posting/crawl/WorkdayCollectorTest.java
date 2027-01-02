@@ -162,9 +162,7 @@ class WorkdayCollectorTest {
                 "team@jobs.example",
                 Arrays.stream(enabled)
                         .collect(Collectors.toMap(
-                                name -> "workday-" + name, name -> new CrawlProperties.Collector(true))),
-                List.of(),
-                List.of());
+                                name -> "workday-" + name, name -> new CrawlProperties.Collector(true))));
         new CrawlRunner(
                         collectors.stream()
                                 .filter(collector -> collector.key().startsWith("workday-madeup"))
