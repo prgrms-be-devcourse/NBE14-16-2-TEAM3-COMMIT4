@@ -428,27 +428,11 @@ class FitSummaryTest {
     }
 
     @Test
-    @DisplayName("없는 공고, 남이 가져온 공고, 회사 요청으로 내린 공고는 404, 로그인하지 않으면 401")
+    @DisplayName("없는 공고, 남이 가져온 공고는 404, 로그인하지 않으면 401")
     void notVisible() throws Exception {
         long owner = fixture.user();
         rejected(userId, fixture.posting(owner), 404, "NOT_FOUND");
         rejected(userId, Long.MAX_VALUE, 404, "NOT_FOUND");
-        postingSet("source_url", "removed:" + postingId);
-        rejected(userId, postingId, 404, "NOT_FOUND");
         mockMvc.perform(get("/api/v1/postings/{id}/fit-summary", postingId)).andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    @DisplayName("내린 공고를 이미 담은 회원에게는 공고 상세처럼 요건 없이 준다")
-    void takenDownButSaved() throws Exception {
-        postingSet("source_url", "removed:" + postingId);
-        jdbc.update("insert into applications (user_id, posting_id) values (?, ?)", userId, postingId);
-        try {
-            DocumentContext body = summary(userId, postingId);
-            assertThat(body.<Boolean>read("$.data.isRecommended")).isFalse();
-            assertThat(body.<List<Object>>read("$.data.required.items")).isEmpty();
-        } finally {
-            jdbc.update("delete from applications where user_id = ?", userId);
-        }
     }
 }

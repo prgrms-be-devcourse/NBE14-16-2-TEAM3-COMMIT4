@@ -97,9 +97,6 @@ public class PostingQueryService {
                 .findVisibleWithCompany(postingId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         PostingSummaryResponse summary = summarize(userId, List.of(posting)).getFirst();
-        if (posting.isTakenDown()) {
-            return PostingDetailResponse.takenDown(summary);
-        }
         List<PostingRequirement> requirements = postingRequirementRepository.findAllOfPosting(posting);
         return PostingDetailResponse.of(posting, summary, requirements, skillsOfRequirements(requirements));
     }

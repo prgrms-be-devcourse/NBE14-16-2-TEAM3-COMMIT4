@@ -39,12 +39,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 다른 데이터가 있어도 통과하도록, 모든 요청을 이 테스트의 회사 이름으로 좁힌다. */
@@ -326,15 +324,6 @@ class PostingListTest {
     }
 
     @Test
-    @DisplayName("회사 요청으로 내린 공고는 마감 공고를 보여 달라고 해도 목록에 없다")
-    void takenDownHidden() throws Exception {
-        JobPosting open = crawled(null);
-        em.persist(JobPosting.crawled(company, "removed:list-1", content(null)));
-
-        assertListed(filtered("hideClosed", "false"), open);
-    }
-
-    @Test
     @DisplayName("로그인하면 내가 가져온 공고도 보이고, 담은 공고에만 myApplication 이 있다")
     void loggedIn() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "list-me@example.com");
@@ -357,55 +346,19 @@ class PostingListTest {
     }
 
     @Test
-    @DisplayName("SAVED 는 내가 담은 공고만 준다. 내린 공고도 담았으면 남는다")
+    @DisplayName("SAVED 는 내가 담은 공고만 준다")
     void savedView() throws Exception {
         Long userId = PostingFixture.insertUser(jdbc, "list-saved@example.com");
         JobPosting saved = crawled(null);
         crawled(null);
-        JobPosting takenDown = persist(JobPosting.crawled(company, "removed:list-2", content(null)));
         persist(new Application(userId, saved));
-        persist(new Application(userId, takenDown));
 
         assertListed(
                 mockMvc.perform(get(URL).param("query", COMPANY)
                         .param("view", "SAVED")
                         .param("hideClosed", "false")
                         .with(login(userId))),
-                saved,
-                takenDown);
-    }
-
-    @Test
-    @DisplayName("SAVED 의 내린 공고는 회사 이름, 제목, 마감일, id, 내 지원 말고는 비운다")
-    void savedTakenDownFields() throws Exception {
-        Long userId = PostingFixture.insertUser(jdbc, "list-saved-removed@example.com");
-        Company filled = persist(new Company(COMPANY, "https://example.com/logo.png", CompanySize.STARTUP));
-        JobPosting posting = persist(JobPosting.crawled(
-                filled,
-                url(),
-                content(LocalDate.of(2030, 1, 31), JobCategory.BACKEND, 3, 5, persist(new Region("목록시험내림지역")))));
-        persist(new JobPostingSkill(posting, persist(new Skill("목록시험내림기술"))));
-        Application application = persist(new Application(userId, posting));
-        posting.takeDown();
-
-        mockMvc.perform(get(URL).param("query", COMPANY)
-                        .param("view", "SAVED")
-                        .param("hideClosed", "false")
-                        .with(login(userId)))
-                .andExpect(status().isOk())
-                .andExpect(MockMvcResultMatchers.content()
-                        .json("""
-                                {"success": true, "data": {"items": [{
-                                  "id": %d,
-                                  "company": {"id": null, "name": "%s", "logoUrl": null, "companySize": null},
-                                  "title": "회계 담당자",
-                                  "jobCategory": null, "experience": null,
-                                  "minCareerYears": null, "maxCareerYears": null,
-                                  "region": null, "skills": [], "deadline": "2030-01-31",
-                                  "status": null, "sourceType": null, "isNew": false, "sourceRemoved": false,
-                                  "myApplication": {"id": %d, "status": "PREPARING"}, "recommendation": null
-                                }], "nextCursor": null, "hasNext": false, "totalCount": 1}}
-                                """.formatted(posting.getId(), COMPANY, application.getId()), JsonCompareMode.STRICT));
+                saved);
     }
 
     @Test
@@ -462,8 +415,7 @@ class PostingListTest {
         JobPosting expired = crawled(today.minusDays(1));
         JobPosting closed = crawled(today.plusDays(1));
         JobPosting removed = crawled(today.plusDays(1));
-        JobPosting takenDown = persist(JobPosting.crawled(company, "removed:list-rec", content(null)));
-        for (JobPosting posting : List.of(always, later, todayDeadline, mine, expired, closed, removed, takenDown)) {
+        for (JobPosting posting : List.of(always, later, todayDeadline, mine, expired, closed, removed)) {
             recommend(userId, posting);
         }
         score(userId, notRecommended, "55.00", false);

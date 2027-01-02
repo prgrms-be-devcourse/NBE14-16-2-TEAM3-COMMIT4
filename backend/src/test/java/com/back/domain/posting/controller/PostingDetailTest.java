@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.back.domain.analysis.entity.TailoredAnalysis;
 import com.back.domain.application.entity.Application;
 import com.back.domain.posting.entity.Company;
 import com.back.domain.posting.entity.JobPosting;
@@ -31,6 +30,8 @@ import com.back.support.PostingFixture;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -171,42 +172,12 @@ class PostingDetailTest {
     }
 
     @Test
-    @DisplayName("내린 공고는 담은 사람에게만 주고, 회사 이름, 제목, 마감일, id, 내 지원 말고는 비운다")
-    void takenDownOnlyForSaver() throws Exception {
-        Long saverId = PostingFixture.insertUser(jdbc, "detail-saver@example.com");
-        Long otherId = PostingFixture.insertUser(jdbc, "detail-stranger@example.com");
-        JobPosting posting = filledPosting();
-        Application application = persist(new Application(saverId, posting));
-        posting.takeDown();
-
-        assertNotFound(detail(posting));
-        assertNotFound(mockMvc.perform(get(URL, posting.getId()).with(login(otherId))));
-        mockMvc.perform(get(URL, posting.getId()).with(login(saverId)))
-                .andExpect(status().isOk())
-                .andExpect(MockMvcResultMatchers.content()
-                        .json(
-                                takenDownBody(
-                                        posting, "{\"id\":%d,\"status\":\"PREPARING\"}".formatted(application.getId())),
-                                JsonCompareMode.STRICT));
-    }
-
-    @Test
-    @DisplayName("담지 않고 맞춤 분석만 한 사람도 내린 공고의 같은 항목을 본다")
-    void takenDownForAnalyzer() throws Exception {
-        Long analyzerId = PostingFixture.insertUser(jdbc, "detail-analyzer@example.com");
-        JobPosting posting = filledPosting();
-        persist(TailoredAnalysis.unavailable(analyzerId, posting, null, "detail-bundle", "분석할 수 없어요"));
-        posting.takeDown();
-
-        mockMvc.perform(get(URL, posting.getId()).with(login(analyzerId)))
-                .andExpect(status().isOk())
-                .andExpect(
-                        MockMvcResultMatchers.content().json(takenDownBody(posting, "null"), JsonCompareMode.STRICT));
-    }
-
-    /** 내려도 가려지는지 보려고 회사 로고, 지역, 기술, 요건까지 채운 공고. */
-    private JobPosting filledPosting() {
-        company = persist(new Company("상세시험내림상사", "https://example.com/logo.png", CompanySize.STARTUP));
+    @DisplayName("원문이 내려간 공고의 목록 항목과 상세는 모든 칸을 그대로 주고 sourceRemoved 는 true 다")
+    void allFieldsOfSourceRemoved() throws Exception {
+        Long saverId = PostingFixture.insertUser(jdbc, "detail-fields@example.com");
+        company = persist(new Company("상세시험전체칸상사", "https://example.com/logo.png", CompanySize.STARTUP));
+        Region region = persist(new Region("상세시험전체칸지역"));
+        Skill skill = persist(new Skill("상세시험전체칸기술"));
         JobPosting posting = persist(JobPosting.crawled(
                 company,
                 url(),
@@ -217,28 +188,52 @@ class PostingDetailTest {
                         3,
                         5,
                         LocalDate.of(2030, 1, 31),
-                        persist(new Region("상세시험내림지역")),
+                        region,
                         "결산을 맡아요",
                         null)));
-        persist(new JobPostingSkill(posting, persist(new Skill("상세시험내림기술"))));
-        requirement(posting, RequirementKind.REQUIRED, "남으면 안 되는 요건", null, 0);
-        return posting;
-    }
+        persist(new JobPostingSkill(posting, skill));
+        PostingRequirement required = requirement(posting, RequirementKind.REQUIRED, "결산 경험", null, 0);
+        Application application = persist(new Application(saverId, posting));
+        em.flush();
+        jdbc.update("update job_postings set source_removed_at = now() where id = ?", posting.getId());
+        em.clear();
 
-    private static String takenDownBody(JobPosting posting, String myApplication) {
-        return """
-                {"success": true, "data": {
-                  "id": %d,
-                  "company": {"id": null, "name": "상세시험내림상사", "logoUrl": null, "companySize": null},
-                  "title": "회계 담당자",
-                  "jobCategory": null, "experience": null, "minCareerYears": null, "maxCareerYears": null,
-                  "region": null, "skills": [], "deadline": "2030-01-31", "status": null, "sourceType": null,
-                  "isNew": false, "sourceRemoved": false, "myApplication": %s, "recommendation": null,
-                  "sourceUrl": null, "description": null, "requirementStatus": null,
-                  "requirements": {"required": [], "preferred": [], "talent": []},
-                  "updatedAt": null
-                }}
-                """.formatted(posting.getId(), myApplication);
+        String summary =
+                """
+                "id": %d,
+                "company": {"id": %d, "name": "상세시험전체칸상사",
+                  "logoUrl": "https://example.com/logo.png", "companySize": "STARTUP"},
+                "title": "회계 담당자", "jobCategory": "BACKEND", "experience": "경력 3년",
+                "minCareerYears": 3, "maxCareerYears": 5,
+                "region": {"id": %d, "name": "상세시험전체칸지역"},
+                "skills": [{"id": %d, "name": "상세시험전체칸기술"}],
+                "deadline": "2030-01-31", "status": "OPEN", "sourceType": "CRAWLED",
+                "isNew": true, "sourceRemoved": true,
+                "myApplication": {"id": %d, "status": "PREPARING"}, "recommendation": null
+                """.formatted(posting.getId(), company.getId(), region.getId(), skill.getId(), application.getId());
+        String updatedAt = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(em.find(JobPosting.class, posting.getId())
+                .getUpdatedAt()
+                .atZone(ZoneId.systemDefault())
+                .toOffsetDateTime());
+
+        mockMvc.perform(get("/api/v1/postings").param("query", "상세시험전체칸상사").with(login(saverId)))
+                .andExpect(status().isOk())
+                .andExpect(MockMvcResultMatchers.content().json("""
+                        {"success": true, "data": {"items": [{%s}],
+                          "nextCursor": null, "hasNext": false, "totalCount": 1}}
+                        """.formatted(summary), JsonCompareMode.STRICT));
+        mockMvc.perform(get(URL, posting.getId()).with(login(saverId)))
+                .andExpect(status().isOk())
+                .andExpect(MockMvcResultMatchers.content()
+                        .json(
+                                """
+                        {"success": true, "data": {%s,
+                          "sourceUrl": "%s", "description": "결산을 맡아요", "requirementStatus": "PENDING",
+                          "requirements": {"required": [{"id": %d, "content": "결산 경험", "criteria": null}],
+                            "preferred": [], "talent": []},
+                          "updatedAt": "%s"}}
+                        """.formatted(summary, posting.getSourceUrl(), required.getId(), updatedAt),
+                                JsonCompareMode.STRICT));
     }
 
     private static void assertNotFound(ResultActions result) throws Exception {

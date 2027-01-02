@@ -313,7 +313,7 @@ class HomeControllerTest {
     }
 
     @Test
-    @DisplayName("닫힌 공고, 마감이 지난 공고, 원문이나 회사 요청으로 내린 공고, 추천 아닌 공고는 추천에서 뺀다")
+    @DisplayName("닫힌 공고, 마감이 지난 공고, 원문이 내려간 공고, 추천 아닌 공고는 추천에서 뺀다")
     void recommendationFilters() throws Exception {
         fillProfile();
         setBaseResume();
@@ -325,8 +325,6 @@ class HomeControllerTest {
         jdbc.update("update job_postings set deadline = ? where id = ?", today.minusDays(1), expired);
         Long removed = recommendedPosting("90.00");
         jdbc.update("update job_postings set source_removed_at = now() where id = ?", removed);
-        Long takenDown = recommendedPosting("90.00");
-        jdbc.update("update job_postings set source_url = concat('removed:', id) where id = ?", takenDown);
         Long notRecommended = recommendedPosting("90.00");
         jdbc.update("update recommendation_scores set is_recommended = false where posting_id = ?", notRecommended);
 

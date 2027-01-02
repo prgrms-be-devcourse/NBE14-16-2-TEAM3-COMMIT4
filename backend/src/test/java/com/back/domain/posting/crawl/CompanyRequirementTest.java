@@ -83,7 +83,7 @@ class CompanyRequirementTest {
         redis.delete(redis.keys("requirement:*"));
     }
 
-    private PostingBodyReader reader(List<String> blocked) {
+    private PostingBodyReader reader() {
         Map<String, CrawlProperties.Collector> enabled = Map.of(
                 "lever-sample", new CrawlProperties.Collector(true),
                 "greenhouse-sample", new CrawlProperties.Collector(true));
@@ -91,7 +91,7 @@ class CompanyRequirementTest {
                 List.of(
                         new LeverCollector("sample", "시험회사", "https://jobs.lever.co/sample/", objectMapper),
                         new GreenhouseCollector("sample", "시험회사", COUPANG, objectMapper)),
-                new CrawlProperties("", "team@jobs.example", enabled, blocked, List.of()),
+                new CrawlProperties("", "team@jobs.example", enabled),
                 site,
                 new RequestThrottle(() -> 0L, duration -> {}),
                 redis,
@@ -100,7 +100,7 @@ class CompanyRequirementTest {
     }
 
     private RequirementOrganizer organizer(boolean real) {
-        return organizers.organizer(aiClient, real, reader(List.of()));
+        return organizers.organizer(aiClient, real, reader());
     }
 
     private Long lever() {
@@ -279,17 +279,6 @@ class CompanyRequirementTest {
     }
 
     @Test
-    @DisplayName("막은 회사의 공고는 읽지 않는다")
-    void blockedCompanyIsNotRead() {
-        Long postingId = lever();
-
-        assertThat(organizers.organizer(aiClient, true, reader(List.of("시험회사"))).organize(postingId))
-                .isEqualTo(Outcome.SKIPPED);
-
-        assertThat(site.requested).isEmpty();
-    }
-
-    @Test
     @DisplayName("robots.txt 가 거절하면 그 수집기를 하루 쉰다")
     void robotsRefusalPausesCollector() {
         site.put("https://api.lever.co/robots.txt", 200, "text/plain", null, "User-agent: *\nDisallow: /\n");
@@ -371,12 +360,7 @@ class CompanyRequirementTest {
                 List.of(
                         new FakeSiteCollector(),
                         new LeverCollector("sample", "시험회사", "https://jobs.lever.co/sample/", objectMapper)),
-                new CrawlProperties(
-                        "",
-                        "team@jobs.example",
-                        Map.of("fake-site", new CrawlProperties.Collector(true)),
-                        List.of(),
-                        List.of()),
+                new CrawlProperties("", "team@jobs.example", Map.of("fake-site", new CrawlProperties.Collector(true))),
                 site,
                 new RequestThrottle(() -> 0L, duration -> {}),
                 redis,
@@ -392,7 +376,7 @@ class CompanyRequirementTest {
     @DisplayName("회사 하나의 원문은 하루 200번까지만 읽는다")
     void companyReadsStopAtDailyLimit() {
         Long postingId = lever();
-        PostingBodyReader reader = reader(List.of());
+        PostingBodyReader reader = reader();
         redis.opsForValue()
                 .set("requirement:body-reads:lever-sample:" + java.time.LocalDate.now(ZoneId.of("Asia/Seoul")), "200");
 

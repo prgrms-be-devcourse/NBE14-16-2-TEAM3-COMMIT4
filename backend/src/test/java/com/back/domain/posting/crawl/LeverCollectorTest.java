@@ -93,11 +93,7 @@ class LeverCollectorTest {
 
     private void crawl() {
         CrawlProperties properties = new CrawlProperties(
-                "",
-                "team@jobs.example",
-                Map.of("lever-madeup", new CrawlProperties.Collector(true)),
-                List.of(),
-                List.of());
+                "", "team@jobs.example", Map.of("lever-madeup", new CrawlProperties.Collector(true)));
         new CrawlRunner(
                         List.of(new LeverCollector("madeup", "지어낸회사", PREFIX, json)),
                         properties,

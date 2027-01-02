@@ -211,7 +211,7 @@ class PostingPageReaderTest {
     private PostingPageReader reader(PageFetcher fetcher, String contact, Duration timeout, ImportPolicy rules) {
         HostResolver resolver =
                 host -> List.of(InetAddress.getByName(host.equals("internal.example") ? "10.0.0.1" : "93.184.216.34"));
-        CrawlProperties properties = new CrawlProperties("", contact, Map.of(), List.of(), List.of());
+        CrawlProperties properties = new CrawlProperties("", contact, Map.of());
         return new PostingPageReader(fetcher, throttle, resolver, properties, rules, timeout);
     }
 }

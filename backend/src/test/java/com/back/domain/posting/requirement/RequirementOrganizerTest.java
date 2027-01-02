@@ -124,7 +124,7 @@ class RequirementOrganizerTest {
                         + " and started_at >= current_date",
                 Integer.class);
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 원문"));
+        when(reader.read(anyLong(), anyString())).thenReturn(Optional.of("지어낸 원문"));
         RequirementOrganizer organizer = organizers.organizer(aiClient, false, today + 1, reader);
         aiClient.fail(AiFailure.PROVIDER_ERROR).reply(EMPTY);
 
@@ -134,7 +134,7 @@ class RequirementOrganizerTest {
         assertThat(organizer.organize(imported)).isEqualTo(Outcome.DONE);
 
         assertThat(fixture.status(second)).isEqualTo("PENDING");
-        verify(reader, times(1)).read(anyLong(), anyString(), anyString());
+        verify(reader, times(1)).read(anyLong(), anyString());
     }
 
     @Test
@@ -146,7 +146,7 @@ class RequirementOrganizerTest {
                         + " values (?, 'REQUIRED', '학력: 고졸 이상', 'HIGH', -1)",
                 postingId);
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
+        when(reader.read(anyLong(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
         aiClient.reply("""
                 {"requirements": [{"kind": "REQUIRED", "content": "대학 졸업", "minEducation": "BACHELOR"}]}
                 """);
@@ -163,7 +163,7 @@ class RequirementOrganizerTest {
     void removesContactsBeforeSending() {
         Long postingId = fixture.crawled("https://example.com/jobs/contacts");
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("""
+        when(reader.read(anyLong(), anyString())).thenReturn(Optional.of("""
                 ○ 사서 자격증 소지자 (홍길동 주무관 02-123-4567, hong.gd@inst.or.kr)
                 ○ 문의: 인사팀 김영희 주임
                 ○ 담당자 최민수 과장
@@ -241,7 +241,7 @@ class RequirementOrganizerTest {
         Long postingId = fixture.crawled("https://example.com/jobs/gave-up");
         PostingBodyReader reader = mock(PostingBodyReader.class);
         // 이번 읽기가 세 번째 실패다.
-        when(reader.read(anyLong(), anyString(), anyString())).thenAnswer(invocation -> {
+        when(reader.read(anyLong(), anyString())).thenAnswer(invocation -> {
             when(reader.gaveUp(postingId)).thenReturn(true);
             return Optional.empty();
         });
@@ -255,12 +255,12 @@ class RequirementOrganizerTest {
         assertThat(organizer.organize(postingId)).isEqualTo(Outcome.SKIPPED);
 
         assertThat(fixture.status(postingId)).isEqualTo("PENDING");
-        verify(reader, times(1)).read(anyLong(), anyString(), anyString());
+        verify(reader, times(1)).read(anyLong(), anyString());
     }
 
     private RequirementOrganizer reading(Long postingId, String text) {
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of(text));
+        when(reader.read(anyLong(), anyString())).thenReturn(Optional.of(text));
         return organizers.organizer(aiClient, false, reader);
     }
 
@@ -676,7 +676,7 @@ class RequirementOrganizerTest {
         Long imported = fixture.imported(userId, "https://jobs.real-company.co.kr/on-2", BODY);
         Long publicPosting = fixture.crawled(alio + "9000002");
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
+        when(reader.read(anyLong(), anyString())).thenReturn(Optional.of("지어낸 자격 글"));
         RequirementOrganizer organizer = organizers.organizer(aiClient, true, reader);
         aiClient.reply(EMPTY).reply(EMPTY).reply(EMPTY);
 
@@ -687,7 +687,7 @@ class RequirementOrganizerTest {
 
         assertThat(aiClient.prompts()).hasSize(3);
         // 가져온 공고는 저장해 둔 본문을 쓰고 원문을 다시 열지 않는다.
-        verify(reader, times(2)).read(anyLong(), anyString(), anyString());
+        verify(reader, times(2)).read(anyLong(), anyString());
     }
 
     @Test

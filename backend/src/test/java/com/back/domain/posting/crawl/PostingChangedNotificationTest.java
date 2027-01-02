@@ -129,12 +129,8 @@ class PostingChangedNotificationTest {
     }
 
     private void crawl() {
-        CrawlProperties properties = new CrawlProperties(
-                "",
-                "team@jobs.example",
-                Map.of("fake-site", new CrawlProperties.Collector(true)),
-                List.of(),
-                List.of());
+        CrawlProperties properties =
+                new CrawlProperties("", "team@jobs.example", Map.of("fake-site", new CrawlProperties.Collector(true)));
         new CrawlRunner(
                         List.of(new FakeSiteCollector()),
                         properties,

@@ -104,11 +104,7 @@ class PublicJobsCollectorTest {
 
     private CrawlRunner runner(String serviceKey) {
         CrawlProperties properties = new CrawlProperties(
-                "",
-                "team@jobs.example",
-                Map.of("public-jobs", new CrawlProperties.Collector(true)),
-                List.of(),
-                List.of());
+                "", "team@jobs.example", Map.of("public-jobs", new CrawlProperties.Collector(true)));
         return new CrawlRunner(
                 List.of(new PublicJobsCollector(serviceKey, json)),
                 properties,

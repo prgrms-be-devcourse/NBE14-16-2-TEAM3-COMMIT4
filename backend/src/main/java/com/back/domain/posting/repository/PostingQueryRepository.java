@@ -119,7 +119,7 @@ public class PostingQueryRepository {
 
     /** 추천으로 보일 수 있는 공고. 지원할 수 있고 원문이 남아 있다. */
     private static BooleanExpression recommendable(LocalDate today) {
-        return stillOpen(today).and(notTakenDown()).and(jobPosting.sourceRemovedAt.isNull());
+        return stillOpen(today).and(jobPosting.sourceRemovedAt.isNull());
     }
 
     /** 이 회원의 점수 줄 가운데 추천이고 점수가 있는 것. */
@@ -142,7 +142,7 @@ public class PostingQueryRepository {
     public List<PostingDeadline> findDeadlines(Long userId, LocalDate from, LocalDate to, Set<PostingView> views) {
         DateExpression<LocalDate> removedOn =
                 Expressions.dateTemplate(LocalDate.class, "cast({0} as LocalDate)", jobPosting.sourceRemovedAt);
-        BooleanExpression listed = notTakenDown().and(removedOn.isNull().or(removedOn.goe(jobPosting.deadline)));
+        BooleanExpression listed = removedOn.isNull().or(removedOn.goe(jobPosting.deadline));
         // 추천은 직무, 연차, 기술을 다 채운 회원에게만 보인다. 아니면 점수 줄을 잇지 않는다(user_id 는 null 이 없다)
         BooleanExpression ownScore = careerProfileRepository.isFilled(userId)
                 ? recommendationScore.userId.eq(userId)
@@ -193,7 +193,7 @@ public class PostingQueryRepository {
     private static BooleanBuilder filters(Long userId, PostingSearchRequest search, LocalDate today) {
         return new BooleanBuilder()
                 .and(visibleTo(userId))
-                .and(search.view() == PostingView.SAVED ? savedBy(userId) : notTakenDown())
+                .and(search.view() == PostingView.SAVED ? savedBy(userId) : null)
                 .and(search.hideClosed() ? stillOpen(today) : null)
                 .and(search.view() == PostingView.RECOMMENDED ? recommendedTo(userId, today) : null)
                 .and(matches(search.query()))
@@ -201,11 +201,6 @@ public class PostingQueryRepository {
                 .and(search.regionIds().isEmpty() ? null : jobPosting.region.id.in(search.regionIds()))
                 .and(search.jobCategories().isEmpty() ? null : jobPosting.jobCategory.in(search.jobCategories()))
                 .and(hasAnySkill(search.skillIds()));
-    }
-
-    /** 회사 요청으로 내린 공고는 담은 사람의 SAVED 에만 남는다. */
-    private static BooleanExpression notTakenDown() {
-        return jobPosting.sourceUrl.startsWith("removed:").not();
     }
 
     private static BooleanExpression savedBy(Long userId) {

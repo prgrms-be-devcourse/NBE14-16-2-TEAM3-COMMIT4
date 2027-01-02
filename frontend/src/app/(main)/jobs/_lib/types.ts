@@ -38,7 +38,6 @@ export type ApplicationStatus =
 
 export type Reference = { id: number; name: string };
 
-// 회사 요청으로 내린 공고(담은 공고와 상세에만 온다)는 이름, 제목, 마감일 말고는 비어서 온다.
 export type PostingSummary = {
   id: number;
   company: {

@@ -116,7 +116,7 @@ class CalendarControllerTest {
     }
 
     @Test
-    @DisplayName("ALL 은 볼 수 있는 모든 공고의 마감을 주고, 다른 사용자가 가져온 공고와 회사 요청으로 내린 공고는 뺀다")
+    @DisplayName("ALL 은 볼 수 있는 모든 공고의 마감을 주고, 다른 사용자가 가져온 공고는 뺀다")
     void all() throws Exception {
         Integer crawledId = unsavedPosting("토스", "서버", "2031-05-10");
         Integer mineId = unsavedPosting("당근", "백엔드", "2031-05-11");
@@ -126,8 +126,6 @@ class CalendarControllerTest {
                 "update job_postings set source_type = 'USER', owner_user_id = ? where id = ?",
                 fixture.createUser(),
                 othersId);
-        Integer takenDownId = unsavedPosting("네이버", "인프라", "2031-05-13");
-        jdbc.update("update job_postings set source_url = concat('removed:', id) where id = ?", takenDownId);
 
         List<Map<String, Object>> events = events("2031-05-01", "2031-05-31", "ALL");
 

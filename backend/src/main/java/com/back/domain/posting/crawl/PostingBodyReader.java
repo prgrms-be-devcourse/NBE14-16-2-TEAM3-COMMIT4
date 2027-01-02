@@ -112,8 +112,8 @@ public class PostingBodyReader {
         return "requirement:body-reads:" + collector.key() + ":" + LocalDate.now(clock);
     }
 
-    public Optional<String> read(long postingId, String sourceUrl, String companyName) {
-        if (properties.contact().isBlank() || properties.isBlocked(companyName)) {
+    public Optional<String> read(long postingId, String sourceUrl) {
+        if (properties.contact().isBlank()) {
             return Optional.empty();
         }
         PostingCollector collector = collectorOf(sourceUrl);

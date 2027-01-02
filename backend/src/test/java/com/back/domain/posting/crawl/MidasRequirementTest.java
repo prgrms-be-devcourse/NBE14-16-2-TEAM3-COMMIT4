@@ -93,15 +93,11 @@ class MidasRequirementTest {
         site.put(API + "/robots.txt", 200, "text/plain", null, rules);
     }
 
-    private PostingBodyReader reader(boolean enabled, List<String> blocked) {
+    private PostingBodyReader reader(boolean enabled) {
         return new PostingBodyReader(
                 List.of(new MidasCollector(COMPANY, "시험회사", objectMapper)),
                 new CrawlProperties(
-                        "",
-                        "team@jobs.example",
-                        Map.of("midas-" + COMPANY, new CrawlProperties.Collector(enabled)),
-                        blocked,
-                        List.of()),
+                        "", "team@jobs.example", Map.of("midas-" + COMPANY, new CrawlProperties.Collector(enabled))),
                 site,
                 new RequestThrottle(() -> 0L, sleeps::add),
                 redis,
@@ -110,7 +106,7 @@ class MidasRequirementTest {
     }
 
     private RequirementOrganizer organizer() {
-        return organizers.organizer(aiClient, true, reader(true, List.of()));
+        return organizers.organizer(aiClient, true, reader(true));
     }
 
     private Long posting(long n) {
@@ -239,12 +235,11 @@ class MidasRequirementTest {
     }
 
     @Test
-    @DisplayName("꺼진 회사와 막은 회사의 공고는 요청하지 않는다")
-    void disabledOrBlockedCompanyIsNotRead() {
+    @DisplayName("꺼진 회사의 공고는 요청하지 않는다")
+    void disabledCompanyIsNotRead() {
         Long postingId = posting(number);
 
-        organizers.organizer(aiClient, true, reader(false, List.of())).organize(postingId);
-        organizers.organizer(aiClient, true, reader(true, List.of("시험회사"))).organize(postingId);
+        organizers.organizer(aiClient, true, reader(false)).organize(postingId);
 
         assertThat(site.requested).isEmpty();
         assertThat(aiClient.prompts()).isEmpty();

@@ -144,9 +144,9 @@ class CollectedRequirementTest {
         redis.delete(redis.keys("requirement:*"));
     }
 
-    private RequirementOrganizer organizer(boolean enabled, String contact, List<String> blocked) {
-        CrawlProperties properties = new CrawlProperties(
-                "", contact, Map.of("fake-site", new CrawlProperties.Collector(enabled)), blocked, List.of());
+    private RequirementOrganizer organizer(boolean enabled, String contact) {
+        CrawlProperties properties =
+                new CrawlProperties("", contact, Map.of("fake-site", new CrawlProperties.Collector(enabled)));
         return organizers.organizer(
                 aiClient,
                 false,
@@ -161,7 +161,7 @@ class CollectedRequirementTest {
     }
 
     private Outcome organize() {
-        return organizer(true, "team@jobs.example", List.of()).organize(postingId);
+        return organizer(true, "team@jobs.example").organize(postingId);
     }
 
     @Test
@@ -245,7 +245,7 @@ class CollectedRequirementTest {
         collector.nothing = true;
         Long second = fixture.crawled(url + "-2");
         Long third = fixture.crawled(url + "-3");
-        RequirementOrganizer organizer = organizer(true, "team@jobs.example", List.of());
+        RequirementOrganizer organizer = organizer(true, "team@jobs.example");
 
         assertThat(organizer.targets().ids()).contains(postingId, second, third);
         assertThat(organizer.organize(postingId)).isEqualTo(Outcome.SKIPPED);
@@ -312,13 +312,10 @@ class CollectedRequirementTest {
     }
 
     @Test
-    @DisplayName("꺼진 수집기, 연락처 없음, 차단한 회사는 요청하지 않는다")
+    @DisplayName("꺼진 수집기, 연락처 없음이면 요청하지 않는다")
     void notRead() {
-        assertThat(organizer(false, "team@jobs.example", List.of()).organize(postingId))
-                .isEqualTo(Outcome.SKIPPED);
-        assertThat(organizer(true, " ", List.of()).organize(postingId)).isEqualTo(Outcome.SKIPPED);
-        assertThat(organizer(true, "team@jobs.example", List.of("시험회사")).organize(postingId))
-                .isEqualTo(Outcome.SKIPPED);
+        assertThat(organizer(false, "team@jobs.example").organize(postingId)).isEqualTo(Outcome.SKIPPED);
+        assertThat(organizer(true, " ").organize(postingId)).isEqualTo(Outcome.SKIPPED);
 
         assertThat(site.requested).isEmpty();
         assertThat(aiClient.prompts()).isEmpty();

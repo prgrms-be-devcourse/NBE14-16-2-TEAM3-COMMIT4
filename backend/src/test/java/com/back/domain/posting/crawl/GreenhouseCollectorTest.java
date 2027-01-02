@@ -90,11 +90,7 @@ class GreenhouseCollectorTest {
 
     private void crawl() {
         CrawlProperties properties = new CrawlProperties(
-                "",
-                "team@jobs.example",
-                Map.of("greenhouse-madeup", new CrawlProperties.Collector(true)),
-                List.of(),
-                List.of());
+                "", "team@jobs.example", Map.of("greenhouse-madeup", new CrawlProperties.Collector(true)));
         new CrawlRunner(
                         List.of(new GreenhouseCollector("madeup", "지어낸회사", PREFIX, json)),
                         properties,

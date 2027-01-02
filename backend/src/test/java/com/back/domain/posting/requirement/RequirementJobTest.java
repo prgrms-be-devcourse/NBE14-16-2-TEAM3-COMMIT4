@@ -104,14 +104,12 @@ class RequirementJobTest {
         Long done = posting("DONE");
         Long closed = posting("PENDING");
         jdbcTemplate.update("update job_postings set status = 'CLOSED' where id = ?", closed);
-        Long removed = posting("PENDING");
-        jdbcTemplate.update("update job_postings set source_url = ? where id = ?", "removed:" + removed, removed);
 
         List<Long> targets = jobPostingRepository.findRequirementTargets().stream()
                 .map(JobPostingRepository.RequirementTarget::getId)
                 .toList();
 
-        assertThat(targets).contains(pending, retry, busy, again, failedOften).doesNotContain(done, closed, removed);
+        assertThat(targets).contains(pending, retry, busy, again, failedOften).doesNotContain(done, closed);
     }
 
     private static RequirementOrganizer only(RequirementOrganizer organizer, Long... ids) {
@@ -173,8 +171,7 @@ class RequirementJobTest {
         PostingBodyReader reader = mock(PostingBodyReader.class);
         for (Map.Entry<Long, String> body : Map.of(company1, "회사하나", company2, "회사둘", public1, "공공하나", public2, "공공둘")
                 .entrySet()) {
-            when(reader.read(eq(body.getKey().longValue()), anyString(), anyString()))
-                    .thenReturn(Optional.of(body.getValue()));
+            when(reader.read(eq(body.getKey().longValue()), anyString())).thenReturn(Optional.of(body.getValue()));
         }
         fixture.imported(fixture.user(), "https://example.com/jobs/turn-" + System.nanoTime(), "가져온본문");
         ScriptedAiClient aiClient = new ScriptedAiClient();
@@ -206,7 +203,7 @@ class RequirementJobTest {
         Long first = posting("PENDING");
         Long second = posting("PENDING");
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        when(reader.read(anyLong(), anyString(), anyString())).thenReturn(Optional.of("지어낸 원문"));
+        when(reader.read(anyLong(), anyString())).thenReturn(Optional.of("지어낸 원문"));
         ScriptedAiClient aiClient = new ScriptedAiClient();
         RequirementOrganizer organizer = only(organizers.organizer(aiClient, false, reader), first, second);
         RequirementJob other = new RequirementJob(organizer, redis);
@@ -262,7 +259,7 @@ class RequirementJobTest {
         RequirementOrganizer organizer =
                 only(organizers.organizer(aiClient, false, collectedToday() + 1, reader), first, second);
         AtomicBoolean taken = new AtomicBoolean();
-        when(reader.read(anyLong(), anyString(), anyString())).thenAnswer(call -> {
+        when(reader.read(anyLong(), anyString())).thenAnswer(call -> {
             if (taken.compareAndSet(false, true)) {
                 redis.delete("requirement:round");
                 new RequirementJob(organizer, redis).runRound();
@@ -285,7 +282,7 @@ class RequirementJobTest {
             aiClient.reply("{\"requirements\": []}").reply("{\"requirements\": []}");
             CyclicBarrier bothRead = new CyclicBarrier(2);
             PostingBodyReader reader = mock(PostingBodyReader.class);
-            when(reader.read(anyLong(), anyString(), anyString())).thenAnswer(call -> {
+            when(reader.read(anyLong(), anyString())).thenAnswer(call -> {
                 bothRead.await(5, TimeUnit.SECONDS);
                 return Optional.of("지어낸 원문");
             });
@@ -355,8 +352,8 @@ class RequirementJobTest {
         Long broken = posting("PENDING");
         Long fine = posting("PENDING");
         PostingBodyReader reader = mock(PostingBodyReader.class);
-        when(reader.read(eq(broken.longValue()), anyString(), anyString())).thenThrow(new StackOverflowError());
-        when(reader.read(eq(fine.longValue()), anyString(), anyString())).thenReturn(Optional.of("지어낸 원문"));
+        when(reader.read(eq(broken.longValue()), anyString())).thenThrow(new StackOverflowError());
+        when(reader.read(eq(fine.longValue()), anyString())).thenReturn(Optional.of("지어낸 원문"));
         ScriptedAiClient aiClient = new ScriptedAiClient();
         aiClient.reply("{\"requirements\": []}");
         RequirementOrganizer organizer = only(organizers.organizer(aiClient, false, reader), broken, fine);
@@ -368,6 +365,6 @@ class RequirementJobTest {
 
         assertThat(fixture.status(broken)).isEqualTo("FAILED");
         assertThat(fixture.status(fine)).isEqualTo("DONE");
-        verify(reader, times(3)).read(eq(broken.longValue()), anyString(), anyString());
+        verify(reader, times(3)).read(eq(broken.longValue()), anyString());
     }
 }

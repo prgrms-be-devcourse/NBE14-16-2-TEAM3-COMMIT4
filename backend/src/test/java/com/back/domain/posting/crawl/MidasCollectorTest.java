@@ -101,10 +101,8 @@ class MidasCollectorTest {
                 "",
                 "team@jobs.example",
                 Arrays.stream(enabled)
-                        .collect(
-                                Collectors.toMap(name -> "midas-" + name, name -> new CrawlProperties.Collector(true))),
-                List.of(),
-                List.of());
+                        .collect(Collectors.toMap(
+                                name -> "midas-" + name, name -> new CrawlProperties.Collector(true))));
         new CrawlRunner(
                         collectors.stream()
                                 .filter(collector -> collector.key().startsWith("midas-madeup"))
