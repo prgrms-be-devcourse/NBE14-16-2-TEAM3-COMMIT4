@@ -45,7 +45,10 @@ class HtmlCollector extends AtsCollector {
     private static final Pattern END_LABEL =
             Pattern.compile("[\\s(\\[']*(?:(?:지원|접수|서류)?\\s*마감(?:일시|일)?\\s*[:：]?)?[\\s(\\[']*");
     // 날짜 뒤에 이것이 오면 접수와 상관없는 날이다
-    private static final Pattern OTHER_DATE = Pattern.compile("^(?:입사|발표|\\(\\s*(?:입사|발표)일?\\s*\\))");
+    private static final Pattern OTHER_DATE = Pattern.compile("^\\(?\\s*(?:입사|발표)\\s*(?:일|예정)");
+    // 접수 기간 칸에 날짜 없이 이 말만 있으면 끝난 공고다. "채용시 마감" 은 아니다
+    private static final Pattern CLOSED_ONLY =
+            Pattern.compile("[\\s\\[(]*(?:채용|접수|모집|지원)?\\s*(?:마감|종료)(?:됨)?[\\s\\])]*");
     // 날짜 뒤에 이것만 있으면 그 날짜가 끝이다
     private static final Pattern ENDS = Pattern.compile("^(?:$|까지|(?:지원|접수)?마감|\\(?\\s*채용\\s*시\\s*조기)");
     // 2026-03-04, 2026.3.4, 2026/03/04, 2026년 3월 4일
@@ -152,6 +155,10 @@ class HtmlCollector extends AtsCollector {
             }
             String period = textOf(row.element(), site.date());
             if (isTalentPool(row.title()) || isTalentPool(period)) {
+                continue;
+            }
+            // 담으면 닫았던 공고가 마감일 없이 다시 열린다. 담지 않아 열려 있던 공고는 마감한다.
+            if (CLOSED_ONLY.matcher(period).matches()) {
                 continue;
             }
             String title = ContactRemover.removeAddresses(row.title());

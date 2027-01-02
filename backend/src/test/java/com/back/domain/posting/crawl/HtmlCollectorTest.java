@@ -347,6 +347,24 @@ class HtmlCollectorTest {
         assertThat(at(1).getStatus()).isEqualTo(PostingStatus.OPEN);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"마감", "채용 마감", "접수마감", "[마감]"})
+    @DisplayName("접수 기간 칸에 마감이라고만 적힌 줄은 담지 않아, 닫힌 공고는 그대로 두고 열린 공고는 마감한다")
+    void doesNotOpenRowsThatOnlySayClosed(String period) {
+        rows(row(1, "지어낸 직무", "~ 2020-01-02", "본원"), row(2), row(3));
+        crawl();
+        rows(row(2), row(3));
+        crawl();
+
+        rows(row(1, "지어낸 직무", period, "본원"), row(2), row(3, "지어낸 직무", period, "본원"), row(4, "지어낸 직무", period, "본원"));
+        crawl();
+
+        assertThat(collected())
+                .containsExactlyInAnyOrderEntriesOf(
+                        Map.of("1", PostingStatus.CLOSED, "2", PostingStatus.OPEN, "3", PostingStatus.CLOSED));
+        assertThat(at(1).getDeadline()).isEqualTo(LocalDate.of(2020, 1, 2));
+    }
+
     @Test
     @DisplayName("접수 기간 칸이 사라지면 마감일을 지우지 않고, 상시채용이라고 적으면 지운다")
     void tellsMissingDateCellFromAlwaysOpen() {
@@ -489,7 +507,11 @@ class HtmlCollectorTest {
                     2098.12.01 ~ (등록일 2098.12.01)       | 유지
                     2098.12.01 ~ 입사일 2098.12.31         | 유지
                     2098.12.01 ~ 발표 2098.12.31           | 유지
-                    2098.12.01 ~ 2098.12.31 입사           | 유지
+                    2098.12.01 ~ 2098.12.31 입사일         | 유지
+                    2098.12.01 ~ 2098.12.31 입사 예정      | 유지
+                    2098.12.01 ~ 2098.12.31 (발표 예정)    | 유지
+                    2098.12.01 ~ 2098.12.31 입사지원 마감  | 2098-12-31
+                    2098.12.01 ~ 2098.12.31 입사지원서 접수 | 2098-12-31
                     2098.12.01 ~ 2098.12.31 (발표일)       | 유지
                     2098.12.01 ~ 2098.12.31 (발표 2099.01.10) | 2098-12-31
                     2098.12.01 ~ 12.31 (발표 2099.01.10)   | 2098-12-31
