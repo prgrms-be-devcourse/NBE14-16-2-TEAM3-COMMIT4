@@ -1,7 +1,8 @@
 import { ApiError, apiFetch } from "@/lib/api/client";
-import { SLOW_TIMEOUT_MS } from "@/lib/api/request";
+import { QUICK_TIMEOUT_MS, SLOW_TIMEOUT_MS } from "@/lib/api/request";
 
 import type {
+  ApplicationStatus,
   PostingDetail,
   PostingImport,
   PostingImportPreview,
@@ -54,5 +55,14 @@ export function addPosting(request: PostingImportRequest) {
     method: "POST",
     body: JSON.stringify(request),
     timeoutMs: SLOW_TIMEOUT_MS,
+  });
+}
+
+/** 담으면 '준비 중'인 지원이 생긴다. */
+export function savePosting(postingId: number) {
+  return apiFetch<{ id: number; status: ApplicationStatus }>("/applications", {
+    method: "POST",
+    body: JSON.stringify({ postingId }),
+    timeoutMs: QUICK_TIMEOUT_MS,
   });
 }

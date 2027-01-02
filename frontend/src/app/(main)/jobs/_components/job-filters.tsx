@@ -128,8 +128,8 @@ export function JobFilters({
     })),
   );
   const hideClosed = query.get("hideClosed") !== "false";
-  // 추천 공고는 접수 중인 것만 나와서 숨기기를 눌러도 같다.
-  const canHideClosed = query.get("view") !== "RECOMMENDED";
+  // 추천 공고는 접수 중인 것만 나와서 숨기기를 눌러도 같고, 담은 공고는 마감한 것도 모두 보여 준다.
+  const canHideClosed = !query.has("view");
   const menu = filters.find((filter) => filter.key === open);
   // 서버에서 받는 보기는 지역과 기술이다.
   const source = open === "region" ? regions : open === "skill" ? foundSkills : null;

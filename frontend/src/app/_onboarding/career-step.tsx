@@ -10,6 +10,7 @@ export function CareerStep({
   filling,
   onFill,
   onBack,
+  onDirtyChange,
   descriptionId,
   onClose,
 }: {
@@ -18,6 +19,7 @@ export function CareerStep({
   filling: boolean;
   onFill: () => void;
   onBack: () => void;
+  onDirtyChange: (dirty: boolean) => void;
   descriptionId: string;
   onClose: () => void;
 }) {
@@ -29,7 +31,7 @@ export function CareerStep({
           : "추천 공고와 맞춤 요약에 써요."}
       </p>
       {filling ? (
-        <FillIn userId={userId} onBack={onBack} onDone={onClose} />
+        <FillIn userId={userId} onBack={onBack} onDirtyChange={onDirtyChange} onDone={onClose} />
       ) : (
         <>
           {/* 앞의 두 방법은 이력서로 채우기(CM4-88)가 생기면 잇는다. */}
@@ -65,15 +67,22 @@ export function CareerStep({
 function FillIn({
   userId,
   onBack,
+  onDirtyChange,
   onDone,
 }: {
   userId: number;
   onBack: () => void;
+  onDirtyChange: (dirty: boolean) => void;
   onDone: () => void;
 }) {
   const { profile, error, refetch } = useCareerProfile(userId);
   return profile ? (
-    <CareerForm userId={userId} profile={profile} onboarding={{ onBack, onDone }} />
+    <CareerForm
+      userId={userId}
+      profile={profile}
+      onDirtyChange={onDirtyChange}
+      onboarding={{ onBack, onDone }}
+    />
   ) : (
     <>
       <PaneState error={error} onRetry={refetch} />

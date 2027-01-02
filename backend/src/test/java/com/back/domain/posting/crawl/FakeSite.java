@@ -15,6 +15,9 @@ class FakeSite implements PageFetcher {
 
     private static final Pattern PAGE = Pattern.compile("\"page\":(\\d+)");
 
+    private static final Pattern OFFSET = Pattern.compile("\"offset\":(\\d+)");
+    private static final Pattern FACETS = Pattern.compile("\"appliedFacets\":(\\{[^}]*\\})");
+
     final List<String> requested = new ArrayList<>();
     final List<String> userAgents = new ArrayList<>();
     final List<String> postedBodies = new ArrayList<>();
@@ -49,13 +52,32 @@ class FakeSite implements PageFetcher {
         put(url + " " + prefix + " " + page, status, "application/json", null, body);
     }
 
+    /** 워크데이 목록의 답. 건 필터(JSON 글)와 offset 으로 가른다. */
+    void search(String url, String facets, int offset, int status, String body) {
+        put(url + " " + facets + " " + offset, status, "application/json", null, body);
+    }
+
     public FetchedPage post(URI uri, String userAgent, Map<String, String> headers, String body) throws IOException {
         requested.add(uri.toString());
         userAgents.add(userAgent);
         postedBodies.add(body);
         Matcher page = PAGE.matcher(body);
         String key = uri + " " + headers.get("prefix") + " " + (page.find() ? page.group(1) : "");
+        Matcher offset = OFFSET.matcher(body);
+        Matcher facets = FACETS.matcher(body);
+        if (offset.find() && facets.find()) {
+            key = uri + " " + facets.group(1) + " " + offset.group(1);
+        }
         FetchedPage answer = pages.get(key);
+        return answer != null ? answer : new FetchedPage(404, "text/plain", null, new byte[0]);
+    }
+
+    /** 머리글을 붙인 GET. 답은 주소와 prefix 머리글을 띄어 적어 둔다. */
+    @Override
+    public FetchedPage fetch(URI uri, String userAgent, Map<String, String> headers) throws IOException {
+        requested.add(uri.toString());
+        userAgents.add(userAgent);
+        FetchedPage answer = pages.get(uri + " " + headers.get("prefix"));
         return answer != null ? answer : new FetchedPage(404, "text/plain", null, new byte[0]);
     }
 

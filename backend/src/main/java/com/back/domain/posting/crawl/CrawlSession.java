@@ -92,10 +92,19 @@ public class CrawlSession {
         throw new CrawlException(Reason.REQUEST, uri);
     }
 
+    /** 머리글을 붙여 읽는다. 머리글이 다른 곳으로 가지 않게 넘김은 따라가지 않는다. */
+    Page get(URI uri, Map<String, String> headers) {
+        return once(uri, () -> fetcher.fetch(uri, userAgent, headers));
+    }
+
     /** JSON 글을 보내 읽는다. 보낸 글이 다른 곳으로 가지 않게 넘김은 따라가지 않는다. */
     Page post(URI uri, Map<String, String> headers, String json) {
+        return once(uri, () -> fetcher.post(uri, userAgent, headers, json));
+    }
+
+    private Page once(URI uri, RequestThrottle.Request<FetchedPage> request) {
         requireAllowedAddress(uri);
-        FetchedPage page = request(uri, checkRobots(uri), () -> fetcher.post(uri, userAgent, headers, json));
+        FetchedPage page = request(uri, checkRobots(uri), request);
         if (page.status() != 200) {
             throw failure(uri, page.status());
         }

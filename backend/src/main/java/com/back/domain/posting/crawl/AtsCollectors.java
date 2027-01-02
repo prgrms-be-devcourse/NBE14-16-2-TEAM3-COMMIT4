@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.ObjectMapper;
 
-/** 설정(app.crawl.greenhouse, app.crawl.lever, app.crawl.midas, app.crawl.html. 파일은 crawl-companies.yml)에 적은 회사마다 수집기 빈을 하나씩 만든다. */
+/** 설정(app.crawl.greenhouse, app.crawl.lever, app.crawl.midas, app.crawl.workday, app.crawl.html. 파일은 crawl-companies.yml)에 적은 회사마다 수집기 빈을 하나씩 만든다. */
 @Configuration(proxyBeanMethods = false)
 @Import(AtsCollectors.Registrar.class)
 class AtsCollectors {
@@ -19,7 +19,7 @@ class AtsCollectors {
      * 이름표 하나의 설정.
      *
      * @param company 저장할 회사 이름
-     * @param linkPrefix 원문 링크가 모두 시작하는 앞부분. 그린하우스에서 회사 자체 채용 화면으로 연결할 때만 적는다
+     * @param linkPrefix 원문 링크가 모두 시작하는 앞부분. 그린하우스에서 회사 자체 채용 화면으로 연결할 때와 워크데이(꼭)만 적는다
      */
     record Board(String company, String linkPrefix) {}
 
@@ -53,6 +53,12 @@ class AtsCollectors {
                             MidasCollector.class,
                             spec -> spec.supplier(context ->
                                     new MidasCollector(name, board.company(), context.bean(ObjectMapper.class)))));
+            boards(env, "workday")
+                    .forEach((name, board) -> registry.registerBean(
+                            "workday-" + name,
+                            WorkdayCollector.class,
+                            spec -> spec.supplier(context -> new WorkdayCollector(
+                                    name, board.company(), board.linkPrefix(), context.bean(ObjectMapper.class)))));
             Binder.get(env)
                     .bind("app.crawl.html", Bindable.mapOf(String.class, HtmlCollector.Site.class))
                     .orElseGet(Map::of)
