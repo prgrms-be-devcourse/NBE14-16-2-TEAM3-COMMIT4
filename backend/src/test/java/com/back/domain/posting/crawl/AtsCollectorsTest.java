@@ -208,7 +208,7 @@ class AtsCollectorsTest {
     /** 이 테스트가 더한 회사를 뺀, 회사 목록 파일의 수집기의 이름과 링크 앞부분. */
     private Map<String, String> companyPrefixes() {
         return collectors.stream()
-                .filter(collector -> collector.key().matches("(greenhouse|lever|midas|workday)-.*"))
+                .filter(collector -> collector.key().matches("(greenhouse|lever|midas|workday|html)-.*"))
                 .filter(collector -> !TEST_KEYS.contains(collector.key()))
                 .collect(Collectors.toMap(PostingCollector::key, PostingCollector::urlPrefix));
     }

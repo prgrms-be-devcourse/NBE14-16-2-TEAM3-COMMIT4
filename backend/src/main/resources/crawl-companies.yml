@@ -1,4 +1,4 @@
-# 그린하우스, 레버, 마이다스, 워크데이를 쓰는 회사 목록. 회사 더하는 법과 칸 설명은 backend/COLLECTOR.md
+# 그린하우스, 레버, 마이다스, 워크데이를 쓰는 회사와 자체 채용 화면(html) 목록. 회사 더하는 법과 칸 설명은 backend/COLLECTOR.md
 # 모두 꺼진 채이고 application.yml 의 app.crawl.collectors 에서 켠다
 app:
   crawl:
@@ -91,3 +91,5 @@ app:
       delo: { company: DELO, link-prefix: "https://delo.wd103.myworkdayjobs.com/DELO-Jobs/job/", checked: 2026-12-30, terms: 금지 없음, terms-url: "https://www.delo-adhesives.com/disclaimer/", robots: 허용 }
       spectris: { company: Particle Measuring Systems, link-prefix: "https://spectris.wd3.myworkdayjobs.com/PMS_Careers/job/", checked: 2026-12-30, terms: 금지 없음, terms-url: "https://www.pmeasuring.com/website-disclaimer/", robots: 허용 }
       sprinklr: { company: Sprinklr, link-prefix: "https://sprinklr.wd1.myworkdayjobs.com/careers/job/", checked: 2026-12-30, terms: 금지 없음, terms-url: "https://www.sprinklr.com/terms/", robots: 허용 }
+    html:
+      pearlabyss: { company: 펄어비스, list-url: "https://www.pearlabyss.com/ko-KR/Company/Careers/List", row: "a.career_list_item", title: ".cell_title .title", link-pattern: "[?&]_jobOpeningNo=([0-9]+)(?=&|#|$)", link-template: "https://www.pearlabyss.com/ko-KR/Company/Careers/detail?_jobOpeningNo={1}", experience: ".cell_career", date: ".full_day", place: ".cell_office", korean-places: "홈 원", total: "button[data-jobgroupcode=0] .count", body: "div.content.js-fixedEndPoint", checked: 2026-12-30, terms: 못 찾음, terms-url: "", robots: 파일 없음 }

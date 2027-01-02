@@ -24,9 +24,14 @@ import org.springframework.core.io.ClassPathResource;
 class CrawlCompaniesFileTest {
 
     private static final Pattern NAME =
-            Pattern.compile("app\\.crawl\\.((?:greenhouse|lever|midas|workday)\\.[^.]+)\\.([^.]+)");
+            Pattern.compile("app\\.crawl\\.((?:greenhouse|lever|midas|workday|html)\\.[^.]+)\\.([^.]+)");
     private static final Set<String> FIELDS =
             Set.of("company", "link-prefix", "checked", "terms", "terms-url", "robots");
+    // 자체 채용 화면(html)은 주소 앞부분 대신 화면을 읽는 칸을 적는다
+    private static final Set<String> SCREEN_REQUIRED =
+            Set.of("list-url", "row", "title", "link-pattern", "link-template");
+    private static final Set<String> SCREEN_OPTIONAL =
+            Set.of("experience", "date", "place", "korean-places", "total", "body");
     private static final Set<String> TERMS = Set.of("금지 없음", "못 찾음", "적용 범위 밖");
     private static final Set<String> ROBOTS = Set.of("허용", "파일 없음");
 
@@ -139,6 +144,21 @@ class CrawlCompaniesFileTest {
         assertThat(problems(entries)).containsExactly("workday.example.link-prefix");
     }
 
+    @Test
+    @DisplayName("자체 화면은 화면 칸이 빠지거나 https 가 아니거나 모르는 칸이면 문제로 잡는다")
+    void checksHtmlSite() {
+        Map<String, Object> entries = new LinkedHashMap<>();
+        good().forEach((name, value) -> entries.put(name.replace("greenhouse", "html"), value));
+        entries.put("app.crawl.html.example.list-url", "http://example.com/jobs");
+        entries.put("app.crawl.html.example.row", "a.row");
+        entries.put("app.crawl.html.example.link-pattern", "no=([0-9]+)");
+        entries.put("app.crawl.html.example.link-template", "https://example.com/view?no={1}");
+        entries.put("app.crawl.html.example.link-prefix", "https://example.com/");
+
+        assertThat(problems(entries))
+                .containsExactlyInAnyOrder("html.example.list-url", "html.example.title", "html.example.link-prefix");
+    }
+
     private static Map<String, Object> good() {
         Map<String, Object> entries = new LinkedHashMap<>();
         entries.put("app.crawl.greenhouse.example.company", "예시회사");
@@ -163,9 +183,26 @@ class CrawlCompaniesFileTest {
                     .put(matcher.group(2), value == null ? "" : value.toString());
         });
         boards.forEach((board, fields) -> {
+            boolean screen = board.startsWith("html.");
             fields.keySet().stream()
-                    .filter(field -> !FIELDS.contains(field))
+                    .filter(field -> screen
+                            ? field.equals("link-prefix")
+                                    || !(FIELDS.contains(field)
+                                            || SCREEN_REQUIRED.contains(field)
+                                            || SCREEN_OPTIONAL.contains(field))
+                            : !FIELDS.contains(field))
                     .forEach(field -> problems.add(board + "." + field));
+            if (screen) {
+                SCREEN_REQUIRED.stream()
+                        .filter(field -> fields.getOrDefault(field, "").isBlank())
+                        .forEach(field -> problems.add(board + "." + field));
+                for (String address : List.of("list-url", "link-template")) {
+                    String value = fields.getOrDefault(address, "");
+                    if (!value.isBlank() && !value.startsWith("https://")) {
+                        problems.add(board + "." + address);
+                    }
+                }
+            }
             if (fields.getOrDefault("company", "").isBlank()) {
                 problems.add(board + ".company");
             }
@@ -184,12 +221,13 @@ class CrawlCompaniesFileTest {
             if (!ROBOTS.contains(fields.getOrDefault("robots", ""))) {
                 problems.add(board + ".robots");
             }
-            if (board.startsWith("workday.")
-                    ? !WorkdayCollector.LINK_PREFIX
-                            .matcher(fields.getOrDefault("link-prefix", ""))
-                            .matches()
-                    : fields.containsKey("link-prefix")
-                            && !fields.get("link-prefix").startsWith("https://")) {
+            if (!screen
+                    && (board.startsWith("workday.")
+                            ? !WorkdayCollector.LINK_PREFIX
+                                    .matcher(fields.getOrDefault("link-prefix", ""))
+                                    .matches()
+                            : fields.containsKey("link-prefix")
+                                    && !fields.get("link-prefix").startsWith("https://"))) {
                 problems.add(board + ".link-prefix");
             }
         });
