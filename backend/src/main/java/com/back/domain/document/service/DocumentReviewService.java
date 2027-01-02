@@ -6,8 +6,11 @@ import com.back.domain.career.service.CareerProfileService;
 import com.back.domain.document.dto.DocumentReviewResponse;
 import com.back.domain.document.dto.DocumentReviewResponse.AiResultVersion;
 import com.back.domain.document.dto.ManualReviewRequest;
+import com.back.domain.document.dto.ReviewConfirmRequest;
+import com.back.domain.document.dto.ReviewConfirmResponse;
 import com.back.domain.document.dto.ReviewUpdateRequest;
 import com.back.domain.document.dto.ReviewUpdateRequest.ExperienceItem;
+import com.back.domain.document.entity.BaseDocument;
 import com.back.domain.document.entity.DocType;
 import com.back.domain.document.entity.Document;
 import com.back.domain.document.entity.DocumentVersion;
@@ -40,6 +43,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -49,7 +53,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 문서 검토 결과를 직접 쓰고, 보고, 고친다 (명세 3-12, 3-13, 3-14). */
+/** 문서 검토 결과를 직접 쓰고, 보고, 고치고, 확인해 저장한다 (명세 3-12, 3-13, 3-14, 3-16). */
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -117,9 +121,61 @@ public class DocumentReviewService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public DocumentReviewResponse update(Long userId, Long reviewId, ReviewUpdateRequest request) {
         lockUser(userId);
-        NormalizedDocument review = normalizedDocumentRepository
+        NormalizedDocument review = findReview(userId, reviewId);
+        edit(review, request);
+        normalizedDocumentRepository.flush(); // 새 경험의 id 가 응답에 들어가야 한다
+        Long versionId = review.getDocumentVersion().getId();
+        DocumentReviewResponse response = toResponse(
+                review, reviewStatusReader.find(List.of(versionId)).getOrDefault(versionId, ReviewStatus.DONE));
+        if (response.isBase()) {
+            eventPublisher.publishEvent(new RecommendationStale.User(userId));
+        }
+        return response;
+    }
+
+    /**
+     * 사용자가 확인한 결과를 저장한다. 결과 고치기, 베이스 정하기, 커리어 프로필 저장이 한 트랜잭션이라 하나라도 실패하면 모두 그대로다.
+     *
+     * <p>READ_COMMITTED 인 까닭은 {@link #update} 와 같다. 안에서 부르는 {@link CareerProfileService#save} 도 이 설정을 따른다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ReviewConfirmResponse confirm(Long userId, Long reviewId, ReviewConfirmRequest request) {
+        lockUser(userId);
+        NormalizedDocument review = findReview(userId, reviewId);
+        DocumentVersion version = review.getDocumentVersion();
+        DocType docType = version.getDocument().getDocType();
+        boolean saveProfile = request.careerProfile() != null;
+        if (saveProfile && docType != DocType.RESUME) {
+            throw new BusinessException(ErrorCode.NOT_A_RESUME);
+        }
+
+        boolean edited = request.review() != null;
+        if (edited) {
+            edit(review, request.review());
+        }
+        Optional<Long> currentBase = baseDocumentRepository.findVersionId(userId, docType);
+        boolean wasBase = currentBase.filter(version.getId()::equals).isPresent();
+        boolean becomesBase = !wasBase && (request.registerAsBase() || currentBase.isEmpty());
+        if (becomesBase) {
+            baseDocumentRepository.save(new BaseDocument(userId, docType, version));
+        }
+        // 추천을 다시 계산하라는 알림은 한 번만 보낸다. 프로필을 저장하면 save 가 보낸다
+        if (saveProfile) {
+            careerProfileService.save(userId, request.careerProfile());
+        } else if (becomesBase || (wasBase && edited)) {
+            eventPublisher.publishEvent(new RecommendationStale.User(userId));
+        }
+        return new ReviewConfirmResponse(reviewId, version.getId(), docType, wasBase || becomesBase, saveProfile);
+    }
+
+    private NormalizedDocument findReview(Long userId, Long reviewId) {
+        return normalizedDocumentRepository
                 .findMine(reviewId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
+    /** 결과 전체를 요청대로 바꾼다. */
+    private void edit(NormalizedDocument review, ReviewUpdateRequest request) {
         Map<Long, String> kept = findKeptExperiences(review, request.experiences());
 
         replaceItems(
@@ -134,14 +190,6 @@ public class DocumentReviewService {
         request.experiences().stream()
                 .filter(item -> item.id() == null)
                 .forEach(item -> review.addExperience(item.content(), ItemOrigin.USER));
-        normalizedDocumentRepository.flush(); // 새 경험의 id 가 응답에 들어가야 한다
-        Long versionId = review.getDocumentVersion().getId();
-        DocumentReviewResponse response = toResponse(
-                review, reviewStatusReader.find(List.of(versionId)).getOrDefault(versionId, ReviewStatus.DONE));
-        if (response.isBase()) {
-            eventPublisher.publishEvent(new RecommendationStale.User(userId));
-        }
-        return response;
     }
 
     private void lockUser(Long userId) {
