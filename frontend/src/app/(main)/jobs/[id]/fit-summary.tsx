@@ -12,6 +12,7 @@ import { useGoToLogin } from "@/lib/auth/use-go-to-login";
 import { AnalyzeButton } from "../../analyses/_components/analyze-button";
 import { DOC_TYPE_NAMES } from "../../analyses/_lib/format";
 import type { DocType } from "../../analyses/_lib/types";
+import { Loading } from "../_components/load-state";
 import { FIT_NAMES } from "../_components/recommendation-mark";
 import { CareerNeeded } from "../_components/recommended-notice";
 import { fetchFitSummary, retryServerError } from "../_lib/api";
@@ -86,7 +87,14 @@ function MemberSummary({ posting, userId }: { posting: PostingDetail; userId: nu
         <Unavailable error={error} onRetry={() => void refetch()} />
       </>
     );
-  } else if (data && !("status" in data)) {
+  } else if (!data) {
+    body = (
+      <>
+        <Head />
+        <Loading />
+      </>
+    );
+  } else if (!("status" in data)) {
     body = <Result posting={posting} summary={data} />;
   }
 

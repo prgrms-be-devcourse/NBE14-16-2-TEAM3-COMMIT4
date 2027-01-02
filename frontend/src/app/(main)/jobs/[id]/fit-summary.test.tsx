@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { focusManager, type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -156,6 +156,21 @@ describe("맞춤 요약", () => {
   const calculating = () =>
     Response.json({ success: true, data: { status: "CALCULATING" } }, { status: 202 });
   const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("첫 응답을 기다리는 동안 불러오는 중 표시를 보여 주고, 계산 중 글은 아직 적지 않는다", async () => {
+    let answer: (response: Response) => void = () => {};
+    const calls = fakeServer(() => new Promise<Response>((resolve) => (answer = resolve)));
+    show();
+
+    expect(screen.getByRole("status", { name: "불러오는 중" })).toBeTruthy();
+    expect(screen.queryByText("맞춤 요약을 계산하고 있어요")).toBeNull();
+
+    await waitFor(() => expect(calls).toHaveLength(1));
+    answer(calculating());
+
+    expect(await screen.findByText("맞춤 요약을 계산하고 있어요")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: "불러오는 중" })).toBeNull();
+  });
 
   it("계산 중이면 알리고, 다시 불러 끝난 요약을 보여 준다", async () => {
     vi.useFakeTimers();
