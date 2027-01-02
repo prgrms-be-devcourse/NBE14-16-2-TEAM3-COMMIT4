@@ -1,6 +1,6 @@
 import type { PostingDetail, Requirement } from "../_lib/types";
 
-const NOT_WRITTEN = "공고에 적혀 있지 않아요";
+export const NOT_WRITTEN = "공고에 적혀 있지 않아요";
 
 // 본문은 있는데 요건이 하나도 없을 때 정리 상태에 따라 알리는 말
 const EMPTY_MESSAGES = {

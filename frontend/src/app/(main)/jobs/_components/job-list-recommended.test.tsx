@@ -218,7 +218,8 @@ describe("추천 표시", () => {
     expect(screen.queryByText(/맞는 정도/)).toBeNull();
   });
 
-  it("상세에도 붙인다", () => {
+  // 상세는 위의 맞춤 요약이 알린다. 저장해 둔 옛 값이 요약과 다른 말을 할 수 있다.
+  it("상세에는 따로 붙이지 않는다", () => {
     renderPage(
       <ToastProvider>
         <LoginPromptProvider>
@@ -228,6 +229,6 @@ describe("추천 표시", () => {
       member,
     );
 
-    expect(screen.getByText("추천 · 맞는 정도 높음")).toBeTruthy();
+    expect(screen.queryByText("추천 · 맞는 정도 높음")).toBeNull();
   });
 });

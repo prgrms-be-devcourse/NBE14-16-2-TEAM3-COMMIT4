@@ -1,13 +1,12 @@
 import Link from "next/link";
 
-import { AnalyzeButton } from "../../analyses/_components/analyze-button";
 import { DdayBadge } from "../_components/dday-badge";
 import { MyStatus } from "../_components/my-status";
-import { recommendationLabel } from "../_components/recommendation-mark";
 import { SaveButton } from "../_components/save-button";
 import { deadlineDate, metaLine, SOURCE_NAMES } from "../_lib/format";
 import { useListHref } from "../_lib/last-list";
 import type { PostingDetail } from "../_lib/types";
+import { FitSummary } from "./fit-summary";
 import styles from "./job-detail.module.css";
 import { Requirements } from "./requirements";
 import { sourceLink } from "./source-link";
@@ -20,7 +19,6 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
   // 넣은 사람은 아래 꼬리표로 보여 주므로 설명줄에서 뺀다.
   const meta = metaLine({ ...posting, sourceType: null });
   const source = posting.sourceType && SOURCE_NAMES[posting.sourceType];
-  const recommended = recommendationLabel(posting.recommendation);
 
   return (
     <>
@@ -35,17 +33,16 @@ export function JobDetail({ posting, now }: { posting: PostingDetail; now: Date 
             목록
           </Link>
           <SaveButton posting={posting} />
-          {/* 맞춤 요약 카드는 API 가 생긴 뒤에 붙인다. */}
-          <AnalyzeButton postingId={posting.id} />
         </div>
       </div>
+
+      <FitSummary posting={posting} />
 
       <div className={`card col ${styles.body}`}>
         <div className="row wrap">
           <DdayBadge posting={posting} now={now} />
           {deadline && <b>{deadlineDate(deadline)}</b>}
           {source && <span className="tag">{source}</span>}
-          {recommended && <span className="tag is-match">{recommended}</span>}
           {myApplication && <MyStatus status={myApplication.status} />}
         </div>
         {sourceRemoved && (
